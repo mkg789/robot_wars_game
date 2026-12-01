@@ -7,6 +7,21 @@ import { nextInstructionId } from "./programWorkspaceCompiler";
 const STORAGE_KEY = "robot-wars.visual-programs.v1";
 const memoryFallbackStore = new Map<string, string>();
 const VALID_STOP_TARGETS = new Set(["robot", "both", "left", "right"]);
+const VALID_ROBOTICS_CONDITIONS = new Set([
+  "motion-completed",
+  "motion-failed",
+  "navigation-completed",
+  "navigation-failed",
+  "obstacle-detected",
+  "obstacle-blocked",
+]);
+
+function isOptionalPositiveFinite(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (typeof value === "number" && Number.isFinite(value) && value > 0)
+  );
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -108,6 +123,108 @@ export function isValidVisualInstruction(
         value.count <= 50 &&
         Array.isArray(value.bodyInstructions) &&
         value.bodyInstructions.every((inst) =>
+          isValidVisualInstruction(inst, seenIds, validSensorIds, depth + 1)
+        )
+      );
+    case "set-twist-velocity":
+      return (
+        typeof value.linearVelocityMps === "number" &&
+        Number.isFinite(value.linearVelocityMps) &&
+        typeof value.angularVelocityRadPerSec === "number" &&
+        Number.isFinite(value.angularVelocityRadPerSec)
+      );
+    case "track-velocity":
+      return (
+        typeof value.linearVelocityMps === "number" &&
+        Number.isFinite(value.linearVelocityMps) &&
+        typeof value.angularVelocityRadPerSec === "number" &&
+        Number.isFinite(value.angularVelocityRadPerSec) &&
+        typeof value.durationSeconds === "number" &&
+        Number.isFinite(value.durationSeconds) &&
+        value.durationSeconds > 0
+      );
+    case "drive-distance":
+      return (
+        typeof value.distanceMeters === "number" &&
+        Number.isFinite(value.distanceMeters) &&
+        isOptionalPositiveFinite(value.maxLinearSpeedMps) &&
+        isOptionalPositiveFinite(value.timeoutSeconds) &&
+        (value.continueOnFailure === undefined ||
+          typeof value.continueOnFailure === "boolean")
+      );
+    case "turn-to-heading":
+      return (
+        typeof value.targetHeadingDegrees === "number" &&
+        Number.isFinite(value.targetHeadingDegrees) &&
+        isOptionalPositiveFinite(value.maxAngularSpeedRadPerSec) &&
+        isOptionalPositiveFinite(value.timeoutSeconds) &&
+        (value.continueOnFailure === undefined ||
+          typeof value.continueOnFailure === "boolean")
+      );
+    case "turn-by-angle":
+      return (
+        typeof value.deltaAngleDegrees === "number" &&
+        Number.isFinite(value.deltaAngleDegrees) &&
+        isOptionalPositiveFinite(value.maxAngularSpeedRadPerSec) &&
+        isOptionalPositiveFinite(value.timeoutSeconds) &&
+        (value.continueOnFailure === undefined ||
+          typeof value.continueOnFailure === "boolean")
+      );
+    case "navigate-waypoint":
+      return (
+        typeof value.xMeters === "number" &&
+        Number.isFinite(value.xMeters) &&
+        typeof value.zMeters === "number" &&
+        Number.isFinite(value.zMeters) &&
+        isOptionalPositiveFinite(value.acceptanceRadiusMeters) &&
+        isOptionalPositiveFinite(value.maxLinearSpeedMps) &&
+        isOptionalPositiveFinite(value.timeoutSeconds) &&
+        (value.continueOnFailure === undefined ||
+          typeof value.continueOnFailure === "boolean")
+      );
+    case "navigate-waypoints":
+      return (
+        Array.isArray(value.waypoints) &&
+        value.waypoints.length >= 1 &&
+        value.waypoints.length <= 32 &&
+        value.waypoints.every(
+          (wp) =>
+            isPlainRecord(wp) &&
+            typeof wp.xMeters === "number" &&
+            Number.isFinite(wp.xMeters) &&
+            typeof wp.zMeters === "number" &&
+            Number.isFinite(wp.zMeters) &&
+            (wp.label === undefined || typeof wp.label === "string")
+        ) &&
+        isOptionalPositiveFinite(value.acceptanceRadiusMeters) &&
+        isOptionalPositiveFinite(value.maxLinearSpeedMps) &&
+        isOptionalPositiveFinite(value.timeoutSeconds) &&
+        (value.continueOnFailure === undefined ||
+          typeof value.continueOnFailure === "boolean")
+      );
+    case "configure-obstacle-avoidance":
+      return (
+        typeof value.enabled === "boolean" &&
+        isOptionalPositiveFinite(value.safetyDistanceMeters) &&
+        isOptionalPositiveFinite(value.slowdownDistanceMeters) &&
+        isOptionalPositiveFinite(value.detectionDistanceMeters) &&
+        (value.maxAvoidanceAttempts === undefined ||
+          (typeof value.maxAvoidanceAttempts === "number" &&
+            Number.isInteger(value.maxAvoidanceAttempts) &&
+            value.maxAvoidanceAttempts >= 1))
+      );
+    case "cancel-motion":
+      return true;
+    case "if-robotics-condition":
+      return (
+        typeof value.condition === "string" &&
+        VALID_ROBOTICS_CONDITIONS.has(value.condition) &&
+        Array.isArray(value.thenInstructions) &&
+        value.thenInstructions.every((inst) =>
+          isValidVisualInstruction(inst, seenIds, validSensorIds, depth + 1)
+        ) &&
+        Array.isArray(value.elseInstructions) &&
+        value.elseInstructions.every((inst) =>
           isValidVisualInstruction(inst, seenIds, validSensorIds, depth + 1)
         )
       );
@@ -247,6 +364,37 @@ export function createStarterPresets(): readonly VisualRobotProgram[] {
               durationSeconds: 1.5,
             },
           ],
+        },
+      ],
+    },
+    {
+      version: 1,
+      id: "preset-autonomous-waypoints",
+      name: "Closed-Loop Waypoints & Avoidance",
+      updatedAtIso: now,
+      instructions: [
+        {
+          id: "preset-av-cfg",
+          kind: "configure-obstacle-avoidance",
+          enabled: true,
+          safetyDistanceMeters: 0.5,
+          slowdownDistanceMeters: 1.0,
+          detectionDistanceMeters: 1.6,
+        },
+        {
+          id: "preset-nav-seq",
+          kind: "navigate-waypoints",
+          waypoints: [
+            { xMeters: 1.2, zMeters: 0, label: "CP-1" },
+            { xMeters: 1.2, zMeters: 1.0, label: "CP-2" },
+          ],
+          acceptanceRadiusMeters: 0.15,
+          maxLinearSpeedMps: 0.85,
+          timeoutSeconds: 20,
+        },
+        {
+          id: "preset-cancel-end",
+          kind: "cancel-motion",
         },
       ],
     },

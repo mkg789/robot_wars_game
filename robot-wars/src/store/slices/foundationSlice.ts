@@ -11,24 +11,16 @@ import {
   computeAttachedChildTransform,
   computeRelativeEulerRotation,
   resolvePartMountingInterfaces,
-} from "../../features/robot-builder/logic/mountingInterfaces";
-import {
+  reanchorMountedChildrenOnParentResize,
   createDefaultProceduralFoundationConfig,
-} from "../../features/robot-builder/logic/proceduralFoundation";
-import {
   computeLocalStlExtents,
   computeTransformedStlExtents,
-} from "../../features/robot-builder/logic/stlParser";
-import {
   buildCustomCollisionConfig,
   resolveImportedEngineeringProperties,
-} from "../../features/robot-builder/logic/customCollision";
+} from "../../features/robot-builder/mechanicalApi";
 import {
   getMeshAssetRecord,
 } from "../../features/robot-builder/logic/meshAssetRegistry";
-import {
-  reanchorMountedChildrenOnParentResize,
-} from "../../features/robot-builder/logic/assemblyGraphSanitizer";
 import { createStarterPresets } from "../../features/programming/logic/programPersistence";
 import { SIMULATION_ARENA_PRESETS } from "../../features/simulation/logic/simulationWorld";
 import type {

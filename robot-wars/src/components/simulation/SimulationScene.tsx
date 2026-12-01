@@ -15,9 +15,11 @@ import type {
   RobotConnection,
   RobotPart,
 } from "../../features/robot-builder/types/robot.types";
-import type { SimulationWorld } from "../../features/simulation/logic/simulationWorld";
-import type { ArenaConfig } from "../../features/simulation/types/arena.types";
-import type { SimulationTelemetrySnapshot } from "../../features/simulation/types/simulationWorld.types";
+import type {
+  ArenaConfig,
+  SimulationTelemetrySnapshot,
+  SimulationWorld,
+} from "../../features/simulation/simulationApi";
 import SimulationArenaMesh from "./SimulationArenaMesh";
 import SimulationRobotMesh from "./SimulationRobotMesh";
 

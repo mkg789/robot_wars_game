@@ -10,7 +10,7 @@ import { batteryCatalogue } from "../features/robot-builder/data/batteryCatalogu
 import { controllerCatalogue } from "../features/robot-builder/data/controllerCatalogue";
 import { motorCatalogue } from "../features/robot-builder/data/motorCatalogue";
 import { wheelCatalogue } from "../features/robot-builder/data/wheelCatalogue";
-import { validateRobotAssembly } from "../features/robot-builder/logic/assemblyValidation";
+import { validateRobotAssembly } from "../features/robot-builder/mechanicalApi";
 import {
   getDrivetrainSlotCount,
   getPoweredWheelAssemblies,

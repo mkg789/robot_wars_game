@@ -506,6 +506,18 @@ export function simulateImuSensor(params: {
   const centripetalLatAccel =
     simState.longitudinalVelocityMps * simState.yawRateRadPerSec;
 
+  const rawHeading = simState.headingRadians + descriptor.mountYawOffsetRadians;
+  let wrappedHeading = rawHeading % TWO_PI;
+  if (wrappedHeading > Math.PI) {
+    wrappedHeading -= TWO_PI;
+  } else if (wrappedHeading <= -Math.PI) {
+    wrappedHeading += TWO_PI;
+  }
+  if (Object.is(wrappedHeading, -0)) {
+    wrappedHeading = 0;
+  }
+  const headingRadians = isAccelOnly ? 0 : wrappedHeading;
+
   return {
     ok: true,
     status: "ready",
@@ -515,11 +527,11 @@ export function simulateImuSensor(params: {
     timestampSeconds: simState.timeSeconds,
     assumptions: [
       ...descriptor.assumptions,
-      "Planar 2D X-Z IMU model derives noise-free yaw, yaw-rate, longitudinal acceleration, and centripetal lateral acceleration from SimulationState (pitch/roll fixed at 0).",
+      "Planar 2D X-Z IMU model derives noise-free yaw (incorporating mounting yaw offset), yaw-rate, longitudinal acceleration, and centripetal lateral acceleration from SimulationState (pitch/roll fixed at 0).",
     ],
     data: {
-      headingRadians: isAccelOnly ? 0 : simState.headingRadians,
-      headingDegrees: isAccelOnly ? 0 : simState.headingRadians * RAD_TO_DEG,
+      headingRadians,
+      headingDegrees: headingRadians * RAD_TO_DEG,
       yawRateRadPerSec: isAccelOnly ? 0 : simState.yawRateRadPerSec,
       yawRateDegPerSec: isAccelOnly ? 0 : simState.yawRateRadPerSec * RAD_TO_DEG,
       longitudinalAccelerationMps2: isGyroOnly

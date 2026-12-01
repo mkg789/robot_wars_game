@@ -4,35 +4,27 @@ import type {
 } from "../../features/robot-builder/types/robot.types";
 import {
   getMotorShaftMountOffset,
-} from "../../features/robot-builder/logic/mounting";
-import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
-import { batteryCatalogue } from "../../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../../features/robot-builder/data/controllerCatalogue";
-import { generateMotorMountZones } from "../../features/robot-builder/logic/mountingZones";
-import { getWheelWorldMountTransform } from "../../features/robot-builder/logic/wheelMounting";
-import { getBatteryMountingTransform } from "../../features/robot-builder/logic/batteryMounting";
-import { getControllerMountingTransform } from "../../features/robot-builder/logic/controllerMounting";
-import {
+  generateMotorMountZones,
+  getWheelWorldMountTransform,
+  getBatteryMountingTransform,
+  getControllerMountingTransform,
   computeAttachedChildTransform,
   resolvePartMountingInterfaces,
-} from "../../features/robot-builder/logic/mountingInterfaces";
-import {
   clampWheelDimension,
   getWheelDimensionsInMeters,
   wheelDimensionBounds,
-} from "../../features/robot-builder/logic/wheelDimensions";
-import { metersToCm } from "../../features/robot-builder/logic/units";
-import {
+  metersToCm,
   getDrivetrainSlotCount,
   getPoweredWheelAssemblies,
   resolveMotorMechanicalSupport,
   suggestDrivetrainMapping,
   validateDrivetrain,
-} from "../../features/robot-builder/logic/drivetrain";
-import {
   sanitizeAssemblyGraph,
-} from "../../features/robot-builder/logic/assemblyGraphSanitizer";
+} from "../../features/robot-builder/mechanicalApi";
+import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
+import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
+import { batteryCatalogue } from "../../features/robot-builder/data/batteryCatalogue";
+import { controllerCatalogue } from "../../features/robot-builder/data/controllerCatalogue";
 import type {
   DrivetrainSliceKeys,
   RobotStore,

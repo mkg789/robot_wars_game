@@ -1,17 +1,26 @@
 import { useState } from "react";
-import { BUILTIN_CONTROL_ROUTINES } from "../../features/programming/data/builtInPrograms";
 import type {
   MotorChannelTarget,
+  RobotControlRoutine,
   RobotProgramControllerState,
-} from "../../features/programming/types/control.types";
-import type { RobotSensorsSnapshot } from "../../features/programming/types/sensor.types";
-import type { SimulationWorld } from "../../features/simulation/logic/simulationWorld";
+  RobotSensorsSnapshot,
+} from "../../features/programming/programmingApi";
+import {
+  BUILTIN_CONTROL_ROUTINES,
+} from "../../features/programming/programmingApi";
+import type { SimulationWorld } from "../../features/simulation/simulationApi";
+import type { RobotRuntimeState } from "../../integration/robotRuntimeContracts";
 
 interface SimulationControlPanelProps {
   readonly world: SimulationWorld;
   readonly controlState: RobotProgramControllerState;
   readonly sensorsSnapshot: RobotSensorsSnapshot | null;
   readonly onOpenVisualBuilder?: () => void;
+  readonly runtimeState: RobotRuntimeState | null;
+  readonly runtimeError: string | null;
+  readonly onRunRoutine: (routine: RobotControlRoutine) => void;
+  readonly onStopProgram: () => void;
+  readonly onManualControl: () => void;
 }
 
 export default function SimulationControlPanel({
@@ -19,6 +28,11 @@ export default function SimulationControlPanel({
   controlState,
   sensorsSnapshot,
   onOpenVisualBuilder,
+  runtimeState,
+  runtimeError,
+  onRunRoutine,
+  onStopProgram,
+  onManualControl,
 }: SimulationControlPanelProps) {
   const [selectedRoutineId, setSelectedRoutineId] = useState(
     BUILTIN_CONTROL_ROUTINES[0].id
@@ -68,6 +82,24 @@ export default function SimulationControlPanel({
             L {controlState.leftPower.toFixed(2)} · R {controlState.rightPower.toFixed(2)}
           </span>
         </div>
+        {controlState.motion?.kind && (
+          <div className="property-row">
+            <span>Closed-Loop Motion</span>
+            <span>
+              {controlState.motion.kind} · {controlState.motion.status.toUpperCase()}
+            </span>
+          </div>
+        )}
+        {controlState.navigation && controlState.navigation.status !== "idle" && (
+          <div className="property-row">
+            <span>Waypoint Nav</span>
+            <span>
+              {controlState.navigation.status.toUpperCase()} (
+              {controlState.navigation.completedWaypoints}/
+              {controlState.navigation.totalWaypoints})
+            </span>
+          </div>
+        )}
       </div>
 
       {binding.faultReason && (
@@ -79,6 +111,18 @@ export default function SimulationControlPanel({
       {controlState.lastError && (
         <div className="sim-runtime-error" role="alert">
           Program Fault: {controlState.lastError}
+        </div>
+      )}
+
+      {runtimeError && (
+        <div className="sim-runtime-error" role="alert">
+          Runtime: {runtimeError}
+        </div>
+      )}
+      {runtimeState && (
+        <div className="property-row">
+          <span>Robot Runtime</span>
+          <span>{runtimeState.toUpperCase()}</span>
         </div>
       )}
 
@@ -113,24 +157,21 @@ export default function SimulationControlPanel({
           className="primary-button"
           style={{ flex: 1 }}
           disabled={!binding.canDrive}
-          onClick={() => {
-            world.setProgramRoutine(selectedRoutine);
-            world.startProgram();
-          }}
+          onClick={() => onRunRoutine(selectedRoutine)}
         >
           Run Program
         </button>
         <button
           type="button"
           className="top-button"
-          onClick={() => world.stopProgram()}
+          onClick={onStopProgram}
         >
           Stop
         </button>
         <button
           type="button"
           className="top-button"
-          onClick={() => world.setManualControlMode()}
+          onClick={onManualControl}
           title="Return control authority to W/A/S/D manual controls"
         >
           Manual

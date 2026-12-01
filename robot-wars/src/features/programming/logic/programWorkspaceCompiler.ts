@@ -1,11 +1,20 @@
-import type { RobotControlApi, RobotControlRoutine } from "../types/control.types";
+import type {
+  ClosedLoopMotionState,
+  RobotControlApi,
+  RobotControlRoutine,
+  RobotProgramStepContext,
+  WaypointNavigationState,
+} from "../types/control.types";
 import type { SimulationWorld } from "../../simulation/logic/simulationWorld";
 import type { SensorDescriptor } from "../types/sensor.types";
 import type {
+  IfRoboticsConditionInstruction,
+  IfUltrasonicInstruction,
   ProgramInstruction,
   ProgramInstructionKind,
   ProgramTraceHistoryEntry,
   ProgramValidationIssue,
+  RoboticsBranchCondition,
   TraceSensorStatus,
   VisualProgramExecutionTrace,
   VisualRobotProgram,
@@ -78,28 +87,136 @@ export function createDefaultInstruction(
           },
         ],
       };
+    case "set-twist-velocity":
+      return {
+        id,
+        kind: "set-twist-velocity",
+        linearVelocityMps: 0.6,
+        angularVelocityRadPerSec: 0,
+      };
+    case "track-velocity":
+      return {
+        id,
+        kind: "track-velocity",
+        linearVelocityMps: 0.6,
+        angularVelocityRadPerSec: 0,
+        durationSeconds: 1.5,
+      };
+    case "drive-distance":
+      return {
+        id,
+        kind: "drive-distance",
+        distanceMeters: 1.0,
+        maxLinearSpeedMps: 0.9,
+        timeoutSeconds: 10,
+      };
+    case "turn-to-heading":
+      return {
+        id,
+        kind: "turn-to-heading",
+        targetHeadingDegrees: 90,
+        maxAngularSpeedRadPerSec: 2.5,
+        timeoutSeconds: 8,
+      };
+    case "turn-by-angle":
+      return {
+        id,
+        kind: "turn-by-angle",
+        deltaAngleDegrees: 90,
+        maxAngularSpeedRadPerSec: 2.5,
+        timeoutSeconds: 8,
+      };
+    case "navigate-waypoint":
+      return {
+        id,
+        kind: "navigate-waypoint",
+        xMeters: 1.2,
+        zMeters: 0,
+        acceptanceRadiusMeters: 0.15,
+        maxLinearSpeedMps: 0.85,
+        timeoutSeconds: 20,
+      };
+    case "navigate-waypoints":
+      return {
+        id,
+        kind: "navigate-waypoints",
+        waypoints: [
+          { xMeters: 1.0, zMeters: 0, label: "WP-1" },
+          { xMeters: 1.0, zMeters: 0.8, label: "WP-2" },
+        ],
+        acceptanceRadiusMeters: 0.15,
+        maxLinearSpeedMps: 0.85,
+        timeoutSeconds: 25,
+      };
+    case "configure-obstacle-avoidance":
+      return {
+        id,
+        kind: "configure-obstacle-avoidance",
+        enabled: true,
+        safetyDistanceMeters: 0.5,
+        slowdownDistanceMeters: 1.0,
+        detectionDistanceMeters: 1.6,
+        maxAvoidanceAttempts: 3,
+      };
+    case "cancel-motion":
+      return {
+        id,
+        kind: "cancel-motion",
+      };
+    case "if-robotics-condition":
+      return {
+        id,
+        kind: "if-robotics-condition",
+        condition: "obstacle-detected",
+        thenInstructions: [
+          {
+            id: nextInstructionId("cancel-motion"),
+            kind: "cancel-motion",
+          },
+        ],
+        elseInstructions: [],
+      };
   }
+}
+
+type ConditionalInstruction =
+  | IfUltrasonicInstruction
+  | IfRoboticsConditionInstruction;
+
+function isConditionalInstruction(
+  instr: ProgramInstruction
+): instr is ConditionalInstruction {
+  return (
+    instr.kind === "if-ultrasonic" ||
+    instr.kind === "if-robotics-condition"
+  );
 }
 
 function cloneWithFreshIds(instr: ProgramInstruction): ProgramInstruction {
   const freshId = nextInstructionId(instr.kind);
-  switch (instr.kind) {
-    case "if-ultrasonic":
-      return {
-        ...instr,
-        id: freshId,
-        thenInstructions: instr.thenInstructions.map(cloneWithFreshIds),
-        elseInstructions: instr.elseInstructions.map(cloneWithFreshIds),
-      };
-    case "repeat":
-      return {
-        ...instr,
-        id: freshId,
-        bodyInstructions: instr.bodyInstructions.map(cloneWithFreshIds),
-      };
-    default:
-      return { ...instr, id: freshId };
+  if (isConditionalInstruction(instr)) {
+    return {
+      ...instr,
+      id: freshId,
+      thenInstructions: instr.thenInstructions.map(cloneWithFreshIds),
+      elseInstructions: instr.elseInstructions.map(cloneWithFreshIds),
+    };
   }
+  if (instr.kind === "repeat") {
+    return {
+      ...instr,
+      id: freshId,
+      bodyInstructions: instr.bodyInstructions.map(cloneWithFreshIds),
+    };
+  }
+  if (instr.kind === "navigate-waypoints") {
+    return {
+      ...instr,
+      id: freshId,
+      waypoints: instr.waypoints.map((wp) => ({ ...wp })),
+    };
+  }
+  return { ...instr, id: freshId };
 }
 
 export function insertInstruction(
@@ -123,7 +240,7 @@ export function removeInstruction(
   return instructions
     .filter((item) => item.id !== id)
     .map((item) => {
-      if (item.kind === "if-ultrasonic") {
+      if (isConditionalInstruction(item)) {
         return {
           ...item,
           thenInstructions: removeInstruction(item.thenInstructions, id),
@@ -150,7 +267,7 @@ export function duplicateInstruction(
       next.push(item, cloneWithFreshIds(item));
       continue;
     }
-    if (item.kind === "if-ultrasonic") {
+    if (isConditionalInstruction(item)) {
       next.push({
         ...item,
         thenInstructions: duplicateInstruction(item.thenInstructions, id),
@@ -183,7 +300,7 @@ export function moveInstruction(
   }
 
   return instructions.map((item) => {
-    if (item.kind === "if-ultrasonic") {
+    if (isConditionalInstruction(item)) {
       return {
         ...item,
         thenInstructions: moveInstruction(item.thenInstructions, id, direction),
@@ -209,7 +326,7 @@ export function updateInstruction(
     if (item.id === id) {
       return updater(item);
     }
-    if (item.kind === "if-ultrasonic") {
+    if (isConditionalInstruction(item)) {
       return {
         ...item,
         thenInstructions: updateInstruction(item.thenInstructions, id, updater),
@@ -248,6 +365,27 @@ export function validateVisualProgram(
   const anyUltrasonicInstalled = installedSensors?.some(
     (s) => s.sensorKind === "ultrasonic" || s.sensorKind === "tof-distance"
   );
+
+  const anyEncoderInstalled = installedSensors?.some(
+    (s) => s.sensorKind === "encoder"
+  );
+  const readyEncoder = installedSensors?.some(
+    (s) => s.sensorKind === "encoder" && s.availability === "ready"
+  );
+
+  const checkOptionalPositive = (
+    val: number | undefined,
+    instrId: string,
+    label: string
+  ) => {
+    if (val !== undefined && (!Number.isFinite(val) || val <= 0)) {
+      issues.push({
+        severity: "error",
+        instructionId: instrId,
+        message: `${label} must be positive and finite.`,
+      });
+    }
+  };
 
   const inspectList = (list: readonly ProgramInstruction[]) => {
     for (const instr of list) {
@@ -340,6 +478,190 @@ export function validateVisualProgram(
             });
           }
           inspectList(instr.bodyInstructions);
+          break;
+        case "set-twist-velocity":
+          if (
+            !Number.isFinite(instr.linearVelocityMps) ||
+            !Number.isFinite(instr.angularVelocityRadPerSec)
+          ) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Twist velocity targets must be finite.",
+            });
+          }
+          break;
+        case "track-velocity":
+          if (
+            !Number.isFinite(instr.linearVelocityMps) ||
+            !Number.isFinite(instr.angularVelocityRadPerSec)
+          ) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Track velocity targets must be finite.",
+            });
+          }
+          checkOptionalPositive(instr.durationSeconds, instr.id, "Track velocity duration");
+          if (installedSensors && (!anyEncoderInstalled || !readyEncoder)) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Closed-loop velocity tracking requires active wheel encoders.",
+            });
+          }
+          break;
+        case "drive-distance":
+          if (!Number.isFinite(instr.distanceMeters)) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Drive distance target must be finite.",
+            });
+          }
+          checkOptionalPositive(instr.maxLinearSpeedMps, instr.id, "Max linear speed");
+          checkOptionalPositive(instr.timeoutSeconds, instr.id, "Motion timeout");
+          if (installedSensors && (!anyEncoderInstalled || !readyEncoder)) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Drive Distance requires ready wheel encoders for odometry.",
+            });
+          }
+          break;
+        case "turn-to-heading":
+          if (!Number.isFinite(instr.targetHeadingDegrees)) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Target heading (deg) must be finite.",
+            });
+          }
+          checkOptionalPositive(instr.maxAngularSpeedRadPerSec, instr.id, "Max angular speed");
+          checkOptionalPositive(instr.timeoutSeconds, instr.id, "Turn timeout");
+          if (installedSensors && (!anyEncoderInstalled || !readyEncoder)) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Turn To Heading requires ready wheel encoders for odometry.",
+            });
+          }
+          break;
+        case "turn-by-angle":
+          if (!Number.isFinite(instr.deltaAngleDegrees)) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Relative turn angle (deg) must be finite.",
+            });
+          }
+          checkOptionalPositive(instr.maxAngularSpeedRadPerSec, instr.id, "Max angular speed");
+          checkOptionalPositive(instr.timeoutSeconds, instr.id, "Turn timeout");
+          if (installedSensors && (!anyEncoderInstalled || !readyEncoder)) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Turn By Angle requires ready wheel encoders for odometry.",
+            });
+          }
+          break;
+        case "navigate-waypoint":
+          if (!Number.isFinite(instr.xMeters) || !Number.isFinite(instr.zMeters)) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Waypoint X/Z coordinates must be finite.",
+            });
+          }
+          checkOptionalPositive(instr.acceptanceRadiusMeters, instr.id, "Acceptance radius");
+          checkOptionalPositive(instr.maxLinearSpeedMps, instr.id, "Max linear speed");
+          checkOptionalPositive(instr.timeoutSeconds, instr.id, "Navigation timeout");
+          if (installedSensors && (!anyEncoderInstalled || !readyEncoder)) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Waypoint Navigation requires ready wheel encoders for odometry.",
+            });
+          }
+          break;
+        case "navigate-waypoints":
+          if (instr.waypoints.length === 0) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Waypoint route must include at least 1 waypoint.",
+            });
+          }
+          instr.waypoints.forEach((wp, wpIdx) => {
+            if (!Number.isFinite(wp.xMeters) || !Number.isFinite(wp.zMeters)) {
+              issues.push({
+                severity: "error",
+                instructionId: instr.id,
+                message: `Waypoint #${wpIdx + 1} X/Z coordinates must be finite.`,
+              });
+            }
+          });
+          checkOptionalPositive(instr.acceptanceRadiusMeters, instr.id, "Acceptance radius");
+          checkOptionalPositive(instr.maxLinearSpeedMps, instr.id, "Max linear speed");
+          checkOptionalPositive(instr.timeoutSeconds, instr.id, "Navigation timeout");
+          if (installedSensors && (!anyEncoderInstalled || !readyEncoder)) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Waypoint Route requires ready wheel encoders for odometry.",
+            });
+          }
+          break;
+        case "configure-obstacle-avoidance": {
+          checkOptionalPositive(instr.safetyDistanceMeters, instr.id, "Safety distance");
+          checkOptionalPositive(instr.slowdownDistanceMeters, instr.id, "Slowdown distance");
+          checkOptionalPositive(instr.detectionDistanceMeters, instr.id, "Detection distance");
+          if (
+            instr.safetyDistanceMeters !== undefined &&
+            instr.slowdownDistanceMeters !== undefined &&
+            instr.slowdownDistanceMeters <= instr.safetyDistanceMeters
+          ) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Slowdown distance must be greater than safety distance.",
+            });
+          }
+          if (
+            instr.slowdownDistanceMeters !== undefined &&
+            instr.detectionDistanceMeters !== undefined &&
+            instr.detectionDistanceMeters < instr.slowdownDistanceMeters
+          ) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Detection distance must be >= slowdown distance.",
+            });
+          }
+          if (instr.enabled && installedSensors && (!anyUltrasonicInstalled || !readyUltrasonic)) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Obstacle avoidance requires a ready Ultrasonic or ToF sensor.",
+            });
+          }
+          break;
+        }
+        case "cancel-motion":
+          break;
+        case "if-robotics-condition":
+          if (
+            instr.thenInstructions.length === 0 &&
+            instr.elseInstructions.length === 0
+          ) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: "Robotics condition block has empty Then and Else branches.",
+            });
+          }
+          inspectList(instr.thenInstructions);
+          inspectList(instr.elseInstructions);
           break;
       }
     }
@@ -476,6 +798,26 @@ function formatInstructionTitle(instr: ProgramInstruction): string {
       return "If Ultrasonic";
     case "repeat":
       return "Repeat Loop";
+    case "set-twist-velocity":
+      return "Set Twist Velocity";
+    case "track-velocity":
+      return "Track Target Velocity";
+    case "drive-distance":
+      return "Drive Distance";
+    case "turn-to-heading":
+      return "Turn To Heading";
+    case "turn-by-angle":
+      return "Turn By Angle";
+    case "navigate-waypoint":
+      return "Navigate Waypoint";
+    case "navigate-waypoints":
+      return "Navigate Route";
+    case "configure-obstacle-avoidance":
+      return "Obstacle Avoidance";
+    case "cancel-motion":
+      return "Cancel Motion / Nav";
+    case "if-robotics-condition":
+      return `If ${instr.condition}`;
   }
 }
 
@@ -496,6 +838,26 @@ function formatInstructionParams(instr: ProgramInstruction): string {
       return `${instr.operator} ${instr.thresholdMeters.toFixed(2)}m`;
     case "repeat":
       return `×${instr.count}`;
+    case "set-twist-velocity":
+      return `v=${instr.linearVelocityMps.toFixed(2)} m/s, ω=${instr.angularVelocityRadPerSec.toFixed(2)} rad/s`;
+    case "track-velocity":
+      return `v=${instr.linearVelocityMps.toFixed(2)}, ω=${instr.angularVelocityRadPerSec.toFixed(2)}, ${instr.durationSeconds.toFixed(2)}s`;
+    case "drive-distance":
+      return `d=${instr.distanceMeters.toFixed(2)}m`;
+    case "turn-to-heading":
+      return `θ=${instr.targetHeadingDegrees.toFixed(1)}°`;
+    case "turn-by-angle":
+      return `Δθ=${instr.deltaAngleDegrees.toFixed(1)}°`;
+    case "navigate-waypoint":
+      return `(${instr.xMeters.toFixed(2)}, ${instr.zMeters.toFixed(2)})`;
+    case "navigate-waypoints":
+      return `${instr.waypoints.length} waypoints`;
+    case "configure-obstacle-avoidance":
+      return instr.enabled ? "enabled" : "disabled";
+    case "cancel-motion":
+      return "stop & cancel";
+    case "if-robotics-condition":
+      return instr.condition;
   }
 }
 
@@ -503,7 +865,7 @@ function collectNestedIds(list: readonly ProgramInstruction[]): string[] {
   const out: string[] = [];
   for (const item of list) {
     out.push(item.id);
-    if (item.kind === "if-ultrasonic") {
+    if (isConditionalInstruction(item)) {
       out.push(...collectNestedIds(item.thenInstructions));
       out.push(...collectNestedIds(item.elseInstructions));
     } else if (item.kind === "repeat") {
@@ -526,6 +888,7 @@ export function compileVisualProgramToRoutine(
   let activeTimedId: string | null = null;
   let activeTimedInstr: ProgramInstruction | null = null;
   let activeTimedMotors: { readonly left: number; readonly right: number } | null = null;
+  let activeAsyncInstr: ProgramInstruction | null = null;
   let completedIds: string[] = [];
   let skippedIds: string[] = [];
   let repeatProgressById: Record<
@@ -580,6 +943,7 @@ export function compileVisualProgramToRoutine(
     activeTimedId = null;
     activeTimedInstr = null;
     activeTimedMotors = null;
+    activeAsyncInstr = null;
     completedIds = [];
     skippedIds = [];
     repeatProgressById = {};
@@ -616,7 +980,7 @@ export function compileVisualProgramToRoutine(
         timestampSeconds: latestTimestamp,
         motorPower: { left: currentLeft, right: currentRight },
       });
-      if (item.kind === "if-ultrasonic") {
+      if (isConditionalInstruction(item)) {
         markSkipped(item.thenInstructions);
         markSkipped(item.elseInstructions);
       } else if (item.kind === "repeat") {
@@ -632,6 +996,11 @@ export function compileVisualProgramToRoutine(
       activeTimedInstr.kind === "turn"
     ) {
       const stopRes = api.stopMotors("both");
+      currentLeft = stopRes.leftPower;
+      currentRight = stopRes.rightPower;
+    } else if (activeTimedInstr.kind === "track-velocity") {
+      api.cancelMotion("Velocity hold duration completed.");
+      const stopRes = api.stopRobot();
       currentLeft = stopRes.leftPower;
       currentRight = stopRes.rightPower;
     }
@@ -680,6 +1049,45 @@ export function compileVisualProgramToRoutine(
       stack.pop();
     }
     return "done";
+  };
+
+  const evaluateRoboticsBranchCondition = (
+    condition: RoboticsBranchCondition,
+    api: RobotControlApi,
+    ctx?: RobotProgramStepContext
+  ): boolean => {
+    const motion = ctx?.motion ?? api.getMotionState();
+    const nav = ctx?.navigation ?? api.getNavigationState();
+    const av = ctx?.avoidance ?? api.getObstacleAvoidanceState();
+    switch (condition) {
+      case "motion-completed":
+        return motion.status === "completed";
+      case "motion-failed":
+        return motion.status === "failed" || motion.status === "timed-out";
+      case "navigation-completed":
+        return nav.status === "completed";
+      case "navigation-failed":
+        return nav.status === "failed";
+      case "obstacle-blocked":
+        return av.status === "blocked";
+      case "obstacle-detected": {
+        if (av.enabled) {
+          return (
+            av.forwardObstacleDistanceMeters !== null &&
+            (av.status === "slowing" ||
+              av.status === "stopped" ||
+              av.status === "avoiding" ||
+              av.status === "blocked")
+          );
+        }
+        const read = api.readUltrasonic();
+        return Boolean(
+          read.ok &&
+            read.data?.inRange &&
+            read.data.distanceMeters <= 1.2
+        );
+      }
+    }
   };
 
   const MAX_INSTANT_STEPS_PER_TICK = 2000;
@@ -947,6 +1355,332 @@ export function compileVisualProgramToRoutine(
           if (isSingleStep) return "yield";
           continue;
         }
+        case "set-twist-velocity": {
+          if (
+            !Number.isFinite(instr.linearVelocityMps) ||
+            !Number.isFinite(instr.angularVelocityRadPerSec)
+          ) {
+            throw new Error(
+              `Twist velocity instruction "${instr.id}" requires finite velocities.`
+            );
+          }
+          const res = api.setTwistVelocity(
+            instr.linearVelocityMps,
+            instr.angularVelocityRadPerSec
+          );
+          currentLeft = res.leftThrottle;
+          currentRight = res.rightThrottle;
+          markCompleted(instr.id);
+          top.index += 1;
+          pushHistory({
+            instructionId: instr.id,
+            instructionKind: instr.kind,
+            title: formatInstructionTitle(instr),
+            paramsSummary: formatInstructionParams(instr),
+            outcome: "completed",
+            details: `Twist v=${res.achievedLinearVelocityMps.toFixed(2)} m/s, ω=${res.achievedAngularVelocityRadPerSec.toFixed(2)} rad/s`,
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: currentLeft, right: currentRight },
+          });
+          emitTrace(api, instr.id, `Set twist v=${res.achievedLinearVelocityMps.toFixed(2)} m/s`);
+          if (isSingleStep) return "yield";
+          continue;
+        }
+        case "track-velocity": {
+          if (
+            !Number.isFinite(instr.linearVelocityMps) ||
+            !Number.isFinite(instr.angularVelocityRadPerSec) ||
+            !Number.isFinite(instr.durationSeconds) ||
+            instr.durationSeconds <= 0
+          ) {
+            throw new Error(
+              `Track velocity instruction "${instr.id}" has invalid target or duration.`
+            );
+          }
+          const motionState = api.trackVelocity(
+            instr.linearVelocityMps,
+            instr.angularVelocityRadPerSec
+          );
+          if (!motionState.isActive && motionState.status === "failed") {
+            const msg =
+              motionState.failureReason ??
+              "Closed-loop velocity tracking failed to initialize.";
+            emitTrace(api, instr.id, msg);
+            throw new Error(msg);
+          }
+          const dur = Math.max(0.01, instr.durationSeconds);
+          activeTimedId = instr.id;
+          activeTimedInstr = instr;
+          activeTimedMotors = null;
+          activeTimerRemaining = dur;
+          pushHistory({
+            instructionId: instr.id,
+            instructionKind: instr.kind,
+            title: formatInstructionTitle(instr),
+            paramsSummary: formatInstructionParams(instr),
+            outcome: "active",
+            details: `Tracking v=${motionState.targetLinearVelocityMps.toFixed(2)} m/s, ω=${motionState.targetAngularVelocityRadPerSec.toFixed(2)} rad/s`,
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: currentLeft, right: currentRight },
+          });
+          emitTrace(api, instr.id, `Tracking target velocity (${dur.toFixed(2)}s)`);
+          return "yield";
+        }
+        case "drive-distance":
+        case "turn-to-heading":
+        case "turn-by-angle": {
+          let state: ClosedLoopMotionState;
+          if (instr.kind === "drive-distance") {
+            state = api.driveDistance(instr.distanceMeters, {
+              ...(instr.maxLinearSpeedMps !== undefined
+                ? { maxLinearSpeedMps: instr.maxLinearSpeedMps }
+                : {}),
+              ...(instr.timeoutSeconds !== undefined
+                ? { timeoutSeconds: instr.timeoutSeconds }
+                : {}),
+            });
+          } else if (instr.kind === "turn-to-heading") {
+            state = api.turnToHeading(
+              (instr.targetHeadingDegrees * Math.PI) / 180,
+              {
+                ...(instr.maxAngularSpeedRadPerSec !== undefined
+                  ? { maxAngularSpeedRadPerSec: instr.maxAngularSpeedRadPerSec }
+                  : {}),
+                ...(instr.timeoutSeconds !== undefined
+                  ? { timeoutSeconds: instr.timeoutSeconds }
+                  : {}),
+              }
+            );
+          } else {
+            state = api.turnByAngle(
+              (instr.deltaAngleDegrees * Math.PI) / 180,
+              {
+                ...(instr.maxAngularSpeedRadPerSec !== undefined
+                  ? { maxAngularSpeedRadPerSec: instr.maxAngularSpeedRadPerSec }
+                  : {}),
+                ...(instr.timeoutSeconds !== undefined
+                  ? { timeoutSeconds: instr.timeoutSeconds }
+                  : {}),
+              }
+            );
+          }
+
+          if (state.status === "completed") {
+            markCompleted(instr.id);
+            top.index += 1;
+            pushHistory({
+              instructionId: instr.id,
+              instructionKind: instr.kind,
+              title: formatInstructionTitle(instr),
+              paramsSummary: formatInstructionParams(instr),
+              outcome: "completed",
+              details: "Target already within tolerance",
+              timestampSeconds: latestTimestamp,
+              motorPower: { left: 0, right: 0 },
+            });
+            emitTrace(api, instr.id, `${formatInstructionTitle(instr)} completed`);
+            if (isSingleStep) return "yield";
+            continue;
+          }
+          if (state.status === "failed" || state.status === "timed-out") {
+            const msg =
+              state.failureReason ??
+              state.warnings[0] ??
+              `${formatInstructionTitle(instr)} failed (${state.status}).`;
+            if (instr.continueOnFailure) {
+              pushHistory({
+                instructionId: instr.id,
+                instructionKind: instr.kind,
+                title: formatInstructionTitle(instr),
+                paramsSummary: formatInstructionParams(instr),
+                outcome: "fault",
+                details: msg,
+                timestampSeconds: latestTimestamp,
+                motorPower: { left: 0, right: 0 },
+              });
+              top.index += 1;
+              emitTrace(api, instr.id, msg);
+              if (isSingleStep) return "yield";
+              continue;
+            }
+            emitTrace(api, instr.id, msg);
+            throw new Error(msg);
+          }
+          activeAsyncInstr = instr;
+          pushHistory({
+            instructionId: instr.id,
+            instructionKind: instr.kind,
+            title: formatInstructionTitle(instr),
+            paramsSummary: formatInstructionParams(instr),
+            outcome: "active",
+            details: `Started ${formatInstructionTitle(instr)}`,
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: currentLeft, right: currentRight },
+          });
+          emitTrace(api, instr.id, `Running ${formatInstructionTitle(instr)}`);
+          return "yield";
+        }
+        case "navigate-waypoint":
+        case "navigate-waypoints": {
+          const navOpts = {
+            ...(instr.acceptanceRadiusMeters !== undefined
+              ? { acceptanceRadiusMeters: instr.acceptanceRadiusMeters }
+              : {}),
+            ...(instr.maxLinearSpeedMps !== undefined
+              ? { maxLinearSpeedMps: instr.maxLinearSpeedMps }
+              : {}),
+            ...(instr.timeoutSeconds !== undefined
+              ? { timeoutSeconds: instr.timeoutSeconds }
+              : {}),
+          };
+          const navState: WaypointNavigationState =
+            instr.kind === "navigate-waypoint"
+              ? api.navigateToWaypoint(
+                  { xMeters: instr.xMeters, zMeters: instr.zMeters },
+                  navOpts
+                )
+              : api.navigateWaypoints(instr.waypoints, navOpts);
+
+          if (navState.status === "completed") {
+            markCompleted(instr.id);
+            top.index += 1;
+            pushHistory({
+              instructionId: instr.id,
+              instructionKind: instr.kind,
+              title: formatInstructionTitle(instr),
+              paramsSummary: formatInstructionParams(instr),
+              outcome: "completed",
+              details: "Waypoint(s) already inside acceptance radius",
+              timestampSeconds: latestTimestamp,
+              motorPower: { left: 0, right: 0 },
+            });
+            emitTrace(api, instr.id, `${formatInstructionTitle(instr)} completed`);
+            if (isSingleStep) return "yield";
+            continue;
+          }
+          if (navState.status === "failed") {
+            const msg =
+              navState.failureReason ??
+              navState.warnings[0] ??
+              `${formatInstructionTitle(instr)} failed.`;
+            if (instr.continueOnFailure) {
+              pushHistory({
+                instructionId: instr.id,
+                instructionKind: instr.kind,
+                title: formatInstructionTitle(instr),
+                paramsSummary: formatInstructionParams(instr),
+                outcome: "fault",
+                details: msg,
+                timestampSeconds: latestTimestamp,
+                motorPower: { left: 0, right: 0 },
+              });
+              top.index += 1;
+              emitTrace(api, instr.id, msg);
+              if (isSingleStep) return "yield";
+              continue;
+            }
+            emitTrace(api, instr.id, msg);
+            throw new Error(msg);
+          }
+          activeAsyncInstr = instr;
+          pushHistory({
+            instructionId: instr.id,
+            instructionKind: instr.kind,
+            title: formatInstructionTitle(instr),
+            paramsSummary: formatInstructionParams(instr),
+            outcome: "active",
+            details: `Navigating ${navState.totalWaypoints} waypoint(s)`,
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: currentLeft, right: currentRight },
+          });
+          emitTrace(api, instr.id, `Navigating (${navState.totalWaypoints} wp)`);
+          return "yield";
+        }
+        case "configure-obstacle-avoidance": {
+          const avState = api.configureObstacleAvoidance({
+            enabled: instr.enabled,
+            ...(instr.safetyDistanceMeters !== undefined
+              ? { safetyDistanceMeters: instr.safetyDistanceMeters }
+              : {}),
+            ...(instr.slowdownDistanceMeters !== undefined
+              ? { slowdownDistanceMeters: instr.slowdownDistanceMeters }
+              : {}),
+            ...(instr.detectionDistanceMeters !== undefined
+              ? { detectionDistanceMeters: instr.detectionDistanceMeters }
+              : {}),
+            ...(instr.maxAvoidanceAttempts !== undefined
+              ? { maxAvoidanceAttempts: instr.maxAvoidanceAttempts }
+              : {}),
+          });
+          if (avState.status === "blocked" && avState.failureReason) {
+            emitTrace(api, instr.id, avState.failureReason);
+            throw new Error(avState.failureReason);
+          }
+          markCompleted(instr.id);
+          top.index += 1;
+          pushHistory({
+            instructionId: instr.id,
+            instructionKind: instr.kind,
+            title: formatInstructionTitle(instr),
+            paramsSummary: formatInstructionParams(instr),
+            outcome: "completed",
+            details: `Avoidance ${instr.enabled ? "enabled" : "disabled"}`,
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: currentLeft, right: currentRight },
+          });
+          emitTrace(api, instr.id, `Obstacle avoidance ${instr.enabled ? "ON" : "OFF"}`);
+          if (isSingleStep) return "yield";
+          continue;
+        }
+        case "cancel-motion": {
+          api.cancelNavigation("Cancelled by visual program.");
+          api.cancelMotion("Cancelled by visual program.");
+          const stopRes = api.stopRobot();
+          currentLeft = stopRes.leftPower;
+          currentRight = stopRes.rightPower;
+          markCompleted(instr.id);
+          top.index += 1;
+          pushHistory({
+            instructionId: instr.id,
+            instructionKind: instr.kind,
+            title: formatInstructionTitle(instr),
+            paramsSummary: formatInstructionParams(instr),
+            outcome: "completed",
+            details: "Cancelled motion/navigation and stopped",
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: 0, right: 0 },
+          });
+          emitTrace(api, instr.id, "Cancelled active motion/navigation");
+          if (isSingleStep) return "yield";
+          continue;
+        }
+        case "if-robotics-condition": {
+          const branch = evaluateRoboticsBranchCondition(instr.condition, api);
+          lastBranchOutcome = `IF ${instr.condition} -> ${branch ? "TRUE (THEN)" : "FALSE (ELSE)"}`;
+          markCompleted(instr.id);
+          top.index += 1;
+          const chosenList = branch ? instr.thenInstructions : instr.elseInstructions;
+          const skippedList = branch ? instr.elseInstructions : instr.thenInstructions;
+          if (skippedList.length > 0) {
+            markSkipped(skippedList);
+          }
+          if (chosenList.length > 0) {
+            stack.push({ list: chosenList, index: 0 });
+          }
+          pushHistory({
+            instructionId: instr.id,
+            instructionKind: instr.kind,
+            title: formatInstructionTitle(instr),
+            paramsSummary: formatInstructionParams(instr),
+            outcome: "completed",
+            details: lastBranchOutcome,
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: currentLeft, right: currentRight },
+          });
+          emitTrace(api, instr.id, lastBranchOutcome);
+          if (isSingleStep) return "yield";
+          continue;
+        }
       }
     }
 
@@ -982,8 +1716,115 @@ export function compileVisualProgramToRoutine(
     },
     onTick: (ctx, api) => {
       latestTimestamp = ctx.timeSeconds;
+      if (ctx.motion?.lastResolution) {
+        currentLeft = ctx.motion.lastResolution.leftThrottle;
+        currentRight = ctx.motion.lastResolution.rightThrottle;
+      }
+
+      if (activeAsyncInstr !== null) {
+        const asyncInstr = activeAsyncInstr;
+        const isNav =
+          asyncInstr.kind === "navigate-waypoint" ||
+          asyncInstr.kind === "navigate-waypoints";
+        const status = isNav
+          ? ctx.navigation?.status
+          : ctx.motion?.status;
+        const failureReason = isNav
+          ? ctx.navigation?.failureReason
+          : ctx.motion?.failureReason;
+
+        if (status === "running" || status === "navigating") {
+          if (ctx.isSingleStep) {
+            emitTrace(
+              api,
+              asyncInstr.id,
+              `Stepping ${formatInstructionTitle(asyncInstr)}`
+            );
+          }
+          return;
+        }
+
+        const top = stack[stack.length - 1];
+        if (status === "completed") {
+          markCompleted(asyncInstr.id);
+          if (top) top.index += 1;
+          pushHistory({
+            instructionId: asyncInstr.id,
+            instructionKind: asyncInstr.kind,
+            title: formatInstructionTitle(asyncInstr),
+            paramsSummary: formatInstructionParams(asyncInstr),
+            outcome: "completed",
+            details: `${formatInstructionTitle(asyncInstr)} completed`,
+            timestampSeconds: latestTimestamp,
+            motorPower: { left: 0, right: 0 },
+          });
+          activeAsyncInstr = null;
+          currentLeft = 0;
+          currentRight = 0;
+          if (ctx.isSingleStep) {
+            const frameState = advanceCompletedFrames();
+            if (frameState === "done") {
+              api.completeProgram();
+              emitTrace(api, null, "Routine completed");
+            } else {
+              emitTrace(
+                api,
+                null,
+                `Completed ${formatInstructionTitle(asyncInstr)}`
+              );
+            }
+            return;
+          }
+        } else if (status === "failed" || status === "timed-out") {
+          const msg =
+            failureReason ??
+            (status === "timed-out"
+              ? `${formatInstructionTitle(asyncInstr)} timed out.`
+              : `${formatInstructionTitle(asyncInstr)} failed.`);
+          const allowContinue =
+            "continueOnFailure" in asyncInstr &&
+            asyncInstr.continueOnFailure === true;
+          activeAsyncInstr = null;
+          currentLeft = 0;
+          currentRight = 0;
+          if (allowContinue) {
+            if (top) top.index += 1;
+            pushHistory({
+              instructionId: asyncInstr.id,
+              instructionKind: asyncInstr.kind,
+              title: formatInstructionTitle(asyncInstr),
+              paramsSummary: formatInstructionParams(asyncInstr),
+              outcome: "fault",
+              details: msg,
+              timestampSeconds: latestTimestamp,
+              motorPower: { left: 0, right: 0 },
+            });
+            emitTrace(api, asyncInstr.id, msg);
+            if (ctx.isSingleStep) return;
+          } else {
+            emitTrace(api, asyncInstr.id, msg);
+            throw new Error(msg);
+          }
+        } else {
+          // Cancelled / idle
+          activeAsyncInstr = null;
+          if (top) top.index += 1;
+          currentLeft = 0;
+          currentRight = 0;
+        }
+      }
 
       if (activeTimedId !== null) {
+        if (
+          activeTimedInstr?.kind === "track-velocity" &&
+          (ctx.motion?.status === "failed" || ctx.motion?.status === "timed-out")
+        ) {
+          const msg =
+            ctx.motion.failureReason ??
+            "Closed-loop velocity tracking failed during execution.";
+          emitTrace(api, activeTimedId, msg);
+          throw new Error(msg);
+        }
         if (ctx.isSingleStep) {
           const finishedInstr = activeTimedInstr;
           finishActiveTimedBlock(api);
@@ -1021,6 +1862,7 @@ export function compileVisualProgramToRoutine(
       activeTimedId = null;
       activeTimedInstr = null;
       activeTimedMotors = null;
+      activeAsyncInstr = null;
       currentLeft = 0;
       currentRight = 0;
       emitTrace(api, null, "Stopped by user");

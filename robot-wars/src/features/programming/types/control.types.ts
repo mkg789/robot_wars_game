@@ -160,6 +160,61 @@ export interface DifferentialDriveOdometryState {
   readonly error?: string;
 }
 
+export type LocalizationStatus =
+  | "fused"
+  | "encoder-only"
+  | "uninitialized"
+  | "unavailable-encoders"
+  | "unavailable-imu"
+  | "unavailable-unpowered"
+  | "unavailable-electrical-fault"
+  | "invalid-geometry"
+  | "invalid-readings";
+
+export interface LocalizationFusionOptions {
+  /** Complementary filter time constant τ in seconds (τ >= 0; 0 locks to IMU heading when available). Defaults to 0.12s. */
+  readonly complementaryTimeConstantSeconds?: number;
+  /** Optional explicit per-step IMU heading blend factor α in [0, 1]; overrides time-constant calculation when specified. */
+  readonly imuHeadingWeight?: number;
+  /** Weight in [0, 1] blending IMU gyro yaw-rate integration with encoder angular delta in prediction step. Defaults to 0.65. */
+  readonly imuYawRateWeight?: number;
+  /** When true, missing/unpowered/faulted/invalid IMU invalidates localization instead of falling back to encoder-only. Defaults to false. */
+  readonly requireImu?: boolean;
+  /** Optional explicit IMU mounting yaw offset override in radians (+CCW relative to chassis +X). Defaults to SensorDescriptor metadata. */
+  readonly imuMountYawOffsetRadians?: number;
+}
+
+export interface LocalizationDiagnostics {
+  readonly encoderHeadingRadians: number;
+  readonly rawImuHeadingRadians: number | null;
+  readonly compensatedImuHeadingRadians: number | null;
+  readonly imuMountYawOffsetRadians: number;
+  readonly headingCorrectionRadians: number;
+  readonly appliedImuAlpha: number;
+  readonly appliedYawRateWeight: number;
+  readonly imuYawRateRadPerSec: number | null;
+  readonly encoderAngularVelocityRadPerSec: number;
+}
+
+export interface SensorFusionLocalizationState {
+  readonly isValid: boolean;
+  readonly status: LocalizationStatus;
+  readonly imuStatus: SensorAvailabilityStatus | "invalid-readings";
+  readonly imuUsed: boolean;
+  readonly imuSensorId: string | null;
+  readonly imuSensorName: string | null;
+  readonly pose: OdometryPose;
+  /** Continuous unwrapped fused heading in radians (immune to ±π wrap discontinuities). */
+  readonly continuousHeadingRadians: number;
+  readonly velocity: OdometryVelocityEstimate;
+  readonly traveledDistanceMeters: number;
+  readonly diagnostics: LocalizationDiagnostics;
+  readonly updateCount: number;
+  readonly timestampSeconds: number;
+  readonly warnings: readonly string[];
+  readonly error?: string;
+}
+
 export interface PidLimits {
   readonly min: number;
   readonly max: number;
@@ -519,6 +574,8 @@ export interface RobotProgramStepContext {
   readonly sensors?: RobotSensorsSnapshot;
   /** Encoder-derived differential-drive odometry estimate (independent from ground-truth pose). */
   readonly odometry?: DifferentialDriveOdometryState;
+  /** Fused IMU + encoder localization estimate (independent from ground-truth pose). */
+  readonly localization?: SensorFusionLocalizationState;
   /** Active or last closed-loop motion primitive state. */
   readonly motion?: ClosedLoopMotionState;
   /** Active or last waypoint navigation state. */
@@ -567,6 +624,14 @@ export interface RobotControlApi {
   resetOdometry: (
     initialPose?: Partial<Pick<OdometryPose, "xMeters" | "zMeters" | "headingRadians">>
   ) => DifferentialDriveOdometryState;
+  getLocalizationState: () => SensorFusionLocalizationState;
+  resetLocalization: (
+    initialPose?: Partial<Pick<OdometryPose, "xMeters" | "zMeters" | "headingRadians">>,
+    options?: LocalizationFusionOptions
+  ) => SensorFusionLocalizationState;
+  configureLocalization: (
+    options?: LocalizationFusionOptions
+  ) => SensorFusionLocalizationState;
   trackVelocity: (
     linearVelocityMps: number,
     angularVelocityRadPerSec: number,
@@ -628,6 +693,7 @@ export interface RobotProgramControllerState {
   readonly commandLogCount: number;
   readonly lastError: string | null;
   readonly executionTrace: VisualProgramExecutionTrace | null;
+  readonly localization?: SensorFusionLocalizationState;
   readonly motion?: ClosedLoopMotionState;
   readonly navigation?: WaypointNavigationState;
   readonly avoidance?: ObstacleAvoidanceState;
@@ -641,7 +707,8 @@ export function buildProgramStepContext(
   odometry?: DifferentialDriveOdometryState,
   motion?: ClosedLoopMotionState,
   navigation?: WaypointNavigationState,
-  avoidance?: ObstacleAvoidanceState
+  avoidance?: ObstacleAvoidanceState,
+  localization?: SensorFusionLocalizationState
 ): RobotProgramStepContext {
   return {
     timeSeconds: telemetry.timeSeconds,
@@ -670,6 +737,7 @@ export function buildProgramStepContext(
     },
     sensors,
     ...(odometry && { odometry }),
+    ...(localization && { localization }),
     ...(motion && { motion }),
     ...(navigation && { navigation }),
     ...(avoidance && { avoidance }),

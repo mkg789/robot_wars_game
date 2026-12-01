@@ -1,3 +1,5 @@
+import type { NavigationWaypoint } from "./control.types";
+
 export type InstructionCategory = "movement" | "sensor" | "logic";
 
 export interface DriveInstruction {
@@ -51,6 +53,100 @@ export interface IfUltrasonicInstruction {
   readonly elseInstructions: readonly ProgramInstruction[];
 }
 
+export interface SetTwistVelocityInstruction {
+  readonly id: string;
+  readonly kind: "set-twist-velocity";
+  readonly linearVelocityMps: number;
+  readonly angularVelocityRadPerSec: number;
+}
+
+export interface TrackVelocityInstruction {
+  readonly id: string;
+  readonly kind: "track-velocity";
+  readonly linearVelocityMps: number;
+  readonly angularVelocityRadPerSec: number;
+  readonly durationSeconds: number;
+}
+
+export interface DriveDistanceInstruction {
+  readonly id: string;
+  readonly kind: "drive-distance";
+  readonly distanceMeters: number;
+  readonly maxLinearSpeedMps?: number;
+  readonly timeoutSeconds?: number;
+  readonly continueOnFailure?: boolean;
+}
+
+export interface TurnToHeadingInstruction {
+  readonly id: string;
+  readonly kind: "turn-to-heading";
+  readonly targetHeadingDegrees: number;
+  readonly maxAngularSpeedRadPerSec?: number;
+  readonly timeoutSeconds?: number;
+  readonly continueOnFailure?: boolean;
+}
+
+export interface TurnByAngleInstruction {
+  readonly id: string;
+  readonly kind: "turn-by-angle";
+  readonly deltaAngleDegrees: number;
+  readonly maxAngularSpeedRadPerSec?: number;
+  readonly timeoutSeconds?: number;
+  readonly continueOnFailure?: boolean;
+}
+
+export interface NavigateWaypointInstruction {
+  readonly id: string;
+  readonly kind: "navigate-waypoint";
+  readonly xMeters: number;
+  readonly zMeters: number;
+  readonly acceptanceRadiusMeters?: number;
+  readonly maxLinearSpeedMps?: number;
+  readonly timeoutSeconds?: number;
+  readonly continueOnFailure?: boolean;
+}
+
+export interface NavigateWaypointsInstruction {
+  readonly id: string;
+  readonly kind: "navigate-waypoints";
+  readonly waypoints: readonly NavigationWaypoint[];
+  readonly acceptanceRadiusMeters?: number;
+  readonly maxLinearSpeedMps?: number;
+  readonly timeoutSeconds?: number;
+  readonly continueOnFailure?: boolean;
+}
+
+export interface ConfigureObstacleAvoidanceInstruction {
+  readonly id: string;
+  readonly kind: "configure-obstacle-avoidance";
+  readonly enabled: boolean;
+  readonly safetyDistanceMeters?: number;
+  readonly slowdownDistanceMeters?: number;
+  readonly detectionDistanceMeters?: number;
+  readonly maxAvoidanceAttempts?: number;
+}
+
+export interface CancelMotionInstruction {
+  readonly id: string;
+  readonly kind: "cancel-motion";
+}
+
+export type RoboticsBranchCondition =
+  | "motion-completed"
+  | "motion-failed"
+  | "navigation-completed"
+  | "navigation-failed"
+  | "obstacle-detected"
+  | "obstacle-blocked";
+
+export interface IfRoboticsConditionInstruction {
+  readonly id: string;
+  readonly kind: "if-robotics-condition";
+  readonly condition: RoboticsBranchCondition;
+  readonly thenInstructions: readonly ProgramInstruction[];
+  readonly elseInstructions: readonly ProgramInstruction[];
+}
+
 export interface RepeatInstruction {
   readonly id: string;
   readonly kind: "repeat";
@@ -66,6 +162,16 @@ export type ProgramInstruction =
   | WaitInstruction
   | ReadUltrasonicInstruction
   | IfUltrasonicInstruction
+  | SetTwistVelocityInstruction
+  | TrackVelocityInstruction
+  | DriveDistanceInstruction
+  | TurnToHeadingInstruction
+  | TurnByAngleInstruction
+  | NavigateWaypointInstruction
+  | NavigateWaypointsInstruction
+  | ConfigureObstacleAvoidanceInstruction
+  | CancelMotionInstruction
+  | IfRoboticsConditionInstruction
   | RepeatInstruction;
 
 export type ProgramInstructionKind = ProgramInstruction["kind"];
@@ -133,11 +239,21 @@ export function getInstructionCategory(
     case "turn":
     case "set-motors":
     case "stop":
+    case "set-twist-velocity":
+    case "track-velocity":
+    case "drive-distance":
+    case "turn-to-heading":
+    case "turn-by-angle":
+    case "navigate-waypoint":
+    case "navigate-waypoints":
+    case "cancel-motion":
       return "movement";
     case "read-ultrasonic":
+    case "configure-obstacle-avoidance":
       return "sensor";
     case "wait":
     case "if-ultrasonic":
+    case "if-robotics-condition":
     case "repeat":
       return "logic";
   }

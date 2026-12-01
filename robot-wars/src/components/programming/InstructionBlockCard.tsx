@@ -3,6 +3,7 @@ import {
   type ProgramInstruction,
   type ProgramInstructionKind,
   type ProgramValidationIssue,
+  type RoboticsBranchCondition,
   type VisualProgramExecutionTrace,
 } from "../../features/programming/types/programWorkspace.types";
 import { createDefaultInstruction } from "../../features/programming/logic/programWorkspaceCompiler";
@@ -28,8 +29,12 @@ const NESTED_ADD_OPTIONS: ReadonlyArray<{
 }> = [
   { kind: "drive", label: "+ Drive" },
   { kind: "turn", label: "+ Turn" },
+  { kind: "drive-distance", label: "+ Drive Dist" },
+  { kind: "turn-by-angle", label: "+ Turn Angle" },
+  { kind: "navigate-waypoint", label: "+ Waypoint" },
   { kind: "wait", label: "+ Wait" },
   { kind: "read-ultrasonic", label: "+ Read Sonar" },
+  { kind: "cancel-motion", label: "+ Cancel" },
   { kind: "stop", label: "+ Stop" },
 ];
 
@@ -77,6 +82,26 @@ export default function InstructionBlockCard({
         return "If Ultrasonic Distance";
       case "repeat":
         return "Repeat Loop";
+      case "set-twist-velocity":
+        return "Set Twist Velocity (Open-Loop)";
+      case "track-velocity":
+        return "Track Target Velocity (PID)";
+      case "drive-distance":
+        return "Drive Exact Distance (Closed-Loop)";
+      case "turn-to-heading":
+        return "Turn To Heading (Closed-Loop)";
+      case "turn-by-angle":
+        return "Turn By Angle (Closed-Loop)";
+      case "navigate-waypoint":
+        return "Navigate To Waypoint (X, Z)";
+      case "navigate-waypoints":
+        return "Navigate Waypoint Route";
+      case "configure-obstacle-avoidance":
+        return "Configure Obstacle Avoidance";
+      case "cancel-motion":
+        return "Stop / Cancel Motion & Navigation";
+      case "if-robotics-condition":
+        return "If Robotics State";
     }
   };
 
@@ -419,10 +444,439 @@ export default function InstructionBlockCard({
             />
           </label>
         )}
+
+        {(instruction.kind === "set-twist-velocity" ||
+          instruction.kind === "track-velocity") && (
+          <>
+            <label className="inspector-inline-field">
+              <span>Linear Vel (m/s)</span>
+              <input
+                type="number"
+                step={0.1}
+                value={instruction.linearVelocityMps}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "set-twist-velocity" ||
+                    cur.kind === "track-velocity"
+                      ? { ...cur, linearVelocityMps: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Angular Vel (rad/s)</span>
+              <input
+                type="number"
+                step={0.1}
+                value={instruction.angularVelocityRadPerSec}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "set-twist-velocity" ||
+                    cur.kind === "track-velocity"
+                      ? { ...cur, angularVelocityRadPerSec: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            {instruction.kind === "track-velocity" && (
+              <label className="inspector-inline-field">
+                <span>Duration (s)</span>
+                <input
+                  type="number"
+                  min={0.1}
+                  max={60}
+                  step={0.1}
+                  value={instruction.durationSeconds}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (!Number.isFinite(val)) return;
+                    onUpdate(instruction.id, (cur) =>
+                      cur.kind === "track-velocity"
+                        ? { ...cur, durationSeconds: val }
+                        : cur
+                    );
+                  }}
+                />
+              </label>
+            )}
+          </>
+        )}
+
+        {instruction.kind === "drive-distance" && (
+          <>
+            <label className="inspector-inline-field">
+              <span>Distance (m)</span>
+              <input
+                type="number"
+                step={0.1}
+                value={instruction.distanceMeters}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "drive-distance"
+                      ? { ...cur, distanceMeters: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Max Speed (m/s)</span>
+              <input
+                type="number"
+                min={0.1}
+                step={0.1}
+                value={instruction.maxLinearSpeedMps ?? 0.9}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "drive-distance"
+                      ? { ...cur, maxLinearSpeedMps: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Timeout (s)</span>
+              <input
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={instruction.timeoutSeconds ?? 10}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "drive-distance"
+                      ? { ...cur, timeoutSeconds: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+          </>
+        )}
+
+        {(instruction.kind === "turn-to-heading" ||
+          instruction.kind === "turn-by-angle") && (
+          <>
+            <label className="inspector-inline-field">
+              <span>
+                {instruction.kind === "turn-to-heading"
+                  ? "Target Heading (°)"
+                  : "Delta Angle (°)"}
+              </span>
+              <input
+                type="number"
+                step={15}
+                value={
+                  instruction.kind === "turn-to-heading"
+                    ? instruction.targetHeadingDegrees
+                    : instruction.deltaAngleDegrees
+                }
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "turn-to-heading"
+                      ? { ...cur, targetHeadingDegrees: val }
+                      : cur.kind === "turn-by-angle"
+                        ? { ...cur, deltaAngleDegrees: val }
+                        : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Max ω (rad/s)</span>
+              <input
+                type="number"
+                min={0.2}
+                step={0.2}
+                value={instruction.maxAngularSpeedRadPerSec ?? 2.5}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "turn-to-heading" || cur.kind === "turn-by-angle"
+                      ? { ...cur, maxAngularSpeedRadPerSec: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Timeout (s)</span>
+              <input
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={instruction.timeoutSeconds ?? 8}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "turn-to-heading" || cur.kind === "turn-by-angle"
+                      ? { ...cur, timeoutSeconds: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+          </>
+        )}
+
+        {instruction.kind === "navigate-waypoint" && (
+          <>
+            <label className="inspector-inline-field">
+              <span>Target X (m)</span>
+              <input
+                type="number"
+                step={0.1}
+                value={instruction.xMeters}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "navigate-waypoint"
+                      ? { ...cur, xMeters: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Target Z (m)</span>
+              <input
+                type="number"
+                step={0.1}
+                value={instruction.zMeters}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "navigate-waypoint"
+                      ? { ...cur, zMeters: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Radius (m)</span>
+              <input
+                type="number"
+                min={0.05}
+                step={0.05}
+                value={instruction.acceptanceRadiusMeters ?? 0.15}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "navigate-waypoint"
+                      ? { ...cur, acceptanceRadiusMeters: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+          </>
+        )}
+
+        {instruction.kind === "navigate-waypoints" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
+            {instruction.waypoints.map((wp, wpIdx) => (
+              <div
+                key={`wp-${instruction.id}-${wpIdx}`}
+                style={{ display: "flex", gap: 6, alignItems: "center" }}
+              >
+                <small style={{ minWidth: 36 }}>#{wpIdx + 1}</small>
+                <input
+                  aria-label={`Waypoint ${wpIdx + 1} X`}
+                  type="number"
+                  step={0.1}
+                  value={wp.xMeters}
+                  style={{ width: 68 }}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (!Number.isFinite(val)) return;
+                    onUpdate(instruction.id, (cur) =>
+                      cur.kind === "navigate-waypoints"
+                        ? {
+                            ...cur,
+                            waypoints: cur.waypoints.map((w, i) =>
+                              i === wpIdx ? { ...w, xMeters: val } : w
+                            ),
+                          }
+                        : cur
+                    );
+                  }}
+                />
+                <input
+                  aria-label={`Waypoint ${wpIdx + 1} Z`}
+                  type="number"
+                  step={0.1}
+                  value={wp.zMeters}
+                  style={{ width: 68 }}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (!Number.isFinite(val)) return;
+                    onUpdate(instruction.id, (cur) =>
+                      cur.kind === "navigate-waypoints"
+                        ? {
+                            ...cur,
+                            waypoints: cur.waypoints.map((w, i) =>
+                              i === wpIdx ? { ...w, zMeters: val } : w
+                            ),
+                          }
+                        : cur
+                    );
+                  }}
+                />
+                {instruction.waypoints.length > 1 && (
+                  <button
+                    type="button"
+                    className="sim-clear-selection-btn"
+                    onClick={() =>
+                      onUpdate(instruction.id, (cur) =>
+                        cur.kind === "navigate-waypoints"
+                          ? {
+                              ...cur,
+                              waypoints: cur.waypoints.filter((_, i) => i !== wpIdx),
+                            }
+                          : cur
+                      )
+                    }
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              className="workshop-chip"
+              onClick={() =>
+                onUpdate(instruction.id, (cur) =>
+                  cur.kind === "navigate-waypoints"
+                    ? {
+                        ...cur,
+                        waypoints: [
+                          ...cur.waypoints,
+                          { xMeters: 1.0, zMeters: 0.0 },
+                        ],
+                      }
+                    : cur
+                )
+              }
+            >
+              + Add Waypoint
+            </button>
+          </div>
+        )}
+
+        {instruction.kind === "configure-obstacle-avoidance" && (
+          <>
+            <label className="inspector-inline-field">
+              <span>Avoidance</span>
+              <select
+                value={instruction.enabled ? "on" : "off"}
+                onChange={(e) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "configure-obstacle-avoidance"
+                      ? { ...cur, enabled: e.target.value === "on" }
+                      : cur
+                  )
+                }
+              >
+                <option value="on">Enabled</option>
+                <option value="off">Disabled</option>
+              </select>
+            </label>
+            <label className="inspector-inline-field">
+              <span>Safety (m)</span>
+              <input
+                type="number"
+                min={0.1}
+                step={0.05}
+                value={instruction.safetyDistanceMeters ?? 0.5}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "configure-obstacle-avoidance"
+                      ? { ...cur, safetyDistanceMeters: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Slowdown (m)</span>
+              <input
+                type="number"
+                min={0.2}
+                step={0.05}
+                value={instruction.slowdownDistanceMeters ?? 1.0}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "configure-obstacle-avoidance"
+                      ? { ...cur, slowdownDistanceMeters: val }
+                      : cur
+                  );
+                }}
+              />
+            </label>
+          </>
+        )}
+
+        {instruction.kind === "cancel-motion" && (
+          <small className="workshop-compat-hint">
+            Safely cancels active motion, waypoint navigation, and avoidance and zeroes drive throttles.
+          </small>
+        )}
+
+        {instruction.kind === "if-robotics-condition" && (
+          <label className="inspector-inline-field">
+            <span>Condition</span>
+            <select
+              value={instruction.condition}
+              onChange={(e) =>
+                onUpdate(instruction.id, (cur) =>
+                  cur.kind === "if-robotics-condition"
+                    ? {
+                        ...cur,
+                        condition: e.target.value as RoboticsBranchCondition,
+                      }
+                    : cur
+                )
+              }
+            >
+              <option value="obstacle-detected">Obstacle Detected</option>
+              <option value="obstacle-blocked">Obstacle Blocked</option>
+              <option value="motion-completed">Motion Completed</option>
+              <option value="motion-failed">Motion Failed / Timed Out</option>
+              <option value="navigation-completed">Navigation Completed</option>
+              <option value="navigation-failed">Navigation Failed</option>
+            </select>
+          </label>
+        )}
       </div>
 
       {/* Nested Branch Containers for Conditional & Repeat */}
-      {instruction.kind === "if-ultrasonic" && (
+      {(instruction.kind === "if-ultrasonic" ||
+        instruction.kind === "if-robotics-condition") && (
         <div className="prog-branch-wrapper">
           <div className="prog-branch-box">
             <div className="prog-branch-header">
@@ -435,7 +889,8 @@ export default function InstructionBlockCard({
                     className="workshop-chip"
                     onClick={() =>
                       onUpdate(instruction.id, (cur) =>
-                        cur.kind === "if-ultrasonic"
+                        cur.kind === "if-ultrasonic" ||
+                        cur.kind === "if-robotics-condition"
                           ? {
                               ...cur,
                               thenInstructions: [
@@ -479,7 +934,8 @@ export default function InstructionBlockCard({
                     className="workshop-chip"
                     onClick={() =>
                       onUpdate(instruction.id, (cur) =>
-                        cur.kind === "if-ultrasonic"
+                        cur.kind === "if-ultrasonic" ||
+                        cur.kind === "if-robotics-condition"
                           ? {
                               ...cur,
                               elseInstructions: [

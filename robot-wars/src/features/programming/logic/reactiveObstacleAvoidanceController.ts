@@ -501,7 +501,7 @@ export class ReactiveObstacleAvoidanceController {
   }
 
   cancel(reason = "Obstacle avoidance cancelled."): ObstacleAvoidanceState {
-    if (!this.state.enabled || this.state.status === "idle") {
+    if (!this.state.enabled || !this.state.isActive) {
       return this.state;
     }
     this.state = {

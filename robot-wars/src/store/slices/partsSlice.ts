@@ -4,26 +4,20 @@ import type {
   RobotConnection,
   FoundationConfig,
 } from "../../features/robot-builder/types/robot.types";
+import { structuralCatalogue } from "../../features/robot-builder/data/structuralCatalogue";
 import {
   getMotorShaftMountOffset,
   getMotorShaftMountPosition,
-} from "../../features/robot-builder/logic/mounting";
-import { structuralCatalogue } from "../../features/robot-builder/data/structuralCatalogue";
-import {
+  retainValidDrivetrainAssignments,
   computeAttachedChildTransform,
   computeRelativeTransformBetweenParts,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
-} from "../../features/robot-builder/logic/mountingInterfaces";
-import {
-  retainValidDrivetrainAssignments,
-} from "../../features/robot-builder/logic/drivetrain";
-import { evaluateComponentReplacementImpact } from "../../features/robot-builder/logic/mechanicalCompatibility";
-import {
+  evaluateComponentReplacementImpact,
   reanchorMountedChildrenOnParentResize,
   sanitizeAssemblyGraph,
   syncImportedPartFromSize,
-} from "../../features/robot-builder/logic/assemblyGraphSanitizer";
+} from "../../features/robot-builder/mechanicalApi";
 import type {
   PartsSliceKeys,
   RobotStore,

@@ -9,28 +9,25 @@ import {
   moveInstruction,
   removeInstruction,
   resetVisualProgramSession,
-  runVisualProgramRoutine,
   stepOrResumeVisualProgram,
-  stopVisualProgramRoutine,
-  updateInstruction,
-  validateVisualProgram,
-} from "../../features/programming/logic/programWorkspaceCompiler";
-import {
   createEmptyVisualProgram,
   createStarterPresets,
   deleteSavedVisualProgram,
   loadSavedVisualPrograms,
   saveVisualProgram,
-} from "../../features/programming/logic/programPersistence";
-import type { RobotProgramControllerState } from "../../features/programming/types/control.types";
-import type { RobotSensorsSnapshot } from "../../features/programming/types/sensor.types";
+  updateInstruction,
+  validateVisualProgram,
+} from "../../features/programming/programmingApi";
 import type {
   InstructionCategory,
   ProgramInstructionKind,
+  RobotProgramControllerState,
+  RobotSensorsSnapshot,
   VisualProgramExecutionTrace,
   VisualRobotProgram,
-} from "../../features/programming/types/programWorkspace.types";
-import type { SimulationWorld } from "../../features/simulation/logic/simulationWorld";
+} from "../../features/programming/programmingApi";
+import type { SimulationWorld } from "../../features/simulation/simulationApi";
+import type { RobotRuntimeState } from "../../integration/robotRuntimeContracts";
 import InstructionBlockCard from "./InstructionBlockCard";
 
 interface VisualProgrammingWorkspaceProps {
@@ -42,6 +39,12 @@ interface VisualProgrammingWorkspaceProps {
   readonly trace: VisualProgramExecutionTrace;
   readonly onTraceChange: (trace: VisualProgramExecutionTrace) => void;
   readonly onSwitchTo3DArena: () => void;
+  readonly runtimeState: RobotRuntimeState | null;
+  readonly runtimeError: string | null;
+  readonly onRunProgram: () => void;
+  readonly onPauseProgram: () => void;
+  readonly onResumeProgram: () => void;
+  readonly onStopProgram: () => void;
 }
 
 const TOOLBOX_ITEMS: ReadonlyArray<{
@@ -75,10 +78,64 @@ const TOOLBOX_ITEMS: ReadonlyArray<{
     hint: "Safe zero throttle",
   },
   {
+    kind: "set-twist-velocity",
+    label: "Set Twist Velocity",
+    category: "movement",
+    hint: "Linear & angular m/s",
+  },
+  {
+    kind: "track-velocity",
+    label: "Track Velocity (PID)",
+    category: "movement",
+    hint: "Closed-loop hold",
+  },
+  {
+    kind: "drive-distance",
+    label: "Drive Distance",
+    category: "movement",
+    hint: "Odometry PID meters",
+  },
+  {
+    kind: "turn-to-heading",
+    label: "Turn To Heading",
+    category: "movement",
+    hint: "Target angle (deg)",
+  },
+  {
+    kind: "turn-by-angle",
+    label: "Turn By Angle",
+    category: "movement",
+    hint: "Relative delta (deg)",
+  },
+  {
+    kind: "navigate-waypoint",
+    label: "Navigate Waypoint",
+    category: "movement",
+    hint: "Go to X / Z point",
+  },
+  {
+    kind: "navigate-waypoints",
+    label: "Navigate Route",
+    category: "movement",
+    hint: "Ordered X / Z sequence",
+  },
+  {
+    kind: "cancel-motion",
+    label: "Cancel Motion / Nav",
+    category: "movement",
+    hint: "Abort active goal",
+  },
+  {
     kind: "read-ultrasonic",
     label: "Read Ultrasonic",
     category: "sensor",
     hint: "Sample obstacle cm",
+  },
+  {
+    kind: "configure-obstacle-avoidance",
+    label: "Obstacle Avoidance",
+    category: "sensor",
+    hint: "Enable & tune thresholds",
   },
   {
     kind: "wait",
@@ -91,6 +148,12 @@ const TOOLBOX_ITEMS: ReadonlyArray<{
     label: "If Ultrasonic Distance",
     category: "logic",
     hint: "Conditional Then / Else",
+  },
+  {
+    kind: "if-robotics-condition",
+    label: "If Robotics State",
+    category: "logic",
+    hint: "Motion / Nav / Obstacle",
   },
   {
     kind: "repeat",
@@ -109,6 +172,12 @@ export default function VisualProgrammingWorkspace({
   trace,
   onTraceChange,
   onSwitchTo3DArena,
+  runtimeState,
+  runtimeError,
+  onRunProgram,
+  onPauseProgram,
+  onResumeProgram,
+  onStopProgram,
 }: VisualProgrammingWorkspaceProps) {
   const [savedPrograms, setSavedPrograms] = useState<VisualRobotProgram[]>(() =>
     loadSavedVisualPrograms()
@@ -137,6 +206,9 @@ export default function VisualProgrammingWorkspace({
       isCompiledVisualProgramRoutine(activeRoutine) &&
       !doesRoutineMatchVisualProgram(activeRoutine, nextProgram)
     ) {
+      if (isRunning || isPaused) {
+        void onStopProgram();
+      }
       world.setProgramRoutine(null);
       onTraceChange(EMPTY_VISUAL_TRACE);
     }
@@ -144,15 +216,15 @@ export default function VisualProgrammingWorkspace({
   };
 
   const handleRunRoutine = () => {
-    runVisualProgramRoutine(world, program, onTraceChange);
+    onRunProgram();
   };
 
   const handlePauseRoutine = () => {
-    world.pauseProgram();
+    onPauseProgram();
   };
 
   const handleResumeRoutine = () => {
-    world.resumeProgram();
+    onResumeProgram();
   };
 
   const handleStepRoutine = () => {
@@ -160,10 +232,13 @@ export default function VisualProgrammingWorkspace({
   };
 
   const handleStopRoutine = () => {
-    stopVisualProgramRoutine(world, onTraceChange);
+    onStopProgram();
   };
 
   const handleResetSimulation = () => {
+    if (isRunning || isPaused) {
+      void onStopProgram();
+    }
     resetVisualProgramSession(world, onTraceChange);
   };
 
@@ -373,6 +448,11 @@ export default function VisualProgrammingWorkspace({
 
         {/* Live Execution Status & Sensor Banner */}
         <div className="prog-status-bar">
+          {runtimeState && (
+            <span>
+              Runtime: <strong>{runtimeState.toUpperCase()}</strong>
+            </span>
+          )}
           <span>
             State:{" "}
             <strong
@@ -389,6 +469,11 @@ export default function VisualProgrammingWorkspace({
               {controlState.programStatus.toUpperCase()}
             </strong>
           </span>
+          {runtimeError && (
+            <span className="sim-runtime-error" role="alert">
+              Runtime: {runtimeError}
+            </span>
+          )}
           <span>
             Motors:{" "}
             <strong>
@@ -414,6 +499,21 @@ export default function VisualProgrammingWorkspace({
           {trace.lastBranchOutcome && (
             <span style={{ color: "#d8b4fe" }}>
               Branch: {trace.lastBranchOutcome}
+            </span>
+          )}
+          {controlState.motion?.kind && (
+            <span>
+              Motion: <strong>{controlState.motion.kind}</strong> ({controlState.motion.status})
+            </span>
+          )}
+          {controlState.navigation && controlState.navigation.status !== "idle" && (
+            <span>
+              Nav: <strong>{controlState.navigation.status}</strong> ({controlState.navigation.completedWaypoints}/{controlState.navigation.totalWaypoints})
+            </span>
+          )}
+          {controlState.avoidance?.enabled && (
+            <span>
+              Avoid: <strong>{controlState.avoidance.status}</strong>
             </span>
           )}
         </div>

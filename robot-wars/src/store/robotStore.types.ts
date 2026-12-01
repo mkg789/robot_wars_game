@@ -33,7 +33,7 @@ import type {
   ElectricalConnectorSpec,
   ElectricalDiagnostic,
   ElectricalValidationReport,
-} from "../features/electrical/types/electrical.types";
+} from "../features/electrical/electricalApi";
 import type { VisualRobotProgram } from "../features/programming/types/programWorkspace.types";
 import type { ProjectLoadResult } from "../features/persistence/types/project.types";
 

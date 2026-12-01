@@ -22,6 +22,7 @@ import type {
   DifferentialDriveModel,
   DifferentialDriveOdometryState,
   DifferentialDriveResolution,
+  LocalizationFusionOptions,
   MotorChannelTarget,
   NavigationWaypoint,
   ObstacleAvoidanceOptions,
@@ -30,6 +31,7 @@ import type {
   RobotControlApi,
   RobotControlRoutine,
   RobotProgramControllerState,
+  SensorFusionLocalizationState,
   WaypointNavigationOptions,
   WaypointNavigationState,
 } from "../../programming/types/control.types";
@@ -864,6 +866,27 @@ export class SimulationWorld {
     return state;
   }
 
+  getLocalizationState(): SensorFusionLocalizationState {
+    return this.controlController.getLocalizationState();
+  }
+
+  resetLocalization(
+    initialPose?: Partial<Pick<OdometryPose, "xMeters" | "zMeters" | "headingRadians">>,
+    options?: LocalizationFusionOptions
+  ): SensorFusionLocalizationState {
+    const state = this.controlController.resetLocalization(initialPose, options);
+    this.notify();
+    return state;
+  }
+
+  configureLocalization(
+    options?: LocalizationFusionOptions
+  ): SensorFusionLocalizationState {
+    const state = this.controlController.configureLocalization(options);
+    this.notify();
+    return state;
+  }
+
   getMotionState(): ClosedLoopMotionState {
     return this.controlController.getMotionState();
   }
@@ -1186,12 +1209,13 @@ export class SimulationWorld {
       this.resolvedInitialPose,
       this.runnerOptions
     );
-    this.syncRuntimeElectricalContext();
     this.controlController.updateSensorContext({
       arena: this.arena,
       simState: this.runnerState.simulationState,
       encoderAccumulator: this.encoderAccumulator,
     });
+    this.syncRuntimeElectricalContext();
+    this.controlController.resetLocalization();
     this.latestCollision = EMPTY_COLLISION_SNAPSHOT;
     this.latestStepDiagnostics = null;
     this.lastError = null;

@@ -1,19 +1,21 @@
 import type {
   RobotPart,
   ComponentType,
-} from "../../features/robot-builder/types/robot.types";
+} from "../../features/robot-builder/mechanicalApi";
 import {
   computeAttachedChildTransform,
   computeRelativeTransformBetweenParts,
   resolvePartMountingInterfaces,
-} from "../../features/robot-builder/logic/mountingInterfaces";
+} from "../../features/robot-builder/mechanicalApi";
+import {
+  getElectricalCatalogueItem,
+  resolvePartElectricalSpec,
+  validateElectricalAssembly,
+} from "../../features/electrical/electricalApi";
 import type {
   ElectricalComponentSpec,
   ElectricalConnection,
-} from "../../features/electrical/types/electrical.types";
-import { getElectricalCatalogueItem } from "../../features/electrical/data/electricalCatalogue";
-import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
-import { validateElectricalAssembly } from "../../features/electrical/logic/electricalValidation";
+} from "../../features/electrical/electricalApi";
 import type {
   ElectricalSliceKeys,
   RobotStore,

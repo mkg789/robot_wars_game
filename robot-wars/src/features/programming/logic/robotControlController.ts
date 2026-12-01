@@ -17,6 +17,11 @@ import { ClosedLoopMotionController } from "./closedLoopMotionController";
 import { createDifferentialDriveModel } from "./differentialDriveControl";
 import { DifferentialDriveOdometryTracker } from "./differentialDriveOdometry";
 import { ReactiveObstacleAvoidanceController } from "./reactiveObstacleAvoidanceController";
+import {
+  projectLocalizationAsOdometryFeedback,
+  selectYawInertialDescriptor,
+  SensorFusionLocalizationTracker,
+} from "./sensorFusionLocalization";
 import { WaypointNavigationController } from "./waypointNavigationController";
 import { resolveRobotSensors } from "./sensorResolver";
 import {
@@ -38,6 +43,7 @@ import {
   type DifferentialDriveOdometryState,
   type DifferentialDriveResolution,
   type DistanceSensorObservation,
+  type LocalizationFusionOptions,
   type MotorChannelTarget,
   type MotorHardwareBinding,
   type NavigationWaypoint,
@@ -51,6 +57,7 @@ import {
   type RobotControlSource,
   type RobotProgramControllerState,
   type RobotProgramStatus,
+  type SensorFusionLocalizationState,
   type WaypointNavigationOptions,
   type WaypointNavigationState,
 } from "../types/control.types";
@@ -80,6 +87,7 @@ export class RobotControlController implements RobotControlApi {
   private geometryOverride?: DifferentialDriveGeometryOverride;
   private lastDifferentialResolution: DifferentialDriveResolution | null = null;
   private odometryTracker: DifferentialDriveOdometryTracker;
+  private localizationTracker: SensorFusionLocalizationTracker;
   private motionController = new ClosedLoopMotionController();
   private navigationController = new WaypointNavigationController();
   private avoidanceController = new ReactiveObstacleAvoidanceController();
@@ -133,6 +141,46 @@ export class RobotControlController implements RobotControlApi {
       },
       timestampSeconds: params.simState?.timeSeconds ?? 0,
     });
+    this.localizationTracker = new SensorFusionLocalizationTracker({
+      odometry: this.odometryTracker.getState(),
+      imu: this.readImuForLocalization(),
+      descriptors: this.sensorDescriptors,
+      imuDescriptor: this.getActiveYawImuDescriptor(),
+      timestampSeconds: params.simState?.timeSeconds ?? 0,
+    });
+  }
+
+  private getActiveYawImuDescriptor(): SensorDescriptor | null {
+    return selectYawInertialDescriptor(this.sensorDescriptors);
+  }
+
+  private readImuForLocalization(): SensorReadResult<ImuData> | null {
+    const descriptor = this.getActiveYawImuDescriptor();
+    if (!descriptor || !this.simState) {
+      return null;
+    }
+    return simulateImuSensor({
+      descriptors: this.sensorDescriptors,
+      simState: this.simState,
+      sensorId: descriptor.sensorId,
+    });
+  }
+
+  private syncLocalization(timestampSeconds: number): void {
+    this.localizationTracker.update({
+      odometry: this.odometryTracker.getState(),
+      imu: this.readImuForLocalization(),
+      descriptors: this.sensorDescriptors,
+      imuDescriptor: this.getActiveYawImuDescriptor(),
+      timestampSeconds,
+    });
+  }
+
+  private getFeedbackOdometryForControllers(): DifferentialDriveOdometryState {
+    return projectLocalizationAsOdometryFeedback(
+      this.odometryTracker.getState(),
+      this.localizationTracker.getState()
+    );
   }
 
   private buildDifferentialModel(): DifferentialDriveModel {
@@ -177,13 +225,14 @@ export class RobotControlController implements RobotControlApi {
       },
       this.simState?.timeSeconds ?? this.latestTimeSeconds
     );
+    this.syncLocalization(this.simState?.timeSeconds ?? this.latestTimeSeconds);
+    const feedbackOdo = this.getFeedbackOdometryForControllers();
     if (this.navigationController.isActive()) {
-      const odo = this.odometryTracker.getState();
       if (this.avoidanceController.getState().enabled && this.arena && this.simState) {
         const avStep = this.avoidanceController.step({
           dtSeconds: 1 / 120,
           observations: this.readDistanceObservations(),
-          odometry: odo,
+          odometry: feedbackOdo,
           headingErrorRadians: this.navigationController.getState().headingErrorRadians,
         });
         if (avStep.state.status === "blocked") {
@@ -198,15 +247,15 @@ export class RobotControlController implements RobotControlApi {
       }
       if (
         this.navigationController.isActive() &&
-        (!this.binding.canDrive || !this.differentialModel.isValid || !odo.isValid)
+        (!this.binding.canDrive || !this.differentialModel.isValid || !feedbackOdo.isValid)
       ) {
         this.avoidanceController.cancel(
           this.binding.faultReason ??
-            "Electrical or odometry fault interrupted obstacle avoidance."
+            "Electrical or localization fault interrupted obstacle avoidance."
         );
         this.navigationController.step({
           dtSeconds: 1 / 120,
-          odometry: odo,
+          odometry: feedbackOdo,
           model: this.differentialModel,
           binding: this.binding,
           motionController: this.motionController,
@@ -216,11 +265,10 @@ export class RobotControlController implements RobotControlApi {
       }
     }
     if (this.motionController.isActive()) {
-      const odo = this.odometryTracker.getState();
-      if (!this.binding.canDrive || !this.differentialModel.isValid || !odo.isValid) {
+      if (!this.binding.canDrive || !this.differentialModel.isValid || !feedbackOdo.isValid) {
         this.motionController.step({
           dtSeconds: 1 / 120,
-          odometry: odo,
+          odometry: feedbackOdo,
           model: this.differentialModel,
           binding: this.binding,
           robotConfig: this.robotConfig,
@@ -253,6 +301,7 @@ export class RobotControlController implements RobotControlApi {
       },
       params.simState.timeSeconds
     );
+    this.syncLocalization(params.simState.timeSeconds);
   }
 
   getOdometryState(): DifferentialDriveOdometryState {
@@ -262,7 +311,7 @@ export class RobotControlController implements RobotControlApi {
   resetOdometry(
     initialPose?: Partial<Pick<OdometryPose, "xMeters" | "zMeters" | "headingRadians">>
   ): DifferentialDriveOdometryState {
-    return this.odometryTracker.reset({
+    const state = this.odometryTracker.reset({
       initialPose,
       model: this.differentialModel,
       initialMeasurement: {
@@ -271,6 +320,35 @@ export class RobotControlController implements RobotControlApi {
       },
       timestampSeconds: this.simState?.timeSeconds ?? this.latestTimeSeconds,
     });
+    this.resetLocalization(initialPose);
+    return state;
+  }
+
+  getLocalizationState(): SensorFusionLocalizationState {
+    return this.localizationTracker.getState();
+  }
+
+  resetLocalization(
+    initialPose?: Partial<Pick<OdometryPose, "xMeters" | "zMeters" | "headingRadians">>,
+    options?: LocalizationFusionOptions
+  ): SensorFusionLocalizationState {
+    return this.localizationTracker.reset({
+      initialPose,
+      odometry: this.odometryTracker.getState(),
+      imu: this.readImuForLocalization(),
+      descriptors: this.sensorDescriptors,
+      imuDescriptor: this.getActiveYawImuDescriptor(),
+      ...(options !== undefined ? { fusionOptions: options } : {}),
+      timestampSeconds: this.simState?.timeSeconds ?? this.latestTimeSeconds,
+    });
+  }
+
+  configureLocalization(
+    options?: LocalizationFusionOptions
+  ): SensorFusionLocalizationState {
+    this.localizationTracker.configure(options);
+    this.syncLocalization(this.simState?.timeSeconds ?? this.latestTimeSeconds);
+    return this.localizationTracker.getState();
   }
 
   setDifferentialGeometryOverride(
@@ -536,7 +614,7 @@ export class RobotControlController implements RobotControlApi {
       this.pausedNavigationByProgram = false;
       this.navigationController.resume({
         model: this.differentialModel,
-        odometry: this.odometryTracker.getState(),
+        odometry: this.getFeedbackOdometryForControllers(),
         binding: this.binding,
         motionController: this.motionController,
       });
@@ -588,12 +666,22 @@ export class RobotControlController implements RobotControlApi {
       if (wasIdle) {
         this.target = NEUTRAL_NORMALIZED_TARGET;
         this.pausedTarget = null;
+        this.pausedNavigationByProgram = false;
         this.executionTrace = null;
         this.routine.onStart?.(this);
       } else if (!wasRunning) {
         if (this.pausedTarget) {
           this.target = this.pausedTarget;
           this.pausedTarget = null;
+        }
+        if (this.pausedNavigationByProgram) {
+          this.pausedNavigationByProgram = false;
+          this.navigationController.resume({
+            model: this.differentialModel,
+            odometry: this.getFeedbackOdometryForControllers(),
+            binding: this.binding,
+            motionController: this.motionController,
+          });
         }
         this.routine.onResume?.(this);
       }
@@ -606,9 +694,18 @@ export class RobotControlController implements RobotControlApi {
         this.odometryTracker.getState(),
         this.motionController.getState(),
         this.navigationController.getState(),
-        this.avoidanceController.getState()
+        this.avoidanceController.getState(),
+        this.localizationTracker.getState()
       );
       this.routine.onTick(ctx, this);
+
+      if (
+        (this.programStatus as RobotProgramStatus) !== "completed" &&
+        (this.programStatus as RobotProgramStatus) !== "fault" &&
+        (this.navigationController.isActive() || this.motionController.isActive())
+      ) {
+        this.stepActiveAutonomousControllers(dtSeconds);
+      }
     } catch (error) {
       this.handleFault(error);
       return { leftThrottle: 0, rightThrottle: 0 };
@@ -690,6 +787,13 @@ export class RobotControlController implements RobotControlApi {
     this.programStatus = "idle";
     this.executionTrace = null;
     this.lastDifferentialResolution = null;
+    this.simState = null;
+    this.encoderAccumulator = {
+      leftRadians: 0,
+      rightRadians: 0,
+      leftDistanceMeters: 0,
+      rightDistanceMeters: 0,
+    };
     this.avoidanceController.reset();
     this.navigationController.reset(this.motionController);
     this.motionController.reset();
@@ -697,13 +801,15 @@ export class RobotControlController implements RobotControlApi {
       model: this.differentialModel,
       initialMeasurement: {
         descriptors: this.sensorDescriptors,
-        accumulator: {
-          leftRadians: 0,
-          rightRadians: 0,
-          leftDistanceMeters: 0,
-          rightDistanceMeters: 0,
-        },
+        accumulator: this.encoderAccumulator,
       },
+      timestampSeconds: 0,
+    });
+    this.localizationTracker.reset({
+      odometry: this.odometryTracker.getState(),
+      imu: this.readImuForLocalization(),
+      descriptors: this.sensorDescriptors,
+      imuDescriptor: this.getActiveYawImuDescriptor(),
       timestampSeconds: 0,
     });
   }
@@ -771,7 +877,7 @@ export class RobotControlController implements RobotControlApi {
     const next = this.navigationController.startNavigation({
       waypoints,
       model: this.differentialModel,
-      odometry: this.odometryTracker.getState(),
+      odometry: this.getFeedbackOdometryForControllers(),
       binding: this.binding,
       motionController: this.motionController,
       options,
@@ -815,7 +921,7 @@ export class RobotControlController implements RobotControlApi {
     }
     const resumed = this.navigationController.resume({
       model: this.differentialModel,
-      odometry: this.odometryTracker.getState(),
+      odometry: this.getFeedbackOdometryForControllers(),
       binding: this.binding,
       motionController: this.motionController,
     });
@@ -865,7 +971,7 @@ export class RobotControlController implements RobotControlApi {
       linearVelocityMps,
       angularVelocityRadPerSec,
       model: this.differentialModel,
-      odometry: this.odometryTracker.getState(),
+      odometry: this.getFeedbackOdometryForControllers(),
       binding: this.binding,
       options,
     });
@@ -888,7 +994,7 @@ export class RobotControlController implements RobotControlApi {
     const next = this.motionController.startDriveDistance({
       distanceMeters,
       model: this.differentialModel,
-      odometry: this.odometryTracker.getState(),
+      odometry: this.getFeedbackOdometryForControllers(),
       binding: this.binding,
       options,
     });
@@ -911,7 +1017,7 @@ export class RobotControlController implements RobotControlApi {
     const next = this.motionController.startTurnToHeading({
       targetHeadingRadians,
       model: this.differentialModel,
-      odometry: this.odometryTracker.getState(),
+      odometry: this.getFeedbackOdometryForControllers(),
       binding: this.binding,
       options,
     });
@@ -934,7 +1040,7 @@ export class RobotControlController implements RobotControlApi {
     const next = this.motionController.startRelativeTurn({
       deltaHeadingRadians,
       model: this.differentialModel,
-      odometry: this.odometryTracker.getState(),
+      odometry: this.getFeedbackOdometryForControllers(),
       binding: this.binding,
       options,
     });
@@ -1051,6 +1157,74 @@ export class RobotControlController implements RobotControlApi {
     });
   }
 
+  private stepActiveAutonomousControllers(dtSeconds: number): void {
+    const feedbackOdo = this.getFeedbackOdometryForControllers();
+    if (this.navigationController.isActive()) {
+      const avoidanceStep = this.avoidanceController.step({
+        dtSeconds,
+        observations: this.readDistanceObservations(),
+        odometry: feedbackOdo,
+        headingErrorRadians: this.navigationController.getState().headingErrorRadians,
+      });
+
+      let navState: WaypointNavigationState;
+      if (avoidanceStep.state.status === "blocked") {
+        navState = this.navigationController.fail(
+          avoidanceStep.state.failureReason ??
+            "Obstacle avoidance could not find a clear path.",
+          this.motionController
+        );
+      } else {
+        navState = this.navigationController.step({
+          dtSeconds,
+          odometry: feedbackOdo,
+          model: this.differentialModel,
+          binding: this.binding,
+          motionController: this.motionController,
+          linearSpeedScale: avoidanceStep.linearSpeedScale,
+          velocityOverride: avoidanceStep.velocityOverride,
+        });
+      }
+
+      if (!navState.isActive) {
+        if (navState.status === "completed") {
+          this.avoidanceController.completeNavigation();
+        } else if (navState.status === "failed" && avoidanceStep.state.status !== "blocked") {
+          this.avoidanceController.cancel(
+            navState.failureReason ?? "Navigation failed."
+          );
+        }
+        this.lastWarnings = navState.warnings;
+        this.target = {
+          ...NEUTRAL_NORMALIZED_TARGET,
+          lastCommandAtSeconds: this.latestTimeSeconds,
+          activeCommandKind: "stop-robot",
+        };
+      }
+    }
+
+    if (this.motionController.isActive()) {
+      const motionStep = this.motionController.step({
+        dtSeconds,
+        odometry: feedbackOdo,
+        model: this.differentialModel,
+        binding: this.binding,
+        robotConfig: this.robotConfig,
+      });
+      this.target = {
+        leftPower: this.binding.canDrive ? motionStep.leftThrottle : 0,
+        rightPower: this.binding.canDrive ? motionStep.rightThrottle : 0,
+        lastCommandAtSeconds: this.latestTimeSeconds,
+        activeCommandKind: motionStep.state.kind ?? "closed-loop-motion",
+        clampedValues: Boolean(motionStep.state.lastResolution?.saturated),
+      };
+      this.lastWarnings = motionStep.state.warnings;
+      if (motionStep.state.lastResolution) {
+        this.lastDifferentialResolution = motionStep.state.lastResolution;
+      }
+    }
+  }
+
   /**
    * Executes one deterministic program step prior to SimulationWorld physics integration
    * and returns the gated DrivetrainInput to feed into advanceSimulation.
@@ -1083,7 +1257,8 @@ export class RobotControlController implements RobotControlApi {
             this.odometryTracker.getState(),
             this.motionController.getState(),
             this.navigationController.getState(),
-            this.avoidanceController.getState()
+            this.avoidanceController.getState(),
+            this.localizationTracker.getState()
           );
           this.routine.onTick(ctx, this);
         } catch (error) {
@@ -1096,78 +1271,9 @@ export class RobotControlController implements RobotControlApi {
       this.controlSource !== "manual" &&
       this.programStatus !== "paused" &&
       this.programStatus !== "stopped" &&
-      this.programStatus !== "fault" &&
-      this.navigationController.isActive()
+      this.programStatus !== "fault"
     ) {
-      const odoState = this.odometryTracker.getState();
-      const avoidanceStep = this.avoidanceController.step({
-        dtSeconds,
-        observations: this.readDistanceObservations(),
-        odometry: odoState,
-        headingErrorRadians: this.navigationController.getState().headingErrorRadians,
-      });
-
-      let navState: WaypointNavigationState;
-      if (avoidanceStep.state.status === "blocked") {
-        navState = this.navigationController.fail(
-          avoidanceStep.state.failureReason ??
-            "Obstacle avoidance could not find a clear path.",
-          this.motionController
-        );
-      } else {
-        navState = this.navigationController.step({
-          dtSeconds,
-          odometry: odoState,
-          model: this.differentialModel,
-          binding: this.binding,
-          motionController: this.motionController,
-          linearSpeedScale: avoidanceStep.linearSpeedScale,
-          velocityOverride: avoidanceStep.velocityOverride,
-        });
-      }
-
-      if (!navState.isActive) {
-        if (navState.status === "completed") {
-          this.avoidanceController.completeNavigation();
-        } else if (navState.status === "failed" && avoidanceStep.state.status !== "blocked") {
-          this.avoidanceController.cancel(
-            navState.failureReason ?? "Navigation failed."
-          );
-        }
-        this.lastWarnings = navState.warnings;
-        this.target = {
-          ...NEUTRAL_NORMALIZED_TARGET,
-          lastCommandAtSeconds: this.latestTimeSeconds,
-          activeCommandKind: "stop-robot",
-        };
-      }
-    }
-
-    if (
-      this.controlSource !== "manual" &&
-      this.programStatus !== "paused" &&
-      this.programStatus !== "stopped" &&
-      this.programStatus !== "fault" &&
-      this.motionController.isActive()
-    ) {
-      const motionStep = this.motionController.step({
-        dtSeconds,
-        odometry: this.odometryTracker.getState(),
-        model: this.differentialModel,
-        binding: this.binding,
-        robotConfig: this.robotConfig,
-      });
-      this.target = {
-        leftPower: this.binding.canDrive ? motionStep.leftThrottle : 0,
-        rightPower: this.binding.canDrive ? motionStep.rightThrottle : 0,
-        lastCommandAtSeconds: this.latestTimeSeconds,
-        activeCommandKind: motionStep.state.kind ?? "closed-loop-motion",
-        clampedValues: Boolean(motionStep.state.lastResolution?.saturated),
-      };
-      this.lastWarnings = motionStep.state.warnings;
-      if (motionStep.state.lastResolution) {
-        this.lastDifferentialResolution = motionStep.state.lastResolution;
-      }
+      this.stepActiveAutonomousControllers(dtSeconds);
     }
 
     if (!this.binding.canDrive) {
@@ -1215,6 +1321,7 @@ export class RobotControlController implements RobotControlApi {
       commandLogCount: this.commandLogCount,
       lastError: this.lastError,
       executionTrace: this.executionTrace,
+      localization: this.localizationTracker.getState(),
       motion: this.motionController.getState(),
       navigation: this.navigationController.getState(),
       avoidance: this.avoidanceController.getState(),

@@ -1,12 +1,14 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  compileVisualProgramToRoutine,
   EMPTY_VISUAL_TRACE,
   invalidateStaleVisualProgramRoutine,
-} from "../../features/programming/logic/programWorkspaceCompiler";
+} from "../../features/programming/programmingApi";
 import type {
   VisualProgramExecutionTrace,
-} from "../../features/programming/types/programWorkspace.types";
+} from "../../features/programming/programmingApi";
+import type { RobotControlRoutine } from "../../features/robotics/roboticsApi";
 import { buildAssemblyInspectionSummary } from "../../features/simulation/logic/simulationAssembly";
 import {
   computeDefaultSimulationCameraPose,
@@ -20,13 +22,31 @@ import {
   NEUTRAL_DRIVE_CONTROLS,
   SIMULATION_ARENA_PRESETS,
   SimulationWorld,
-} from "../../features/simulation/logic/simulationWorld";
+} from "../../features/simulation/simulationApi";
 import type {
   SimulationDriveControls,
   SimulationTelemetrySnapshot,
-} from "../../features/simulation/types/simulationWorld.types";
+  SimulationRobotConfig,
+} from "../../features/simulation/simulationApi";
+import { createRobotWarsApplication } from "../../integration/application";
+import {
+  createProgrammingRuntimeCapability,
+  createSimulationRuntimeCapability,
+} from "../../integration/robotRuntimeDomainAdapters";
+import {
+  createRobotRuntimeValidationCapabilities,
+  type RuntimeRobotAssemblySnapshot,
+} from "../../integration/robotRuntimeDomainCapabilities";
+import type {
+  RobotRuntime,
+} from "../../integration/robotRuntime";
+import type {
+  RobotRuntimeEvents,
+  RobotRuntimeState,
+} from "../../integration/robotRuntimeContracts";
 import { useRobotStore } from "../../store/robotStore";
 import VisualProgrammingWorkspace from "../programming/VisualProgrammingWorkspace";
+import RoboticsTelemetrySection from "./RoboticsTelemetrySection";
 import SimulationControlPanel from "./SimulationControlPanel";
 import SimulationScene from "./SimulationScene";
 
@@ -35,6 +55,21 @@ interface SimulationViewProps {
 }
 
 type KeyAction = keyof SimulationDriveControls;
+
+type SimulationRuntimeApplication = ReturnType<
+  typeof createRobotWarsApplication<
+    { applicationName: string },
+    RobotRuntimeEvents
+  >
+>;
+
+interface SimulationRuntimeSession {
+  readonly application: SimulationRuntimeApplication;
+  readonly runtime: RobotRuntime<SimulationRobotConfig, RobotControlRoutine>;
+  readonly subscriptions: Array<() => void>;
+  ready: Promise<boolean>;
+  cancelled: boolean;
+}
 
 const CAMERA_PRESET_OPTIONS: ReadonlyArray<{
   readonly id: SimulationCameraPreset;
@@ -120,6 +155,27 @@ export default function SimulationView({
   const [leftPanelTab, setLeftPanelTab] = useState<LeftPanelTab>("controls");
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const pressedKeysRef = useRef<Set<KeyAction>>(new Set());
+  const runtimeSessionRef = useRef<SimulationRuntimeSession | null>(null);
+  const runtimeSequenceRef = useRef(0);
+  const isMountedRef = useRef(false);
+  const [runtimeState, setRuntimeState] = useState<RobotRuntimeState | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+
+  const disposeRuntimeSession = useCallback(
+    async (session: SimulationRuntimeSession): Promise<void> => {
+      session.cancelled = true;
+      try {
+        await session.ready;
+        await session.application.dispose();
+      } finally {
+        for (const unsubscribe of session.subscriptions) unsubscribe();
+        if (runtimeSessionRef.current === session) {
+          runtimeSessionRef.current = null;
+        }
+      }
+    },
+    []
+  );
 
   const inspectionSummary = useMemo(() => {
     if (!world) return null;
@@ -142,6 +198,13 @@ export default function SimulationView({
   useEffect(() => {
     selectedArenaRef.current = selectedPreset.arena;
   }, [selectedPreset.arena]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Lifecycle subscription & cleanup on unmount
   useEffect(() => {
@@ -168,9 +231,15 @@ export default function SimulationView({
     return () => {
       unsubscribe();
       pressedKeys.clear();
+      const session = runtimeSessionRef.current;
+      if (session) {
+        void disposeRuntimeSession(session).catch((error: unknown) => {
+          console.error("Failed to dispose Robot Runtime.", error);
+        });
+      }
       world.dispose();
     };
-  }, [world]);
+  }, [world, disposeRuntimeSession]);
 
   // Keyboard drive bindings + blur / visibility loss protection (3D Arena mode only)
   useEffect(() => {
@@ -350,6 +419,231 @@ export default function SimulationView({
     setDriveControls(NEUTRAL_DRIVE_CONTROLS);
   };
 
+  const runProgramThroughRuntime = useCallback(
+    async (compileRoutine: () => RobotControlRoutine): Promise<void> => {
+      if (!world) return;
+      const previousSession = runtimeSessionRef.current;
+      if (previousSession) {
+        try {
+          await disposeRuntimeSession(previousSession);
+        } catch (error) {
+          setRuntimeError(
+            error instanceof Error ? error.message : String(error)
+          );
+          return;
+        }
+      }
+
+      setRuntimeError(null);
+      setRuntimeState("idle");
+      const snapshot: RuntimeRobotAssemblySnapshot = {
+        parts,
+        connections,
+        electricalConnections,
+        foundation,
+        drivetrain,
+      };
+      const application = createRobotWarsApplication<
+        { applicationName: string },
+        RobotRuntimeEvents
+      >({ applicationName: "Robot Wars" });
+      const validation = createRobotRuntimeValidationCapabilities(
+        () => snapshot
+      );
+      const runtime = application.createRuntime(
+        `simulation-${Date.now()}-${++runtimeSequenceRef.current}`,
+        {
+          ...validation,
+          simulation: createSimulationRuntimeCapability(
+            world,
+            () => snapshot
+          ),
+          programming: createProgrammingRuntimeCapability(
+            world,
+            compileRoutine
+          ),
+        }
+      );
+      const session: SimulationRuntimeSession = {
+        application,
+        runtime,
+        subscriptions: [],
+        ready: Promise.resolve(false),
+        cancelled: false,
+      };
+      runtimeSessionRef.current = session;
+      session.subscriptions.push(
+        runtime.events.subscribe("runtime.stateChanged", (event) => {
+          application.events.publish("runtime.stateChanged", event);
+        }),
+        runtime.events.subscribe("runtime.failed", (event) => {
+          application.events.publish("runtime.failed", event);
+        }),
+        runtime.events.subscribe("runtime.completed", (event) => {
+          application.events.publish("runtime.completed", event);
+        }),
+        application.events.subscribe("runtime.stateChanged", (event) => {
+          if (
+            isMountedRef.current &&
+            runtimeSessionRef.current === session
+          ) {
+            setRuntimeState(event.state);
+          }
+        }),
+        application.events.subscribe("runtime.failed", (event) => {
+          if (
+            isMountedRef.current &&
+            runtimeSessionRef.current === session
+          ) {
+            setRuntimeError(event.error.message);
+          }
+        })
+      );
+
+      session.ready = (async () => {
+        try {
+          await application.initialize();
+          if (session.cancelled) return false;
+          const prepared = await runtime.prepare();
+          if (!prepared.ok) throw prepared.error;
+          if (session.cancelled) return false;
+          const validated = await runtime.validate();
+          if (!validated.ok) throw validated.error;
+          if (session.cancelled) return false;
+          const compiled = await runtime.compile();
+          if (!compiled.ok) throw compiled.error;
+          if (session.cancelled) return false;
+          const initialized = await runtime.initialize();
+          if (!initialized.ok) throw initialized.error;
+          return !session.cancelled;
+        } catch (error) {
+          if (isMountedRef.current && !session.cancelled) {
+            setRuntimeError(
+              error instanceof Error ? error.message : String(error)
+            );
+          }
+          return false;
+        }
+      })();
+
+      if (!(await session.ready) || session.cancelled) return;
+      const result = await runtime.execute();
+      if (!result.ok && isMountedRef.current && !session.cancelled) {
+        setRuntimeError(result.error.message);
+      }
+    },
+    [
+      world,
+      parts,
+      connections,
+      electricalConnections,
+      foundation,
+      drivetrain,
+      disposeRuntimeSession,
+    ]
+  );
+
+  const handlePauseProgram = useCallback(async () => {
+    const session = runtimeSessionRef.current;
+    if (session?.runtime.state === "executing") {
+      const result = await session.runtime.pause();
+      if (!result.ok && isMountedRef.current) {
+        setRuntimeError(result.error.message);
+      }
+      return;
+    }
+    world?.pauseProgram();
+  }, [world]);
+
+  const handleResumeProgram = useCallback(async () => {
+    const session = runtimeSessionRef.current;
+    if (session?.runtime.state === "paused") {
+      const result = await session.runtime.resume();
+      if (!result.ok && isMountedRef.current) {
+        setRuntimeError(result.error.message);
+      }
+      return;
+    }
+    world?.resumeProgram();
+  }, [world]);
+
+  const handleStopProgram = useCallback(async () => {
+    const session = runtimeSessionRef.current;
+    if (!session) {
+      world?.stopProgram();
+      return;
+    }
+    if (
+      session.runtime.state === "stopping" ||
+      session.runtime.state === "disposing"
+    ) {
+      return;
+    }
+    if (
+      ![
+        "initialized",
+        "executing",
+        "paused",
+        "completed",
+        "stopped",
+        "failed",
+        "disposed",
+      ].includes(session.runtime.state)
+    ) {
+      world?.stopProgram();
+      void disposeRuntimeSession(session).catch((error: unknown) => {
+        if (isMountedRef.current) {
+          setRuntimeError(error instanceof Error ? error.message : String(error));
+        }
+      });
+      return;
+    }
+    const result = await session.runtime.stop();
+    if (!result.ok && isMountedRef.current) {
+      setRuntimeError(result.error.message);
+    }
+  }, [world, disposeRuntimeSession]);
+
+  const handleManualControl = useCallback(async () => {
+    await handleStopProgram();
+    world?.setManualControlMode();
+  }, [world, handleStopProgram]);
+
+  const handlePauseSimulation = useCallback(async () => {
+    pressedKeysRef.current.clear();
+    const session = runtimeSessionRef.current;
+    if (session?.runtime.state === "executing") {
+      const result = await session.runtime.pause();
+      if (!result.ok && isMountedRef.current) {
+        setRuntimeError(result.error.message);
+      }
+    }
+    world?.pause();
+  }, [world]);
+
+  const handleResumeSimulation = useCallback(async () => {
+    const session = runtimeSessionRef.current;
+    if (session?.runtime.state === "paused") {
+      const result = await session.runtime.resume();
+      if (!result.ok && isMountedRef.current) {
+        setRuntimeError(result.error.message);
+      }
+    }
+    world?.resume();
+  }, [world]);
+
+  const handleResetSimulation = useCallback(async () => {
+    await handleStopProgram();
+    world?.reset();
+    setVisualTrace(EMPTY_VISUAL_TRACE);
+  }, [world, handleStopProgram]);
+
+  const handleRunVisualProgram = useCallback(() => {
+    void runProgramThroughRuntime(() =>
+      compileVisualProgramToRoutine(visualProgram, setVisualTrace)
+    );
+  }, [runProgramThroughRuntime, visualProgram]);
+
   // Invalid configuration / initialization error state
   if (!initResult.success || !world || !telemetry) {
     return (
@@ -410,7 +704,7 @@ export default function SimulationView({
   const footprint = world.getRobotFootprint();
   const arena = world.getArena();
   const status = telemetry.lifecycleStatus;
-  const runtimeError = world.getLastError();
+  const simulationError = world.getLastError();
 
   const handleSelectCameraPreset = (preset: SimulationCameraPreset) => {
     setCameraPreset(preset);
@@ -492,6 +786,12 @@ export default function SimulationView({
             }
             onTraceChange={setVisualTrace}
             onSwitchTo3DArena={() => setSimViewMode("arena")}
+            runtimeState={runtimeState}
+            runtimeError={runtimeError}
+            onRunProgram={handleRunVisualProgram}
+            onPauseProgram={() => void handlePauseProgram()}
+            onResumeProgram={() => void handleResumeProgram()}
+            onStopProgram={() => void handleStopProgram()}
           />
         ) : (
         <>
@@ -514,10 +814,7 @@ export default function SimulationView({
                 <button
                   type="button"
                   className="top-button sim-pause-button"
-                  onClick={() => {
-                    pressedKeysRef.current.clear();
-                    world.pause();
-                  }}
+                  onClick={() => void handlePauseSimulation()}
                 >
                   Pause
                 </button>
@@ -526,7 +823,7 @@ export default function SimulationView({
                 <button
                   type="button"
                   className="primary-button"
-                  onClick={() => world.resume()}
+                  onClick={() => void handleResumeSimulation()}
                 >
                   Resume
                 </button>
@@ -534,18 +831,15 @@ export default function SimulationView({
               <button
                 type="button"
                 className={status === "error" ? "primary-button" : "top-button"}
-                onClick={() => {
-                  pressedKeysRef.current.clear();
-                  world.reset();
-                }}
+                onClick={() => void handleResetSimulation()}
               >
                 {status === "error" ? "Recover / Reset" : "Reset"}
               </button>
             </div>
 
-            {runtimeError && (
+            {simulationError && (
               <div className="sim-runtime-error" role="alert">
-                {runtimeError}
+                {simulationError}
               </div>
             )}
 
@@ -728,6 +1022,13 @@ export default function SimulationView({
                   controlState={controlState}
                   sensorsSnapshot={sensorsSnapshot}
                   onOpenVisualBuilder={() => setSimViewMode("programming")}
+                  runtimeState={runtimeState}
+                  runtimeError={runtimeError}
+                  onRunRoutine={(routine) =>
+                    void runProgramThroughRuntime(() => routine)
+                  }
+                  onStopProgram={() => void handleStopProgram()}
+                  onManualControl={() => void handleManualControl()}
                 />
               ) : null
             ) : (
@@ -980,6 +1281,12 @@ export default function SimulationView({
                 <span className="sim-mono-val">{telemetry.angularAccelerationRadPerSec2.toFixed(3)} rad/s²</span>
               </div>
             </div>
+
+            <RoboticsTelemetrySection
+              odometry={world.getOdometryState()}
+              localization={world.getLocalizationState()}
+              controlState={controlState}
+            />
 
             <div className="section-label">POWER &amp; BATTERY</div>
             <div
