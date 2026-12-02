@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import ElectricalWorkspaceView from "./components/electrical/ElectricalWorkspaceView";
+import { EngineeringGuidePanel } from "./components/engineering-guide/EngineeringGuidePanel";
 import SimulationView from "./components/simulation/SimulationView";
 import { ConfirmActionDialog } from "./components/workshop/ConfirmActionDialog";
 import PartInspectorPanel from "./components/workshop/PartInspectorPanel";
@@ -22,11 +23,15 @@ import type { MountCandidate } from "./features/robot-builder/logic/mounting";
 import {
   assessDestructivePartDelete,
   handleTabListKeyDown,
+  shouldOpenPartInspectorOnSelect,
 } from "./features/robot-builder/logic/uiAccessibility";
 import type {
   CameraFocusFrame,
   CameraFocusRequest,
 } from "./features/robot-builder/logic/viewportFocus";
+import type { EngineeringFinding } from "./features/engineering-guide/engineeringGuideApi";
+import { useEngineeringActions } from "./hooks/useEngineeringActions";
+import { useEngineeringGuide } from "./hooks/useEngineeringGuide";
 import { useWorkshopDerivedState } from "./hooks/useWorkshopDerivedState";
 import {
   exportProjectFromStore,
@@ -35,7 +40,12 @@ import {
 import { useRobotStore } from "./store/robotStore";
 import "./App.css";
 
-const WORKSHOP_RIGHT_TABS = ["stage", "inspector", "validation"] as const;
+const WORKSHOP_RIGHT_TABS = [
+  "stage",
+  "inspector",
+  "validation",
+  "guide",
+] as const;
 
 function App() {
   const [workspaceMode, setWorkspaceMode] = useState<
@@ -51,11 +61,15 @@ function App() {
       radius: 1,
     });
   const [rightPanelTab, setRightPanelTab] = useState<
-    "stage" | "inspector" | "validation"
+    "stage" | "inspector" | "validation" | "guide"
   >("stage");
   const [electricalRightTab, setElectricalRightTab] = useState<
-    "wiring" | "inspector" | "diagnostics"
+    "wiring" | "inspector" | "diagnostics" | "guide"
   >("wiring");
+  const [simNavTarget, setSimNavTarget] = useState<{
+    readonly viewMode: "arena" | "programming";
+    readonly instructionId?: string;
+  } | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<{
     readonly title: string;
     readonly description: string;
@@ -181,6 +195,16 @@ function App() {
     selectedWheelMotorId: store.selectedWheelMotorId,
     selectedBatteryCatalogueId: store.selectedBatteryCatalogueId,
     selectedControllerCatalogueId: store.selectedControllerCatalogueId,
+  });
+
+  const engineeringGuide = useEngineeringGuide({
+    enabled: workspaceMode !== "simulation",
+  });
+
+  const engineeringActions = useEngineeringActions({
+    report: engineeringGuide.report,
+    enabled: workspaceMode !== "simulation",
+    onRefreshGuide: engineeringGuide.refresh,
   });
 
   const requestCameraFocus = (frame: CameraFocusFrame | null) => {
@@ -354,6 +378,13 @@ function App() {
     store.deletePartById(partId);
   };
 
+  const handleSelectAssemblyPart = (partId: string | null) => {
+    store.setSelectedId(partId);
+    if (shouldOpenPartInspectorOnSelect(partId)) {
+      setRightPanelTab("inspector");
+    }
+  };
+
   const handleOpenValidation = () => {
     if (workspaceMode === "electrical") {
       setElectricalRightTab("diagnostics");
@@ -362,11 +393,58 @@ function App() {
     setRightPanelTab("validation");
   };
 
+  const handleInspectEngineeringFinding = (finding: EngineeringFinding) => {
+    const target = finding.target;
+    if (
+      target?.instructionId ||
+      (finding.domain === "programming" && !target?.partId)
+    ) {
+      setSimNavTarget({
+        viewMode: "programming",
+        instructionId: target?.instructionId,
+      });
+      setWorkspaceMode("simulation");
+      return;
+    }
+    if (!target) {
+      return;
+    }
+    if (target.connectionId || finding.domain === "electrical") {
+      if (target.partId || target.connectionId || target.pinId) {
+        store.focusElectricalDiagnostic({
+          partId: target.partId,
+          connectionId: target.connectionId,
+          pinId: target.pinId,
+        });
+      }
+      if (workspaceMode !== "electrical") {
+        setWorkspaceMode("electrical");
+      }
+      setElectricalRightTab(
+        target.connectionId ? "wiring" : target.partId ? "inspector" : "diagnostics"
+      );
+      return;
+    }
+    if (target.partId) {
+      store.setSelectedId(target.partId);
+      if (workspaceMode === "electrical") {
+        setElectricalRightTab("inspector");
+      } else {
+        setRightPanelTab("inspector");
+      }
+    }
+  };
+
   if (workspaceMode === "simulation") {
     return (
       <SimulationView
         key={store.projectRevision}
-        onExitSimulation={() => setWorkspaceMode("workshop")}
+        initialViewMode={simNavTarget?.viewMode ?? "arena"}
+        focusedInstructionId={simNavTarget?.instructionId ?? null}
+        onExitSimulation={() => {
+          setSimNavTarget(null);
+          setWorkspaceMode("workshop");
+        }}
       />
     );
   }
@@ -435,6 +513,22 @@ function App() {
           onDeletePart={handleRequestDeletePart}
           rightTab={electricalRightTab}
           onRightTabChange={setElectricalRightTab}
+          engineeringGuideReport={engineeringGuide.report}
+          engineeringGuideIsAnalyzing={engineeringGuide.isAnalyzing}
+          engineeringGuideError={engineeringGuide.error}
+          onRefreshEngineeringGuide={engineeringGuide.refresh}
+          onInspectEngineeringFinding={handleInspectEngineeringFinding}
+          engineeringActionsByFindingId={engineeringActions.actionsByFindingId}
+          activeEngineeringSolution={engineeringActions.activeSolution}
+          activeEngineeringActionProposal={engineeringActions.activeProposal}
+          lastEngineeringActionResult={engineeringActions.lastActionResult}
+          isActiveEngineeringActionStale={engineeringActions.isActiveProposalStale}
+          onRequestEngineeringSolution={engineeringActions.requestSolution}
+          onDismissEngineeringSolution={engineeringActions.dismissSolution}
+          onRequestEngineeringActionPreview={engineeringActions.requestActionPreview}
+          onApproveEngineeringAction={engineeringActions.approveActiveProposal}
+          onCancelEngineeringAction={engineeringActions.cancelActiveProposal}
+          onDismissEngineeringActionResult={engineeringActions.clearActionResult}
           onCreateConnection={store.addElectricalConnection}
           onUpdateConnection={store.updateElectricalConnection}
           onAssignPin={store.assignPinToElectricalConnection}
@@ -475,12 +569,7 @@ function App() {
             installedControllerDefinition={derived.installedControllerDefinition}
             onSetStage={store.setStage}
             onResetRightTabToStage={() => setRightPanelTab("stage")}
-            onSelectHierarchyPart={(partId) => {
-              store.setSelectedId(partId);
-              if (partId !== "foundation-chassis") {
-                setRightPanelTab("inspector");
-              }
-            }}
+            onSelectHierarchyPart={handleSelectAssemblyPart}
             onTogglePartVisibility={store.togglePartVisibility}
             onDeletePart={handleRequestDeletePart}
             onSelectFoundationModel={store.selectFoundationModel}
@@ -509,7 +598,7 @@ function App() {
             transformMode={store.transformMode}
             mountCandidate={mountCandidate}
             cameraFocusRequest={cameraFocusRequest}
-            onSetSelectedId={store.setSelectedId}
+            onSetSelectedId={handleSelectAssemblyPart}
             onSetMountCandidate={setMountCandidate}
             onMountWheelToMotor={store.mountWheelToMotor}
             onRequestCameraFocus={requestCameraFocus}
@@ -568,6 +657,21 @@ function App() {
               >
                 Validate ({derived.validationReport.diagnostics.length})
               </button>
+              <button
+                id="workshop-tab-guide"
+                type="button"
+                role="tab"
+                aria-selected={rightPanelTab === "guide"}
+                aria-controls="workshop-tabpanel-guide"
+                tabIndex={rightPanelTab === "guide" ? 0 : -1}
+                className={`sim-tab-btn ${rightPanelTab === "guide" ? "active" : ""}`}
+                onClick={() => setRightPanelTab("guide")}
+                onKeyDown={(event) =>
+                  handleTabListKeyDown(event, WORKSHOP_RIGHT_TABS, rightPanelTab, setRightPanelTab)
+                }
+              >
+                Guide
+              </button>
             </div>
 
             <div
@@ -617,6 +721,25 @@ function App() {
                   onFocusElectricalDiagnostic={store.focusElectricalDiagnostic}
                   onOpenElectricalWorkspace={() => setWorkspaceMode("electrical")}
                   onOpenPartInspector={() => setRightPanelTab("inspector")}
+                />
+              ) : rightPanelTab === "guide" ? (
+                <EngineeringGuidePanel
+                  report={engineeringGuide.report}
+                  isAnalyzing={engineeringGuide.isAnalyzing}
+                  error={engineeringGuide.error}
+                  onRefresh={engineeringGuide.refresh}
+                  onInspectTarget={handleInspectEngineeringFinding}
+                  actionsByFindingId={engineeringActions.actionsByFindingId}
+                  activeSolution={engineeringActions.activeSolution}
+                  activeProposal={engineeringActions.activeProposal}
+                  lastActionResult={engineeringActions.lastActionResult}
+                  isActiveProposalStale={engineeringActions.isActiveProposalStale}
+                  onRequestSolution={engineeringActions.requestSolution}
+                  onDismissSolution={engineeringActions.dismissSolution}
+                  onRequestActionPreview={engineeringActions.requestActionPreview}
+                  onApproveAction={engineeringActions.approveActiveProposal}
+                  onCancelAction={engineeringActions.cancelActiveProposal}
+                  onDismissActionResult={engineeringActions.clearActionResult}
                 />
               ) : (
                 <WorkshopStageRightPanel

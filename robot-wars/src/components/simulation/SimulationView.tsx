@@ -53,6 +53,15 @@ import type {
   RobotRuntimeState,
 } from "../../integration/robotRuntimeContracts";
 import { useRobotStore } from "../../store/robotStore";
+import {
+  createSimulationRuntimeMonitor,
+  DEFAULT_RUNTIME_MONITOR_THROTTLE_MS,
+  type EngineeringFinding,
+  type SimulationRuntimeObservation,
+} from "../../features/engineering-guide/engineeringGuideApi";
+import { useEngineeringActions } from "../../hooks/useEngineeringActions";
+import { useEngineeringGuide } from "../../hooks/useEngineeringGuide";
+import { EngineeringGuidePanel } from "../engineering-guide/EngineeringGuidePanel";
 import VisualProgrammingWorkspace from "../programming/VisualProgrammingWorkspace";
 import RoboticsTelemetrySection from "./RoboticsTelemetrySection";
 import SimulationControlPanel from "./SimulationControlPanel";
@@ -61,6 +70,8 @@ import SimulationScene from "./SimulationScene";
 
 interface SimulationViewProps {
   readonly onExitSimulation: () => void;
+  readonly initialViewMode?: "arena" | "programming";
+  readonly focusedInstructionId?: string | null;
 }
 
 type KeyAction = keyof SimulationDriveControls;
@@ -92,12 +103,13 @@ const CAMERA_PRESET_OPTIONS: ReadonlyArray<{
   { id: "top", label: "Top" },
 ];
 
-type LeftPanelTab = "controls" | "program" | "missions" | "inspector";
+type LeftPanelTab = "controls" | "program" | "missions" | "inspector" | "guide";
 const LEFT_PANEL_TABS: readonly LeftPanelTab[] = [
   "controls",
   "program",
   "missions",
   "inspector",
+  "guide",
 ];
 
 function getMissionObservation(world: SimulationWorld): MissionObservation {
@@ -116,6 +128,8 @@ function getMissionObservation(world: SimulationWorld): MissionObservation {
  */
 export default function SimulationView({
   onExitSimulation,
+  initialViewMode = "arena",
+  focusedInstructionId = null,
 }: SimulationViewProps) {
   const parts = useRobotStore((state) => state.parts);
   const connections = useRobotStore((state) => state.connections);
@@ -166,7 +180,7 @@ export default function SimulationView({
     world ? world.getSensorsSnapshot() : null
   );
   const [simViewMode, setSimViewMode] = useState<"arena" | "programming">(
-    "arena"
+    initialViewMode
   );
   const [visualTrace, setVisualTrace] =
     useState<VisualProgramExecutionTrace>(EMPTY_VISUAL_TRACE);
@@ -190,6 +204,11 @@ export default function SimulationView({
     useState<MissionLifecycleState | null>(null);
   const [missionEvaluation, setMissionEvaluation] =
     useState<MissionEvaluation | null>(null);
+  const [runtimeObservation, setRuntimeObservation] =
+    useState<SimulationRuntimeObservation | null>(null);
+  const [guideFocusedInstructionId, setGuideFocusedInstructionId] = useState<
+    string | null
+  >(null);
 
   const disposeRuntimeSession = useCallback(
     async (session: SimulationRuntimeSession): Promise<void> => {
@@ -225,6 +244,55 @@ export default function SimulationView({
       ? selectedPartId
       : null;
 
+  const {
+    report: guideReport,
+    isAnalyzing: isGuideAnalyzing,
+    error: guideError,
+    refresh: refreshGuide,
+  } = useEngineeringGuide({
+    enabled: Boolean(world),
+    simulationRuntime: runtimeObservation,
+  });
+
+  const {
+    activeSolution: simActiveSolution,
+    requestSolution: requestSimSolution,
+    dismissSolution: dismissSimSolution,
+  } = useEngineeringActions({
+    report: guideReport,
+    enabled: Boolean(world),
+    allowAutomaticActions: false,
+  });
+
+  const handleInspectGuideTarget = useCallback(
+    (finding: EngineeringFinding) => {
+      const target = finding.target;
+      if (
+        target?.instructionId ||
+        (finding.domain === "programming" && !target?.partId)
+      ) {
+        setGuideFocusedInstructionId(target?.instructionId ?? null);
+        setSimViewMode("programming");
+        return;
+      }
+
+      if (target?.partId) {
+        if (
+          inspectionSummary?.items.some(
+            (item) => item.partId === target.partId
+          )
+        ) {
+          setSelectedPartId(target.partId);
+        }
+        setLeftPanelTab("inspector");
+      }
+    },
+    [inspectionSummary]
+  );
+
+  const guideIssueCount =
+    (guideReport?.counts.error ?? 0) + (guideReport?.counts.warning ?? 0);
+
   useEffect(() => {
     selectedArenaRef.current = selectedPreset.arena;
   }, [selectedPreset.arena]);
@@ -258,9 +326,22 @@ export default function SimulationView({
     };
     syncFromWorld();
     const unsubscribe = world.subscribe(syncFromWorld);
+    const runtimeMonitor = createSimulationRuntimeMonitor({
+      world,
+      throttleMs: DEFAULT_RUNTIME_MONITOR_THROTTLE_MS,
+      onObservation: (observation) => {
+        if (isMountedRef.current) {
+          setRuntimeObservation(observation);
+        }
+      },
+    });
     return () => {
+      runtimeMonitor.dispose();
       unsubscribe();
       pressedKeys.clear();
+      if (isMountedRef.current) {
+        setRuntimeObservation(null);
+      }
       const session = runtimeSessionRef.current;
       if (session) {
         void disposeRuntimeSession(session).catch((error: unknown) => {
@@ -942,9 +1023,13 @@ export default function SimulationView({
               visualTrace
             }
             onTraceChange={setVisualTrace}
-            onSwitchTo3DArena={() => setSimViewMode("arena")}
+            onSwitchTo3DArena={() => {
+              setGuideFocusedInstructionId(null);
+              setSimViewMode("arena");
+            }}
             runtimeState={runtimeState}
             runtimeError={runtimeError}
+            focusedInstructionId={guideFocusedInstructionId ?? focusedInstructionId}
             onRunProgram={handleRunVisualProgram}
             onPauseProgram={() => void handlePauseProgram()}
             onResumeProgram={() => void handleResumeProgram()}
@@ -1060,6 +1145,21 @@ export default function SimulationView({
                 }
               >
                 Inspect ({inspectionSummary?.componentCount ?? 0})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="sim-tab-guide"
+                aria-controls="sim-tabpanel-left"
+                aria-selected={leftPanelTab === "guide"}
+                tabIndex={leftPanelTab === "guide" ? 0 : -1}
+                className={`sim-tab-btn ${leftPanelTab === "guide" ? "active" : ""}`}
+                onClick={() => setLeftPanelTab("guide")}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(e, LEFT_PANEL_TABS, leftPanelTab, setLeftPanelTab)
+                }
+              >
+                Guide ({guideIssueCount})
               </button>
             </div>
 
@@ -1214,7 +1314,7 @@ export default function SimulationView({
                 onStartMission={handleStartMission}
                 onCancelMission={() => void handleStopProgram()}
               />
-            ) : (
+            ) : leftPanelTab === "inspector" ? (
               inspectionSummary && (
                 <div className="sim-inspector-section">
                   <div className="section-label">ASSEMBLY SUMMARY</div>
@@ -1293,6 +1393,17 @@ export default function SimulationView({
                   </div>
                 </div>
               )
+            ) : (
+              <EngineeringGuidePanel
+                report={guideReport}
+                isAnalyzing={isGuideAnalyzing}
+                error={guideError}
+                onRefresh={refreshGuide}
+                onInspectTarget={handleInspectGuideTarget}
+                activeSolution={simActiveSolution}
+                onRequestSolution={requestSimSolution}
+                onDismissSolution={dismissSimSolution}
+              />
             )}
             </div>
           </div>

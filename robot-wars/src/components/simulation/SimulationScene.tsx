@@ -154,7 +154,7 @@ export default function SimulationScene({
     }
     lastFollowTargetRef.current = { x: pose.xMeters, z: pose.zMeters };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraPreset, cameraResetKey, arena]);
+  }, [cameraPreset, cameraResetKey, arena, world]);
 
   // Re-center follow reference when toggling follow mode without resetting physics
   useEffect(() => {
@@ -297,7 +297,6 @@ export default function SimulationScene({
       <OrbitControls
         ref={controlsRef}
         makeDefault
-        target={[...defaultCameraPose.target]}
         enableDamping
         dampingFactor={0.08}
         enablePan

@@ -320,6 +320,17 @@ export type RobotStore = {
     }
   ) => string | null;
   replaceElectricalComponent: (partId: string, catalogueId: string) => boolean;
+  applyElectricalTransaction: (transaction: {
+    readonly replacement?: {
+      readonly partId: string;
+      readonly catalogueId: string;
+    };
+    readonly updatedConnections?: readonly ElectricalConnection[];
+    readonly addedConnections?: readonly (Omit<ElectricalConnection, "id"> & {
+      readonly id?: string;
+    })[];
+    readonly removedConnectionIds?: readonly string[];
+  }) => boolean;
 };
 
 export type StoreRawSet = StoreApi<RobotStore>["setState"];
@@ -405,4 +416,5 @@ export type ElectricalSliceKeys =
   | "removeElectricalComponent"
   | "validateElectricalState"
   | "installElectricalCatalogueItem"
-  | "replaceElectricalComponent";
+  | "replaceElectricalComponent"
+  | "applyElectricalTransaction";

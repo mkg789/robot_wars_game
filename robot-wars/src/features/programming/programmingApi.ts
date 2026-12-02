@@ -24,11 +24,13 @@ export {
   loadSavedVisualPrograms,
   saveVisualProgram,
 } from "./logic/programPersistence";
+export { resolveRobotSensors } from "./logic/sensorResolver";
 export { BUILTIN_CONTROL_ROUTINES } from "./data/builtInPrograms";
 export type {
   InstructionCategory,
   ProgramInstruction,
   ProgramInstructionKind,
+  ProgramValidationIssue,
   VisualProgramExecutionTrace,
   VisualRobotProgram,
 } from "./types/programWorkspace.types";
@@ -39,4 +41,9 @@ export type {
   RobotProgramControllerState,
   RobotProgramStatus,
 } from "./types/control.types";
-export type { RobotSensorsSnapshot } from "./types/sensor.types";
+export type {
+  RobotSensorsSnapshot,
+  SensorAvailabilityStatus,
+  SensorDescriptor,
+  SupportedSensorKind,
+} from "./types/sensor.types";

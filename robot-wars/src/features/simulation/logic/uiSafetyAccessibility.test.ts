@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   assessDestructivePartDelete,
   handleTabListKeyDown,
+  shouldOpenPartInspectorOnSelect,
 } from "../../robot-builder/logic/uiAccessibility";
 import type {
   RobotConnection,
@@ -221,5 +222,12 @@ describe("uiSafetyAccessibility (F8)", () => {
     expect(
       assessDestructivePartDelete("leaf-plate", parts, connections)
     ).toBeNull();
+  });
+
+  it("opens Part Inspector for installed parts while leaving null and foundation-chassis selections unchanged", () => {
+    expect(shouldOpenPartInspectorOnSelect(null)).toBe(false);
+    expect(shouldOpenPartInspectorOnSelect("foundation-chassis")).toBe(false);
+    expect(shouldOpenPartInspectorOnSelect("motor-1")).toBe(true);
+    expect(shouldOpenPartInspectorOnSelect("battery-1")).toBe(true);
   });
 });

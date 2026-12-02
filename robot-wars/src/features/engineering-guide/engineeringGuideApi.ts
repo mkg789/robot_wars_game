@@ -1,0 +1,75 @@
+export {
+  SIMULATION_ADVISOR_THRESHOLDS,
+} from "./domain/simulationAdvisorRules";
+export {
+  createSimulationRuntimeMonitor,
+  DEFAULT_RUNTIME_MONITOR_THROTTLE_MS,
+  type SimulationRuntimeMonitor,
+  type SimulationRuntimeMonitorOptions,
+  type SimulationWorldObserverTarget,
+} from "./domain/simulationRuntimeMonitor";
+export {
+  PROGRAMMING_ADVISOR_THRESHOLDS,
+} from "./domain/programmingAdvisorRules";
+export {
+  ELECTRICAL_ADVISOR_THRESHOLDS,
+} from "./domain/electricalAdvisorRules";
+export {
+  MECHANICAL_ADVISOR_THRESHOLDS,
+} from "./domain/mechanicalAdvisorRules";
+export {
+  analyzeRobotEngineering,
+  DEFAULT_ENGINEERING_GUIDE_ADAPTERS,
+  type AnalyzeRobotEngineeringOptions,
+} from "./domain/guideOrchestrator";
+export {
+  buildFindingDeduplicationKey,
+  compareEngineeringFindings,
+  normalizeEngineeringFinding,
+} from "./domain/findingNormalizer";
+export {
+  ENGINEERING_GUIDE_FILTERS,
+  filterEngineeringFindings,
+  getEngineeringGuideFilterCount,
+  type EngineeringGuideFilter,
+} from "./domain/guideFiltering";
+export {
+  createEngineeringGuideScheduler,
+  DEFAULT_ENGINEERING_GUIDE_DEBOUNCE_MS,
+  type EngineeringGuideExecutionState,
+  type EngineeringGuideScheduleOptions,
+  type EngineeringGuideScheduler,
+  type EngineeringGuideSchedulerOptions,
+} from "./domain/guideScheduler";
+export {
+  MechanicalGuideAdapter,
+  mechanicalGuideAdapter,
+} from "./adapters/mechanicalGuideAdapter";
+export {
+  ElectricalGuideAdapter,
+  electricalGuideAdapter,
+} from "./adapters/electricalGuideAdapter";
+export {
+  ProgrammingGuideAdapter,
+  programmingGuideAdapter,
+} from "./adapters/programmingGuideAdapter";
+export {
+  SimulationGuideAdapter,
+  simulationGuideAdapter,
+} from "./adapters/simulationGuideAdapter";
+export type {
+  EngineeringDomainAnalyzerPort,
+  EngineeringFinding,
+  EngineeringFindingDomain,
+  EngineeringFindingKind,
+  EngineeringFindingOrigin,
+  EngineeringFindingTarget,
+  EngineeringGuideAdapterError,
+  EngineeringGuideCounts,
+  EngineeringGuideInput,
+  EngineeringGuideOverallStatus,
+  EngineeringGuideReport,
+  EngineeringVerificationStatus,
+  SimulationMotorProtectionObservation,
+  SimulationRuntimeObservation,
+} from "./types/engineeringGuide.types";

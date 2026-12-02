@@ -1,8 +1,12 @@
 export {
   validateRobotAssembly,
   type AssemblyDiagnostic,
+  type AssemblyDiagnosticCode,
+  type AssemblyDiagnosticSeverity,
   type AssemblyValidationReport,
   type AssemblySubsystemKey,
+  type SubsystemHealthStatus,
+  type SubsystemHealthSummary,
 } from "./logic/assemblyValidation";
 export {
   evaluateComponentAttachmentCompatibility,
@@ -40,6 +44,10 @@ export {
   getWheelDimensionsInMeters,
   wheelDimensionBounds,
 } from "./logic/wheelDimensions";
+export {
+  resolveWheelDimensions,
+  type WheelDimensionResolution,
+} from "./logic/geometryAdapters";
 export { metersToCm } from "./logic/units";
 export {
   getDrivetrainSlotCount,
@@ -48,7 +56,45 @@ export {
   retainValidDrivetrainAssignments,
   suggestDrivetrainMapping,
   validateDrivetrain,
+  type DrivetrainValidation,
+  type PoweredWheelAssembly,
 } from "./logic/drivetrain";
+export {
+  compileRobotStabilityProfile,
+  type CalculationValidity,
+  type CenterOfMass,
+  type PerWheelLoad,
+  type RobotStabilityProfile,
+  type StabilityStatus,
+  type StaticStabilityProfile,
+  type SupportPolygon,
+  type SupportPolygonPoint,
+  type WheelLoadDistribution,
+  type WheelMountLocation,
+} from "./logic/robotStability";
+export {
+  compileRobotPerformanceProfile,
+  type PushForceLimiter,
+  type RobotPerformanceProfile,
+} from "./logic/robotKinematics";
+export {
+  compileRobotInertiaProfile,
+  type BodyMomentsOfInertia,
+  type ComponentInertia,
+  type InertiaMatrix3x3,
+  type PrincipalMomentsOfInertia,
+  type RadiiOfGyration,
+  type RobotInertiaProfile,
+} from "./logic/robotInertia";
+export {
+  resolveAssemblyMass,
+  resolveComponentMass,
+  type AssemblyMassResolution,
+  type ComponentMassResolution,
+  type MassResolutionFailureReason,
+  type MassResolutionSource,
+  type MassSource,
+} from "./logic/massResolvers";
 export {
   resolveBatteryEngineeringSpec,
   resolveComponentEngineeringSpec,

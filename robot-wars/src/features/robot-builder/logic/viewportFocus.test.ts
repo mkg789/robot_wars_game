@@ -6,6 +6,7 @@ import {
   getCameraFocusDistance,
   getComponentFocusFrame,
   getVisibleSelectedPart,
+  resolveHiddenMountedWheelId,
 } from "./viewportFocus";
 
 function makePart(overrides: Partial<RobotPart> = {}): RobotPart {
@@ -147,5 +148,51 @@ describe("viewport focus helpers", () => {
     expect(frame).not.toBeNull();
     expect(frame?.target[0]).toBeCloseTo(0);
     expect(frame?.radius).toBeGreaterThan(2);
+  });
+
+  it("keeps an existing mounted wheel visible when previewing an incompatible wheel or when motor is hidden", () => {
+    expect(
+      resolveHiddenMountedWheelId({
+        stage: "wheels",
+        hasPreviewWheel: true,
+        previewWheelIsCompatible: false,
+        previewMotorIsVisible: true,
+        assignedWheelId: "wheel-1",
+        assignedWheelMatchesDraft: false,
+      })
+    ).toBeNull();
+
+    expect(
+      resolveHiddenMountedWheelId({
+        stage: "wheels",
+        hasPreviewWheel: true,
+        previewWheelIsCompatible: true,
+        previewMotorIsVisible: false,
+        assignedWheelId: "wheel-1",
+        assignedWheelMatchesDraft: false,
+      })
+    ).toBeNull();
+
+    expect(
+      resolveHiddenMountedWheelId({
+        stage: "wheels",
+        hasPreviewWheel: true,
+        previewWheelIsCompatible: true,
+        previewMotorIsVisible: true,
+        assignedWheelId: "wheel-1",
+        assignedWheelMatchesDraft: false,
+      })
+    ).toBe("wheel-1");
+
+    expect(
+      resolveHiddenMountedWheelId({
+        stage: "wheels",
+        hasPreviewWheel: true,
+        previewWheelIsCompatible: true,
+        previewMotorIsVisible: true,
+        assignedWheelId: "wheel-1",
+        assignedWheelMatchesDraft: true,
+      })
+    ).toBeNull();
   });
 });

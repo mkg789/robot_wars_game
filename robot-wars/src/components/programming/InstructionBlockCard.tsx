@@ -14,6 +14,7 @@ interface InstructionBlockCardProps {
   readonly totalCount: number;
   readonly trace: VisualProgramExecutionTrace;
   readonly issues: readonly ProgramValidationIssue[];
+  readonly focusedInstructionId?: string | null;
   readonly onUpdate: (
     id: string,
     updater: (cur: ProgramInstruction) => ProgramInstruction
@@ -44,12 +45,14 @@ export default function InstructionBlockCard({
   totalCount,
   trace,
   issues,
+  focusedInstructionId = null,
   onUpdate,
   onMove,
   onDuplicate,
   onRemove,
 }: InstructionBlockCardProps) {
   const category = getInstructionCategory(instruction.kind);
+  const isFocused = focusedInstructionId === instruction.id;
   const isActive = trace.activeInstructionId === instruction.id;
   const isFailed = trace.failedInstructionId === instruction.id;
   const isCompleted = trace.completedInstructionIds.includes(instruction.id);
@@ -107,11 +110,12 @@ export default function InstructionBlockCard({
 
   return (
     <div
+      id={`prog-block-${instruction.id}`}
       className={`prog-block cat-${category} ${isActive ? "is-active" : ""} ${
         isFailed ? "is-failed" : ""
       } ${isCompleted && !isActive && !isFailed ? "is-done" : ""} ${
         isSkipped ? "is-skipped" : ""
-      }`}
+      } ${isFocused ? "is-focused" : ""}`}
     >
       <div className="prog-block-header">
         <div className="prog-block-title-group">
@@ -121,6 +125,9 @@ export default function InstructionBlockCard({
           <strong>
             {index + 1}. {renderTitle()}
           </strong>
+          {isFocused && (
+            <span className="prog-exec-pill active">TARGET</span>
+          )}
           {isActive && <span className="prog-exec-pill active">RUNNING</span>}
           {isFailed && <span className="prog-exec-pill fault">✕ FAILED</span>}
           {isCompleted && !isActive && !isFailed && (
@@ -915,6 +922,7 @@ export default function InstructionBlockCard({
                 totalCount={instruction.thenInstructions.length}
                 trace={trace}
                 issues={issues}
+                focusedInstructionId={focusedInstructionId}
                 onUpdate={onUpdate}
                 onMove={onMove}
                 onDuplicate={onDuplicate}
@@ -960,6 +968,7 @@ export default function InstructionBlockCard({
                 totalCount={instruction.elseInstructions.length}
                 trace={trace}
                 issues={issues}
+                focusedInstructionId={focusedInstructionId}
                 onUpdate={onUpdate}
                 onMove={onMove}
                 onDuplicate={onDuplicate}
@@ -1008,6 +1017,7 @@ export default function InstructionBlockCard({
                 totalCount={instruction.bodyInstructions.length}
                 trace={trace}
                 issues={issues}
+                focusedInstructionId={focusedInstructionId}
                 onUpdate={onUpdate}
                 onMove={onMove}
                 onDuplicate={onDuplicate}

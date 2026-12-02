@@ -35,6 +35,7 @@ import { cmToMeters } from "../../features/robot-builder/logic/units";
 import { getPartCylinderDimensions } from "../../features/robot-builder/logic/geometryAdapters";
 import {
   getCameraFocusDistance,
+  resolveHiddenMountedWheelId,
   type CameraFocusRequest,
 } from "../../features/robot-builder/logic/viewportFocus";
 import WheelModel from "./WheelModel";
@@ -232,13 +233,6 @@ export default function RobotScene({
     Math.abs(assignedWheelDimensions.width - previewWheelDefinition.width) <
       0.000001
   );
-  const hiddenWheelId =
-    stage === "wheels" &&
-    previewWheelDefinition &&
-    assignedPreviewMotorWheel &&
-    !assignedWheelMatchesDraft
-      ? assignedPreviewMotorWheel.id
-      : null;
   const previewWheelIsCompatible = Boolean(
     previewWheelDefinition &&
     previewMotorPart?.motorCatalogueId &&
@@ -246,12 +240,32 @@ export default function RobotScene({
       previewMotorPart.motorCatalogueId
     )
   );
+  const hiddenWheelId = resolveHiddenMountedWheelId({
+    stage,
+    hasPreviewWheel: Boolean(previewWheelDefinition),
+    previewWheelIsCompatible,
+    previewMotorIsVisible,
+    assignedWheelId: assignedPreviewMotorWheel?.id,
+    assignedWheelMatchesDraft,
+  });
   const wheelMotorIds = new Set(
     connections
       .filter((connection) => connection.type === "Motor-Wheel")
       .map((connection) => connection.parentId)
   );
   const targetY = foundation ? foundation.height * 0.5 : 0.5;
+  const hasFoundation = Boolean(foundation);
+  const prevHasFoundationRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    if (prevHasFoundationRef.current === hasFoundation) return;
+    prevHasFoundationRef.current = hasFoundation;
+    controls.target.set(0, targetY, 0);
+    controls.update();
+  }, [hasFoundation, targetY]);
+
   const hasProceduralMembers = parts.some((p) => Boolean(p.foundationMemberRole));
   const groundScale = Math.max(
     foundation?.length ?? 2,
@@ -524,7 +538,6 @@ export default function RobotScene({
       <OrbitControls
         ref={controlsRef}
         makeDefault
-        target={[0, targetY, 0]}
         enabled={orbitEnabled}
         enableDamping
         dampingFactor={0.075}

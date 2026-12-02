@@ -377,4 +377,26 @@ describe("Phase 5.2: Electrical Component Catalogue & Wiring Workspace", () => {
     expect(report.isValid).toBe(false);
     expect(report.diagnostics[0].code).toBe("missing-component");
   });
+
+  it("mounts electrical catalogue items onto foundation-chassis without double-counting foundation center Y", () => {
+    const stateBefore = useRobotStore.getState();
+    const foundation = stateBefore.foundation!;
+    const chassis = stateBefore.parts.find((p) => p.id === "foundation-chassis")!;
+    expect(chassis.position[1]).toBeCloseTo(foundation.height * 0.5, 5);
+
+    const item = getElectricalCatalogueItem("elec-buck-5v")!;
+    const buckId = useRobotStore.getState().installElectricalCatalogueItem("elec-buck-5v")!;
+    const stateAfter = useRobotStore.getState();
+    const buckPart = stateAfter.parts.find((p) => p.id === buckId)!;
+    const buckConn = stateAfter.connections.find((c) => c.childId === buckId)!;
+
+    const expectedWorldY = Number(
+      (foundation.height + item.dimensions.height * 0.5 + 0.01).toFixed(4)
+    );
+    expect(buckPart.position[1]).toBeCloseTo(expectedWorldY, 4);
+    expect(buckConn.relativePosition?.[1]).toBeCloseTo(
+      expectedWorldY - chassis.position[1],
+      4
+    );
+  });
 });

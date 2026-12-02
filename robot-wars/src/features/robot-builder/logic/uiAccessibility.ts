@@ -71,6 +71,16 @@ export function assessDestructivePartDelete(
 }
 
 /**
+ * Determines whether selecting `partId` in the Assembly Tree or 3D Viewport
+ * should automatically open/focus the Part Inspector tab.
+ */
+export function shouldOpenPartInspectorOnSelect(
+  partId: string | null
+): boolean {
+  return Boolean(partId && partId !== "foundation-chassis");
+}
+
+/**
  * Handles ArrowLeft / ArrowRight / Home / End keyboard navigation for ARIA `tablist` controls,
  * activating the next/previous tab and moving DOM focus to its button element.
  */

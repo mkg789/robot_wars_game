@@ -76,6 +76,32 @@ export function getVisibleSelectedPart(
   return parts.find((part) => part.id === selectedId) ?? null;
 }
 
+/**
+ * Returns the mounted wheel ID that should be temporarily hidden while a compatible
+ * wheel preview renders in its place. Keeps the mounted wheel visible when the previewed
+ * wheel is incompatible or the parent motor is hidden.
+ */
+export function resolveHiddenMountedWheelId(params: {
+  readonly stage: string;
+  readonly hasPreviewWheel: boolean;
+  readonly previewWheelIsCompatible: boolean;
+  readonly previewMotorIsVisible: boolean;
+  readonly assignedWheelId: string | null | undefined;
+  readonly assignedWheelMatchesDraft: boolean;
+}): string | null {
+  if (
+    params.stage === "wheels" &&
+    params.hasPreviewWheel &&
+    params.previewWheelIsCompatible &&
+    params.previewMotorIsVisible &&
+    params.assignedWheelId &&
+    !params.assignedWheelMatchesDraft
+  ) {
+    return params.assignedWheelId;
+  }
+  return null;
+}
+
 export function getCameraFocusDistance(
   radius: number,
   fieldOfViewDegrees: number,

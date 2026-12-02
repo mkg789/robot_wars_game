@@ -18,6 +18,17 @@ import type {
   RobotPart,
   StructuralCatalogueId,
 } from "../../features/robot-builder/types/robot.types";
+import type {
+  EngineeringAction,
+  EngineeringActionProposal,
+  EngineeringActionResult,
+  EngineeringFindingSolution,
+} from "../../features/engineering-actions/engineeringActionsApi";
+import type {
+  EngineeringFinding,
+  EngineeringGuideReport,
+} from "../../features/engineering-guide/engineeringGuideApi";
+import { EngineeringGuidePanel } from "../engineering-guide/EngineeringGuidePanel";
 import PartInspectorPanel from "../workshop/PartInspectorPanel";
 import ElectricalCataloguePanel from "./ElectricalCataloguePanel";
 import ElectricalSchematicCanvas, {
@@ -105,13 +116,39 @@ interface ElectricalWorkspaceViewProps {
     iface: AttachmentInterface
   ) => void;
   readonly onRemoveCustomInterface?: (partId: string, ifaceId: string) => void;
-  readonly rightTab?: "wiring" | "inspector" | "diagnostics";
+  readonly rightTab?: "wiring" | "inspector" | "diagnostics" | "guide";
   readonly onRightTabChange?: (
-    tab: "wiring" | "inspector" | "diagnostics"
+    tab: "wiring" | "inspector" | "diagnostics" | "guide"
   ) => void;
+  readonly engineeringGuideReport?: EngineeringGuideReport | null;
+  readonly engineeringGuideIsAnalyzing?: boolean;
+  readonly engineeringGuideError?: string | null;
+  readonly onRefreshEngineeringGuide?: () => void;
+  readonly onInspectEngineeringFinding?: (finding: EngineeringFinding) => void;
+  readonly engineeringActionsByFindingId?: Readonly<
+    Record<string, readonly EngineeringAction[]>
+  >;
+  readonly activeEngineeringSolution?: EngineeringFindingSolution | null;
+  readonly activeEngineeringActionProposal?: EngineeringActionProposal | null;
+  readonly lastEngineeringActionResult?: EngineeringActionResult | null;
+  readonly isActiveEngineeringActionStale?: boolean;
+  readonly onRequestEngineeringSolution?: (finding: EngineeringFinding) => void;
+  readonly onDismissEngineeringSolution?: () => void;
+  readonly onRequestEngineeringActionPreview?: (
+    finding: EngineeringFinding,
+    actionId: string
+  ) => void;
+  readonly onApproveEngineeringAction?: () => void;
+  readonly onCancelEngineeringAction?: () => void;
+  readonly onDismissEngineeringActionResult?: () => void;
 }
 
-const ELECTRICAL_RIGHT_TABS = ["wiring", "inspector", "diagnostics"] as const;
+const ELECTRICAL_RIGHT_TABS = [
+  "wiring",
+  "inspector",
+  "diagnostics",
+  "guide",
+] as const;
 
 export default function ElectricalWorkspaceView({
   parts,
@@ -144,12 +181,30 @@ export default function ElectricalWorkspaceView({
   onRemoveCustomInterface,
   rightTab: controlledRightTab,
   onRightTabChange,
+  engineeringGuideReport = null,
+  engineeringGuideIsAnalyzing = false,
+  engineeringGuideError = null,
+  onRefreshEngineeringGuide,
+  onInspectEngineeringFinding,
+  engineeringActionsByFindingId = {},
+  activeEngineeringSolution = null,
+  activeEngineeringActionProposal = null,
+  lastEngineeringActionResult = null,
+  isActiveEngineeringActionStale = false,
+  onRequestEngineeringSolution,
+  onDismissEngineeringSolution,
+  onRequestEngineeringActionPreview,
+  onApproveEngineeringAction,
+  onCancelEngineeringAction,
+  onDismissEngineeringActionResult,
 }: ElectricalWorkspaceViewProps) {
   const [localRightTab, setLocalRightTab] = useState<
-    "wiring" | "inspector" | "diagnostics"
+    "wiring" | "inspector" | "diagnostics" | "guide"
   >("wiring");
   const rightTab = controlledRightTab ?? localRightTab;
-  const setRightTab = (tab: "wiring" | "inspector" | "diagnostics") => {
+  const setRightTab = (
+    tab: "wiring" | "inspector" | "diagnostics" | "guide"
+  ) => {
     setLocalRightTab(tab);
     onRightTabChange?.(tab);
   };
@@ -337,6 +392,21 @@ export default function ElectricalWorkspaceView({
           >
             Validate ({electricalReport.diagnostics.length})
           </button>
+          <button
+            id="electrical-tab-guide"
+            type="button"
+            role="tab"
+            aria-selected={rightTab === "guide"}
+            aria-controls="electrical-tabpanel-guide"
+            tabIndex={rightTab === "guide" ? 0 : -1}
+            className={`sim-tab-btn ${rightTab === "guide" ? "active" : ""}`}
+            onClick={() => setRightTab("guide")}
+            onKeyDown={(event) =>
+              handleTabListKeyDown(event, ELECTRICAL_RIGHT_TABS, rightTab, setRightTab)
+            }
+          >
+            Guide
+          </button>
         </div>
 
         <div
@@ -369,7 +439,7 @@ export default function ElectricalWorkspaceView({
           ) : rightTab === "inspector" ? (
             selectedPart ? (
               <PartInspectorPanel
-                key={`${selectedPart.id}-${selectedPart.position.join(",")}-${selectedPart.rotation.join(",")}-${selectedPart.size.join(",")}`}
+                key={selectedPart.id}
                 part={selectedPart}
                 parts={parts}
                 connections={connections}
@@ -396,7 +466,7 @@ export default function ElectricalWorkspaceView({
                 </p>
               </div>
             )
-          ) : (
+          ) : rightTab === "diagnostics" ? (
             <div className="workshop-validation-panel">
               <div className="section-label">ELECTRICAL ARCHITECTURE VALIDATION</div>
               <div
@@ -508,6 +578,25 @@ export default function ElectricalWorkspaceView({
                 </div>
               )}
             </div>
+          ) : (
+            <EngineeringGuidePanel
+              report={engineeringGuideReport}
+              isAnalyzing={engineeringGuideIsAnalyzing}
+              error={engineeringGuideError}
+              onRefresh={onRefreshEngineeringGuide}
+              onInspectTarget={onInspectEngineeringFinding}
+              actionsByFindingId={engineeringActionsByFindingId}
+              activeSolution={activeEngineeringSolution}
+              activeProposal={activeEngineeringActionProposal}
+              lastActionResult={lastEngineeringActionResult}
+              isActiveProposalStale={isActiveEngineeringActionStale}
+              onRequestSolution={onRequestEngineeringSolution}
+              onDismissSolution={onDismissEngineeringSolution}
+              onRequestActionPreview={onRequestEngineeringActionPreview}
+              onApproveAction={onApproveEngineeringAction}
+              onCancelAction={onCancelEngineeringAction}
+              onDismissActionResult={onDismissEngineeringActionResult}
+            />
           )}
         </div>
       </aside>

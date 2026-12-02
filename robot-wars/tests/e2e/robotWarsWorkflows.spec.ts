@@ -277,4 +277,34 @@ test.describe("Robot Wars End-to-End Critical Workflows", () => {
     await page.getByRole("button", { name: /Back to Workshop/i }).click();
     await expect(page.getByRole("button", { name: "Save Project" })).toBeVisible();
   });
+
+  test("preserves PartInspectorPanel edits across live previews in Electrical Workspace and applies/cancels cleanly", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await startAndConfirmFoundation(page);
+
+    await page.getByRole("button", { name: /Electrical \(0\)/i }).click();
+    await page.getByRole("button", { name: "+ Install" }).first().click();
+
+    await page.locator("#electrical-tab-inspector").click();
+    const posXInput = page.locator('input[aria-label="Position X (Front+)"]');
+    await expect(posXInput).toBeVisible();
+    const initialX = Number(await posXInput.inputValue());
+
+    await page.locator('button[aria-label="Increase X (Front+)"]').click();
+    await expect(page.getByText("Live preview active")).toBeVisible();
+    const previewedX = Number(await posXInput.inputValue());
+    expect(previewedX).toBeCloseTo(initialX + 0.05, 3);
+
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(page.getByText("Live preview active")).toBeHidden();
+    expect(Number(await posXInput.inputValue())).toBeCloseTo(previewedX, 3);
+
+    await page.locator('button[aria-label="Increase X (Front+)"]').click();
+    await expect(page.getByText("Live preview active")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByText("Live preview active")).toBeHidden();
+    expect(Number(await posXInput.inputValue())).toBeCloseTo(previewedX, 3);
+  });
 });

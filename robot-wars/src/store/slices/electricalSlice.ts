@@ -352,8 +352,8 @@ export function createElectricalSlice(
             : parentIfaces.find((i) => i.kind === "foundation-deck") ?? parentIfaces[0];
           const chosenChildIface = childIfaces[0];
 
-          let relPos: [number, number, number] = [...defaultPos];
-          let relRot: [number, number, number] = [0, 0, 0];
+          let relPos: [number, number, number];
+          let relRot: [number, number, number];
 
           if (chosenParentIface && !options?.position && parentPart.id !== "foundation-chassis") {
             const attachedTransform = computeAttachedChildTransform(
@@ -369,7 +369,7 @@ export function createElectricalSlice(
             };
             relPos = attachedTransform.relativePosition;
             relRot = attachedTransform.relativeRotation;
-          } else if (parentPart.id !== "foundation-chassis" || options?.position) {
+          } else {
             const rel = computeRelativeTransformBetweenParts(
               parentPart,
               nextPart.position,
@@ -507,6 +507,107 @@ export function createElectricalSlice(
       });
 
       return replaced;
+    },
+
+    applyElectricalTransaction: (transaction) => {
+      let applied = false;
+      set((state) => {
+        let nextParts = state.parts;
+
+        if (transaction.replacement) {
+          const { partId, catalogueId } = transaction.replacement;
+          const item = getElectricalCatalogueItem(catalogueId);
+          const existing = state.parts.find((p) => p.id === partId);
+          if (!item || !existing) {
+            return state;
+          }
+
+          const newSpec: ElectricalComponentSpec = {
+            specId: `elec-${partId}`,
+            partId,
+            ...structuredClone(item.electricalSpecTemplate),
+          };
+          nextParts = state.parts.map((part) =>
+            part.id === partId
+              ? {
+                  ...part,
+                  name: item.name,
+                  type: item.partType,
+                  electricalCatalogueId: item.id,
+                  batteryCatalogueId: undefined,
+                  controllerCatalogueId: undefined,
+                  motorCatalogueId: undefined,
+                  size: [
+                    item.dimensions.length,
+                    item.dimensions.height,
+                    item.dimensions.width,
+                  ] as [number, number, number],
+                  color: item.color,
+                  mass: item.massKg,
+                  massKg: item.massKg,
+                  geometry: {
+                    shape: "box" as const,
+                    length: item.dimensions.length,
+                    height: item.dimensions.height,
+                    width: item.dimensions.width,
+                  },
+                  electricalSpec: newSpec,
+                }
+              : part
+          );
+        }
+
+        const removedSet = new Set(transaction.removedConnectionIds ?? []);
+        const updatedMap = new Map(
+          (transaction.updatedConnections ?? []).map((c) => [c.id, c])
+        );
+        const partsById = new Set(nextParts.map((p) => p.id));
+
+        const nextConnections: ElectricalConnection[] = [];
+        for (const conn of state.electricalConnections) {
+          if (removedSet.has(conn.id)) continue;
+          const replacementConn = updatedMap.get(conn.id);
+          if (replacementConn) {
+            if (
+              !partsById.has(replacementConn.sourcePartId) ||
+              !partsById.has(replacementConn.targetPartId)
+            ) {
+              return state;
+            }
+            nextConnections.push(structuredClone(replacementConn));
+          } else {
+            nextConnections.push(conn);
+          }
+        }
+
+        for (const added of transaction.addedConnections ?? []) {
+          if (
+            !partsById.has(added.sourcePartId) ||
+            !partsById.has(added.targetPartId)
+          ) {
+            return state;
+          }
+          nextConnections.push({
+            ...structuredClone(added),
+            id: added.id ?? crypto.randomUUID(),
+          });
+        }
+
+        applied = true;
+        return {
+          parts: nextParts,
+          electricalConnections: nextConnections,
+          selectedElectricalConnectionId: nextConnections.some(
+            (c) => c.id === state.selectedElectricalConnectionId
+          )
+            ? state.selectedElectricalConnectionId
+            : null,
+          selectedElectricalPinId: null,
+          lastReplacementWarning: null,
+        };
+      });
+
+      return applied;
     },
   };
 }

@@ -1,5 +1,9 @@
 export { getElectricalCatalogueItem } from "./data/electricalCatalogue";
-export { evaluateElectricalCompatibility } from "./logic/electricalCompatibility";
+export {
+  evaluateElectricalCompatibility,
+  resolveDirectedPowerEndpoints,
+  type DirectedPowerEndpoints,
+} from "./logic/electricalCompatibility";
 export { resolvePartElectricalSpec } from "./logic/electricalComponentAdapters";
 export { analyzePowerDistribution } from "./logic/powerDistributionAnalysis";
 export { validateElectricalAssembly } from "./logic/electricalValidation";

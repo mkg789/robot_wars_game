@@ -41,6 +41,7 @@ interface VisualProgrammingWorkspaceProps {
   readonly onSwitchTo3DArena: () => void;
   readonly runtimeState: RobotRuntimeState | null;
   readonly runtimeError: string | null;
+  readonly focusedInstructionId?: string | null;
   readonly onRunProgram: () => void;
   readonly onPauseProgram: () => void;
   readonly onResumeProgram: () => void;
@@ -174,6 +175,7 @@ export default function VisualProgrammingWorkspace({
   onSwitchTo3DArena,
   runtimeState,
   runtimeError,
+  focusedInstructionId = null,
   onRunProgram,
   onPauseProgram,
   onResumeProgram,
@@ -604,6 +606,7 @@ export default function VisualProgrammingWorkspace({
                   totalCount={program.instructions.length}
                   trace={trace}
                   issues={issues}
+                  focusedInstructionId={focusedInstructionId}
                   onUpdate={(id, updater) =>
                     applyProgramEdit({
                       ...program,
