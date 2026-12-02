@@ -1741,6 +1741,107 @@
   color: #f8fafc;
 }
 
+.mission-list {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.mission-card {
+  display: grid;
+  gap: 8px;
+}
+
+.mission-card p,
+.mission-detail p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mission-card-heading,
+.mission-detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.mission-card-heading span {
+  color: #7dd3fc;
+  text-transform: capitalize;
+}
+
+.mission-detail {
+  display: grid;
+  gap: 10px;
+}
+
+.mission-detail ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mission-subheading {
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mission-constraint {
+  color: #fbbf24 !important;
+}
+
+.mission-state {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.mission-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.mission-results {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid #2c3747;
+  padding-top: 12px;
+}
+
+.mission-verdict-passed {
+  color: #86efac;
+}
+
+.mission-verdict-failed {
+  color: #fca5a5;
+}
+
+.mission-verdict-inconclusive,
+.mission-verdict-cancelled,
+.mission-verdict-in-progress {
+  color: #fcd34d;
+}
+
+.mission-objectives,
+.mission-metrics {
+  display: grid;
+  gap: 7px;
+}
+
+.mission-detail-row > span:last-child,
+.mission-detail-row > strong {
+  text-align: right;
+}
+
 .sim-camera-toolbar {
   display: flex;
   flex-direction: column;

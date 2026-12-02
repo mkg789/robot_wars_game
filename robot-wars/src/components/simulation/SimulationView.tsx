@@ -9,6 +9,14 @@ import type {
   VisualProgramExecutionTrace,
 } from "../../features/programming/programmingApi";
 import type { RobotControlRoutine } from "../../features/robotics/roboticsApi";
+import {
+  MissionSession,
+  type MissionDefinition,
+  type MissionEvaluation,
+  type MissionId,
+  type MissionLifecycleState,
+  type MissionObservation,
+} from "../../features/missions/missionApi";
 import { buildAssemblyInspectionSummary } from "../../features/simulation/logic/simulationAssembly";
 import {
   computeDefaultSimulationCameraPose,
@@ -48,6 +56,7 @@ import { useRobotStore } from "../../store/robotStore";
 import VisualProgrammingWorkspace from "../programming/VisualProgrammingWorkspace";
 import RoboticsTelemetrySection from "./RoboticsTelemetrySection";
 import SimulationControlPanel from "./SimulationControlPanel";
+import MissionPanel from "./MissionPanel";
 import SimulationScene from "./SimulationScene";
 
 interface SimulationViewProps {
@@ -83,8 +92,21 @@ const CAMERA_PRESET_OPTIONS: ReadonlyArray<{
   { id: "top", label: "Top" },
 ];
 
-type LeftPanelTab = "controls" | "program" | "inspector";
-const LEFT_PANEL_TABS: readonly LeftPanelTab[] = ["controls", "program", "inspector"];
+type LeftPanelTab = "controls" | "program" | "missions" | "inspector";
+const LEFT_PANEL_TABS: readonly LeftPanelTab[] = [
+  "controls",
+  "program",
+  "missions",
+  "inspector",
+];
+
+function getMissionObservation(world: SimulationWorld): MissionObservation {
+  return {
+    telemetry: world.getTelemetrySnapshot(),
+    odometry: world.getOdometryState(),
+    controlState: world.getControlState(),
+  };
+}
 
 /**
  * Interactive Simulation Environment (Phase 4.2).
@@ -157,9 +179,17 @@ export default function SimulationView({
   const pressedKeysRef = useRef<Set<KeyAction>>(new Set());
   const runtimeSessionRef = useRef<SimulationRuntimeSession | null>(null);
   const runtimeSequenceRef = useRef(0);
+  const missionSessionRef = useRef<MissionSession | null>(null);
   const isMountedRef = useRef(false);
   const [runtimeState, setRuntimeState] = useState<RobotRuntimeState | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [selectedMissionId, setSelectedMissionId] = useState<MissionId | null>(
+    null
+  );
+  const [missionState, setMissionState] =
+    useState<MissionLifecycleState | null>(null);
+  const [missionEvaluation, setMissionEvaluation] =
+    useState<MissionEvaluation | null>(null);
 
   const disposeRuntimeSession = useCallback(
     async (session: SimulationRuntimeSession): Promise<void> => {
@@ -240,6 +270,21 @@ export default function SimulationView({
       world.dispose();
     };
   }, [world, disposeRuntimeSession]);
+
+  useEffect(() => {
+    const missionSession = missionSessionRef.current;
+    if (
+      !world ||
+      !missionSession ||
+      missionSession.state !== "running" ||
+      !telemetry ||
+      !controlState
+    ) {
+      return;
+    }
+    const evaluation = missionSession.progress(getMissionObservation(world));
+    if (evaluation) setMissionEvaluation(evaluation);
+  }, [world, telemetry, controlState]);
 
   // Keyboard drive bindings + blur / visibility loss protection (3D Arena mode only)
   useEffect(() => {
@@ -419,8 +464,41 @@ export default function SimulationView({
     setDriveControls(NEUTRAL_DRIVE_CONTROLS);
   };
 
+  const handleSelectMission = useCallback(
+    (mission: MissionDefinition) => {
+      const session = new MissionSession(mission);
+      const transition = session.select();
+      if (!transition.ok) {
+        setRuntimeError(transition.error ?? "Unable to select mission.");
+        return;
+      }
+      missionSessionRef.current = session;
+      setSelectedMissionId(mission.id);
+      setMissionState(session.state);
+      setMissionEvaluation(null);
+      setRuntimeError(null);
+      if (mission.environment) {
+        const preset = SIMULATION_ARENA_PRESETS.find(
+          (item) => item.id === mission.environment?.arenaPresetId
+        );
+        if (!preset) {
+          setRuntimeError(
+            `Mission arena '${mission.environment.arenaPresetId}' is unavailable.`
+          );
+          return;
+        }
+        setSelectedArenaId(preset.id);
+        world?.setArena(preset.arena);
+      }
+    },
+    [setSelectedArenaId, world]
+  );
+
   const runProgramThroughRuntime = useCallback(
-    async (compileRoutine: () => RobotControlRoutine): Promise<void> => {
+    async (
+      compileRoutine: () => RobotControlRoutine,
+      missionSession?: MissionSession
+    ): Promise<void> => {
       if (!world) return;
       const previousSession = runtimeSessionRef.current;
       if (previousSession) {
@@ -434,6 +512,15 @@ export default function SimulationView({
         }
       }
 
+      if (missionSession) {
+        const transition = missionSession.prepare();
+        if (!transition.ok) {
+          setRuntimeError(transition.error ?? "Unable to prepare mission.");
+          return;
+        }
+        setMissionState(missionSession.state);
+        setMissionEvaluation(null);
+      }
       setRuntimeError(null);
       setRuntimeState("idle");
       const snapshot: RuntimeRobotAssemblySnapshot = {
@@ -515,12 +602,26 @@ export default function SimulationView({
           if (session.cancelled) return false;
           const initialized = await runtime.initialize();
           if (!initialized.ok) throw initialized.error;
+          if (missionSession) {
+            const started = missionSession.start(getMissionObservation(world));
+            if (!started.ok) throw new Error(started.error);
+            if (isMountedRef.current) setMissionState(missionSession.state);
+          }
           return !session.cancelled;
         } catch (error) {
-          if (isMountedRef.current && !session.cancelled) {
-            setRuntimeError(
-              error instanceof Error ? error.message : String(error)
+          const message = error instanceof Error ? error.message : String(error);
+          if (missionSession) {
+            const evaluation = missionSession.fail(
+              getMissionObservation(world),
+              message
             );
+            if (isMountedRef.current && evaluation) {
+              setMissionState(missionSession.state);
+              setMissionEvaluation(evaluation);
+            }
+          }
+          if (isMountedRef.current && !session.cancelled) {
+            setRuntimeError(message);
           }
           return false;
         }
@@ -528,6 +629,19 @@ export default function SimulationView({
 
       if (!(await session.ready) || session.cancelled) return;
       const result = await runtime.execute();
+      if (
+        missionSession &&
+        missionSession.state !== "cancelled" &&
+        !session.cancelled &&
+        isMountedRef.current
+      ) {
+        const observation = getMissionObservation(world);
+        const evaluation = result.ok
+          ? missionSession.complete(observation)
+          : missionSession.fail(observation, result.error.message);
+        setMissionState(missionSession.state);
+        setMissionEvaluation(evaluation);
+      }
       if (!result.ok && isMountedRef.current && !session.cancelled) {
         setRuntimeError(result.error.message);
       }
@@ -541,6 +655,39 @@ export default function SimulationView({
       drivetrain,
       disposeRuntimeSession,
     ]
+  );
+
+  const handleStartMission = useCallback(
+    (
+      mission: MissionDefinition,
+      program: RobotControlRoutine | "visual-program"
+    ) => {
+      let missionSession = missionSessionRef.current;
+      if (
+        !missionSession ||
+        missionSession.mission.id !== mission.id ||
+        missionSession.state === "completed" ||
+        missionSession.state === "failed" ||
+        missionSession.state === "cancelled"
+      ) {
+        missionSession = new MissionSession(mission);
+        const selected = missionSession.select();
+        if (!selected.ok) {
+          setRuntimeError(selected.error ?? "Unable to select mission.");
+          return;
+        }
+        missionSessionRef.current = missionSession;
+        setSelectedMissionId(mission.id);
+        setMissionState(missionSession.state);
+      }
+
+      const compileRoutine =
+        program === "visual-program"
+          ? () => compileVisualProgramToRoutine(visualProgram, setVisualTrace)
+          : () => program;
+      void runProgramThroughRuntime(compileRoutine, missionSession);
+    },
+    [runProgramThroughRuntime, visualProgram]
   );
 
   const handlePauseProgram = useCallback(async () => {
@@ -568,6 +715,16 @@ export default function SimulationView({
   }, [world]);
 
   const handleStopProgram = useCallback(async () => {
+    const missionSession = missionSessionRef.current;
+    if (
+      world &&
+      missionSession &&
+      ["selected", "preparing", "running"].includes(missionSession.state)
+    ) {
+      const evaluation = missionSession.cancel(getMissionObservation(world));
+      setMissionState(missionSession.state);
+      if (evaluation) setMissionEvaluation(evaluation);
+    }
     const session = runtimeSessionRef.current;
     if (!session) {
       world?.stopProgram();
@@ -877,6 +1034,21 @@ export default function SimulationView({
               <button
                 type="button"
                 role="tab"
+                id="sim-tab-missions"
+                aria-controls="sim-tabpanel-left"
+                aria-selected={leftPanelTab === "missions"}
+                tabIndex={leftPanelTab === "missions" ? 0 : -1}
+                className={`sim-tab-btn ${leftPanelTab === "missions" ? "active" : ""}`}
+                onClick={() => setLeftPanelTab("missions")}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(e, LEFT_PANEL_TABS, leftPanelTab, setLeftPanelTab)
+                }
+              >
+                Missions
+              </button>
+              <button
+                type="button"
+                role="tab"
                 id="sim-tab-inspector"
                 aria-controls="sim-tabpanel-left"
                 aria-selected={leftPanelTab === "inspector"}
@@ -1031,6 +1203,17 @@ export default function SimulationView({
                   onManualControl={() => void handleManualControl()}
                 />
               ) : null
+            ) : leftPanelTab === "missions" ? (
+              <MissionPanel
+                selectedMissionId={selectedMissionId}
+                missionState={missionState}
+                evaluation={missionEvaluation}
+                runtimeState={runtimeState}
+                runtimeError={runtimeError}
+                onSelectMission={handleSelectMission}
+                onStartMission={handleStartMission}
+                onCancelMission={() => void handleStopProgram()}
+              />
             ) : (
               inspectionSummary && (
                 <div className="sim-inspector-section">
