@@ -30,7 +30,11 @@ import {
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
 } from "./mountingInterfaces";
-import { getWheelWorldMountTransform } from "./wheelMounting";
+import {
+  getWheelRelativeMountPositionForWidth,
+  getWheelWorldMountTransform,
+  resolveWheelWidthForMount,
+} from "./wheelMounting";
 import { STL_UNIT_TO_METERS } from "./stlParser";
 
 export interface AssemblyGraphStateInput {
@@ -565,7 +569,14 @@ export function syncAssemblyTransforms(
       const parentPos = sanitizeTuple3(parent.position, [0, 0, 0]);
       const storedRelative = sanitizeTuple3(
         connection.relativePosition,
-        parent.type === "Motor" ? getMotorShaftMountOffset(parent) : [0, 0, 0]
+        parent.type === "Motor"
+          ? connection.type === "Motor-Wheel" && child.type === "Wheel"
+            ? getWheelRelativeMountPositionForWidth(
+                parent,
+                resolveWheelWidthForMount(child)
+              )
+            : getMotorShaftMountOffset(parent)
+          : [0, 0, 0]
       );
       const worldOffset = new Vector3(...storedRelative).applyEuler(
         new Euler(parentRot[0], parentRot[1], parentRot[2], "XYZ")
@@ -906,6 +917,7 @@ export function buildReplacementMotorPart(
     wheelCatalogueId: undefined,
     batteryCatalogueId: undefined,
     controllerCatalogueId: undefined,
+    foundationModelId: undefined,
     engineeringSpec: definition.engineeringSpec
       ? structuredClone(definition.engineeringSpec)
       : undefined,

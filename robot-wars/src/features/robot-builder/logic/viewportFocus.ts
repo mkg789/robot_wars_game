@@ -1,14 +1,55 @@
-import type { RobotPart } from "../types/robot.types";
+import type { RobotPart, TransformMode } from "../types/robot.types";
 import { getPartBoundingExtents } from "./geometryAdapters";
+
+export function shouldAllowPartGizmo(params: {
+  readonly partId: string;
+  readonly partType: RobotPart["type"];
+  readonly selected: boolean;
+  readonly transformMode: TransformMode;
+  readonly attached: boolean;
+}): boolean {
+  const { partId, partType, selected, transformMode, attached } = params;
+  return (
+    selected &&
+    transformMode !== "select" &&
+    partId !== "foundation-chassis" &&
+    !(attached && partType === "Wheel")
+  );
+}
+
+export type CameraViewPreset = "iso" | "top" | "front" | "side";
 
 export type CameraFocusFrame = {
   target: [number, number, number];
   radius: number;
+  direction?: [number, number, number];
 };
 
 export type CameraFocusRequest = CameraFocusFrame & {
   key: number;
 };
+
+export function getPresetCameraFocusFrame(
+  parts: RobotPart[],
+  preset: CameraViewPreset
+): CameraFocusFrame | null {
+  const base = getAssemblyFocusFrame(parts);
+  if (!base) return null;
+
+  const direction: [number, number, number] =
+    preset === "top"
+      ? [0, 1, 0.08]
+      : preset === "front"
+        ? [1, 0.22, 0]
+        : preset === "side"
+          ? [0, 0.22, 1]
+          : [0.85, 0.72, 1];
+
+  return {
+    ...base,
+    direction,
+  };
+}
 
 function getPartRadius(part: RobotPart): number {
   const extents = getPartBoundingExtents(part);

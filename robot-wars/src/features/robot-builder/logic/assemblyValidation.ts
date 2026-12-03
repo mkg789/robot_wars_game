@@ -6,6 +6,7 @@ import {
 } from "./drivetrain";
 import { getPartBoundingExtents, getPartCylinderDimensions } from "./geometryAdapters";
 import { getMeshAssetRecord } from "./meshAssetRegistry";
+import { calculateGroundDatum } from "./robotStability";
 import {
   evaluateComponentAttachmentCompatibility,
   evaluateMotorMountCompatibility,
@@ -328,6 +329,7 @@ export function validateRobotAssembly(params: {
   const diagnostics: AssemblyDiagnostic[] = [];
   const emittedMotorMountChecks = new Set<string>();
   const partMap = new Map(parts.map((part) => [part.id, part]));
+  const groundDatum = calculateGroundDatum([...parts]);
 
   const pushDiagnostic = (diag: AssemblyDiagnostic) => {
     diagnostics.push(diag);
@@ -670,7 +672,14 @@ export function validateRobotAssembly(params: {
     minZ = Math.min(minZ, aabb.minZ);
     maxZ = Math.max(maxZ, aabb.maxZ);
 
-    if (aabb.minY < -0.25) {
+    const effectiveFloorY =
+      groundDatum.validity === "valid"
+        ? Math.min(0, groundDatum.groundDatumY)
+        : 0;
+    const groundThresholdY = effectiveFloorY - 0.005;
+
+    if (aabb.minY < groundThresholdY) {
+      const penetrationM = Math.max(0, effectiveFloorY - aabb.minY);
       pushDiagnostic({
         id: `below-ground-${part.id}`,
         severity: "warning",
@@ -678,10 +687,12 @@ export function validateRobotAssembly(params: {
         partId: part.id,
         subsystem: "structural",
         title: "Below ground clearance",
-        message: `${part.name} extends ${(Math.abs(aabb.minY) * 100).toFixed(1)} cm below ground plane (Y < 0).`,
-        reason: "Part bounding box extends well below the floor reference plane.",
-        conditionEvaluated: "Rotated world AABB minY < -0.25 m.",
-        correctiveAction: "Raise part Y coordinate or adjust mount height in Inspector.",
+        message: `${part.name} extends ${(penetrationM * 100).toFixed(1)} cm below ground clearance plane (Y = ${effectiveFloorY.toFixed(3)} m).`,
+        reason:
+          "Component bounding box extends below the floor/ground clearance plane.",
+        conditionEvaluated: `Rotated world AABB minY < ground clearance threshold (${groundThresholdY.toFixed(3)} m).`,
+        correctiveAction:
+          "Raise component/chassis mounting height, shorten underside protrusions, or fit larger-diameter wheels.",
       });
     }
 
@@ -1094,7 +1105,7 @@ export function validateRobotAssembly(params: {
           if (check.status === "error") {
             pushDiagnostic({
               id: `compat-${conn.id}-${check.id}`,
-              severity: "warning",
+              severity: "error",
               code: "incompatible-interface",
               partId: childPart.id,
               relatedPartId: parentPart.id,

@@ -187,6 +187,8 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
         hiddenPartIds: sanitizedBuild.hiddenPartIds,
         selectedId: sanitizedBuild.selectedId,
         transformMode: "select",
+        moveAxis: "free",
+        placementSnapEnabled: true,
         selectedMotorCatalogueId: null,
         selectedMountZoneId: null,
         selectedWheelCatalogueId: null,
@@ -211,6 +213,8 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
     hiddenPartIds: [],
     selectedId: null,
     transformMode: "select",
+    moveAxis: "free",
+    placementSnapEnabled: true,
     historyPast: [],
     historyFuture: [],
     activeTransformPreview: null,
@@ -310,6 +314,10 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
       }),
 
     setTransformMode: (mode) => set({ transformMode: mode }),
+    setMoveAxis: (axis) => set({ moveAxis: axis }),
+    setPlacementSnapEnabled: (enabled) => set({ placementSnapEnabled: enabled }),
+    togglePlacementSnap: () =>
+      set((state) => ({ placementSnapEnabled: !state.placementSnapEnabled })),
 
     setStage: (stage) =>
       set((state) => {
@@ -325,8 +333,17 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
           return state;
         }
 
+        const enablePlacementMode =
+          stage === "structure" ||
+          stage === "battery" ||
+          stage === "controller" ||
+          stage === "motors";
+
         return {
           stage,
+          ...(enablePlacementMode
+            ? { transformMode: "translate" as const, moveAxis: "free" as const }
+            : {}),
           ...(stage === "drivetrain" && !state.drivetrain.mappingCustomized
             ? {
                 drivetrain: suggestDrivetrainMapping(

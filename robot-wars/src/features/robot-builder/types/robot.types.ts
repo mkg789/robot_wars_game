@@ -163,6 +163,7 @@ export type RobotConnection = {
 };
 
 export type TransformMode = "select" | "translate" | "rotate" | "scale";
+export type MoveAxisConstraint = "free" | "x" | "y" | "z";
 export type ComponentType =
   | "Armor Plate"
   | "Structural Block"

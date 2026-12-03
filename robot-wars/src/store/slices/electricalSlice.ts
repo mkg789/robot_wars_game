@@ -407,6 +407,8 @@ export function createElectricalSlice(
           parts: synced,
           connections: nextConnections,
           selectedId: newId,
+          transformMode: "translate" as const,
+          moveAxis: "free" as const,
         };
       });
 

@@ -100,6 +100,8 @@ function App() {
       hiddenPartIds: state.hiddenPartIds,
       selectedId: state.selectedId,
       transformMode: state.transformMode,
+      moveAxis: state.moveAxis,
+      placementSnapEnabled: state.placementSnapEnabled,
       historyPast: state.historyPast,
       historyFuture: state.historyFuture,
       connections: state.connections,
@@ -121,6 +123,9 @@ function App() {
       lastReplacementWarning: state.lastReplacementWarning,
       setSelectedId: state.setSelectedId,
       setTransformMode: state.setTransformMode,
+      setMoveAxis: state.setMoveAxis,
+      togglePlacementSnap: state.togglePlacementSnap,
+      resetPartTransform: state.resetPartTransform,
       undo: state.undo,
       redo: state.redo,
       deletePartById: state.deletePartById,
@@ -598,6 +603,7 @@ function App() {
 
           <WorkshopViewport
             parts={store.parts}
+            connections={store.connections}
             visibleParts={derived.visibleParts}
             foundation={store.foundation}
             selectedId={store.selectedId}
@@ -605,6 +611,8 @@ function App() {
             focusableSelectedPart={derived.focusableSelectedPart}
             selectedPartIsHidden={derived.selectedPartIsHidden}
             transformMode={store.transformMode}
+            moveAxis={store.moveAxis}
+            placementSnapEnabled={store.placementSnapEnabled}
             mountCandidate={mountCandidate}
             cameraFocusRequest={cameraFocusRequest}
             onSetSelectedId={handleSelectAssemblyPart}
@@ -612,6 +620,9 @@ function App() {
             onMountWheelToMotor={store.mountWheelToMotor}
             onRequestCameraFocus={requestCameraFocus}
             onSetTransformMode={store.setTransformMode}
+            onSetMoveAxis={store.setMoveAxis}
+            onTogglePlacementSnap={store.togglePlacementSnap}
+            onResetTransform={store.resetPartTransform}
             onStartNewBuild={store.startNewBuild}
           />
 

@@ -1,0 +1,323 @@
+import { useState } from "react";
+import { type ThreeEvent } from "@react-three/fiber";
+import { Euler, Quaternion, Vector3 } from "three";
+
+import { getPartBoxExtents } from "../../features/robot-builder/logic/geometryAdapters";
+import {
+  resolveChassisMountingSurfaces,
+  resolveComponentPlacementProfile,
+  resolveComponentSnapTargets,
+  type LivePlacementEvaluation,
+} from "../../features/robot-builder/logic/componentPlacement3D";
+import type {
+  FoundationConfig,
+  MoveAxisConstraint,
+  RobotConnection,
+  RobotPart,
+  TransformMode,
+} from "../../features/robot-builder/types/robot.types";
+
+const NO_RAYCAST = () => {};
+
+export type ComponentManipulationControlsProps = {
+  readonly selectedPart: RobotPart | null;
+  readonly parts: readonly RobotPart[];
+  readonly connections: readonly RobotConnection[];
+  readonly chassisPart: RobotPart | undefined;
+  readonly foundation: FoundationConfig | null;
+  readonly transformMode: TransformMode;
+  readonly moveAxis: MoveAxisConstraint;
+  readonly snapEnabled: boolean;
+  readonly liveEvaluation: LivePlacementEvaluation | null;
+  readonly activeSurfaceId?: string;
+  readonly snappedTargetId?: string;
+  readonly activeRotationAxis: "x" | "y" | "z" | null;
+  readonly isDragging: boolean;
+  readonly onHoverControlChange?: (hovering: boolean) => void;
+  readonly onStartRotateRing: (
+    axis: "x" | "y" | "z",
+    event: ThreeEvent<PointerEvent>
+  ) => void;
+};
+
+export default function ComponentManipulationControls({
+  selectedPart,
+  parts,
+  connections,
+  chassisPart,
+  foundation,
+  transformMode,
+  moveAxis,
+  snapEnabled,
+  liveEvaluation,
+  activeSurfaceId,
+  snappedTargetId,
+  activeRotationAxis,
+  isDragging,
+  onHoverControlChange,
+  onStartRotateRing,
+}: ComponentManipulationControlsProps) {
+  const [hoveredRing, setHoveredRing] = useState<"x" | "y" | "z" | null>(null);
+
+  if (!selectedPart) return null;
+
+  const profile = resolveComponentPlacementProfile(selectedPart, connections);
+  if (!profile.isMovable) return null;
+
+  const showSurfaceGuides =
+    transformMode === "translate" || isDragging;
+  const surfaces = showSurfaceGuides
+    ? resolveChassisMountingSurfaces(foundation, chassisPart)
+    : [];
+  const snapTargets =
+    transformMode === "translate" && snapEnabled
+      ? resolveComponentSnapTargets(selectedPart, foundation, chassisPart)
+      : [];
+
+  const partExtents = getPartBoxExtents(selectedPart);
+  const maxExtent = Math.max(partExtents[0], partExtents[1], partExtents[2]);
+  const ringRadius = Math.max(0.28, maxExtent * 0.9);
+  const haloRadius = Math.max(0.22, maxExtent * 0.72);
+  const statusColor = liveEvaluation?.colorHex ?? "#22c55e";
+  const collidingParts = (liveEvaluation?.collidingPartIds ?? [])
+    .map((id) => parts.find((p) => p.id === id))
+    .filter((p): p is RobotPart => Boolean(p));
+
+  const zUp = new Vector3(0, 0, 1);
+
+  return (
+    <group>
+      {/* Compatible vs restricted chassis mounting surfaces */}
+      {surfaces.map((surface) => {
+        const isActive = surface.id === activeSurfaceId;
+        const isCompatible = profile.compatibleSurfaceIds.includes(surface.id);
+        const normal = new Vector3(...surface.normal).normalize();
+        const q = new Quaternion().setFromUnitVectors(zUp, normal);
+        const euler = new Euler().setFromQuaternion(q, "XYZ");
+        const offsetPos = new Vector3(...surface.center).addScaledVector(
+          normal,
+          0.004
+        );
+        const surfaceColor = isActive
+          ? isCompatible
+            ? "#38bdf8"
+            : "#f59e0b"
+          : isCompatible
+            ? "#10b981"
+            : "#ef4444";
+        const surfaceOpacity = isActive
+          ? 0.28
+          : isCompatible
+            ? 0.1
+            : 0.04;
+
+        return (
+          <mesh
+            key={surface.id}
+            position={[offsetPos.x, offsetPos.y, offsetPos.z]}
+            rotation={[euler.x, euler.y, euler.z]}
+            raycast={NO_RAYCAST}
+          >
+            <planeGeometry
+              args={[surface.halfSpanU * 2, surface.halfSpanV * 2]}
+            />
+            <meshBasicMaterial
+              color={surfaceColor}
+              transparent
+              opacity={surfaceOpacity}
+              depthWrite={false}
+              side={2}
+            />
+          </mesh>
+        );
+      })}
+
+      {/* Compatible mounting holes, zones, and interfaces */}
+      {snapTargets.map((target) => {
+        const isSnapped = target.id === snappedTargetId;
+        return (
+          <mesh
+            key={target.id}
+            position={[
+              target.mountPointPosition[0],
+              target.mountPointPosition[1],
+              target.mountPointPosition[2],
+            ]}
+            raycast={NO_RAYCAST}
+          >
+            <sphereGeometry args={[isSnapped ? 0.045 : 0.026, 12, 12]} />
+            <meshBasicMaterial
+              color={isSnapped ? "#fbbf24" : "#38bdf8"}
+              transparent
+              opacity={isSnapped ? 0.95 : 0.65}
+            />
+          </mesh>
+        );
+      })}
+
+      {/* Selected component live validation halo & projected wireframe envelope */}
+      <group
+        position={selectedPart.position}
+        rotation={selectedPart.rotation ?? [0, 0, 0]}
+      >
+        <mesh rotation={[Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+          <ringGeometry args={[haloRadius, haloRadius + 0.022, 36]} />
+          <meshBasicMaterial
+            color={statusColor}
+            transparent
+            opacity={0.86}
+            side={2}
+            depthWrite={false}
+          />
+        </mesh>
+
+        {/* Projected bounding wireframe envelope */}
+        <mesh raycast={NO_RAYCAST}>
+          <boxGeometry
+            args={[
+              partExtents[0] + 0.016,
+              partExtents[1] + 0.016,
+              partExtents[2] + 0.016,
+            ]}
+          />
+          <meshBasicMaterial
+            color={statusColor}
+            wireframe
+            transparent
+            opacity={isDragging || liveEvaluation?.status !== "valid" ? 0.65 : 0.25}
+          />
+        </mesh>
+
+        {/* Motor forward shaft indicator tip (+X local) */}
+        {selectedPart.type === "Motor" && (
+          <mesh
+            position={[partExtents[0] * 0.5 + 0.14, 0, 0]}
+            rotation={[0, 0, -Math.PI / 2]}
+            raycast={NO_RAYCAST}
+          >
+            <coneGeometry args={[0.032, 0.09, 14]} />
+            <meshBasicMaterial color={statusColor} transparent opacity={0.9} />
+          </mesh>
+        )}
+      </group>
+
+      {/* Collision preview wireframes on intersected parts */}
+      {collidingParts.map((other) => {
+        const otherExtents = getPartBoxExtents(other);
+        return (
+          <mesh
+            key={`collision-preview-${other.id}`}
+            position={other.position}
+            rotation={other.rotation ?? [0, 0, 0]}
+            raycast={NO_RAYCAST}
+          >
+            <boxGeometry
+              args={[
+                otherExtents[0] + 0.02,
+                otherExtents[1] + 0.02,
+                otherExtents[2] + 0.02,
+              ]}
+            />
+            <meshBasicMaterial
+              color="#ef4444"
+              wireframe
+              transparent
+              opacity={0.78}
+            />
+          </mesh>
+        );
+      })}
+
+      {/* Constrained axis guide beam when X / Y / Z lock is active */}
+      {transformMode === "translate" && moveAxis !== "free" && (
+        <mesh
+          position={selectedPart.position}
+          rotation={
+            moveAxis === "x"
+              ? [0, 0, Math.PI / 2]
+              : moveAxis === "z"
+                ? [Math.PI / 2, 0, 0]
+                : [0, 0, 0]
+          }
+          raycast={NO_RAYCAST}
+        >
+          <cylinderGeometry args={[0.008, 0.008, 3.2, 8]} />
+          <meshBasicMaterial
+            color={
+              moveAxis === "x"
+                ? "#ef4444"
+                : moveAxis === "y"
+                  ? "#22c55e"
+                  : "#3b82f6"
+            }
+            transparent
+            opacity={0.78}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+
+      {/* Custom interactive X, Y, Z rotation rings around the selected component */}
+      {transformMode === "rotate" && (
+        <group position={selectedPart.position}>
+          {(
+            [
+              {
+                axis: "x" as const,
+                color: "#ef4444",
+                rot: [0, Math.PI / 2, 0] as [number, number, number],
+              },
+              {
+                axis: "y" as const,
+                color: "#22c55e",
+                rot: [Math.PI / 2, 0, 0] as [number, number, number],
+              },
+              {
+                axis: "z" as const,
+                color: "#3b82f6",
+                rot: [0, 0, 0] as [number, number, number],
+              },
+            ] as const
+          ).map((ring) => {
+            const highlighted =
+              activeRotationAxis === ring.axis || hoveredRing === ring.axis;
+            return (
+              <group key={ring.axis} rotation={ring.rot}>
+                <mesh
+                  onPointerOver={(e) => {
+                    e.stopPropagation();
+                    setHoveredRing(ring.axis);
+                    onHoverControlChange?.(true);
+                  }}
+                  onPointerOut={() => {
+                    setHoveredRing((prev) => (prev === ring.axis ? null : prev));
+                    onHoverControlChange?.(false);
+                  }}
+                  onPointerDown={(e) => {
+                    if (e.button !== undefined && e.button !== 0) return;
+                    e.stopPropagation();
+                    onStartRotateRing(ring.axis, e);
+                  }}
+                >
+                  <torusGeometry args={[ringRadius, 0.036, 10, 48]} />
+                  <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                </mesh>
+
+                <mesh raycast={NO_RAYCAST}>
+                  <torusGeometry
+                    args={[ringRadius, highlighted ? 0.017 : 0.011, 12, 48]}
+                  />
+                  <meshBasicMaterial
+                    color={highlighted ? "#fde047" : ring.color}
+                    transparent
+                    opacity={highlighted ? 1 : 0.85}
+                  />
+                </mesh>
+              </group>
+            );
+          })}
+        </group>
+      )}
+    </group>
+  );
+}

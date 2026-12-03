@@ -2,6 +2,7 @@ import type { StoreApi } from "zustand";
 import type {
   RobotPart,
   TransformMode,
+  MoveAxisConstraint,
   ComponentType,
   ComponentGeometry,
   RobotConnection,
@@ -69,6 +70,8 @@ export type RobotStore = {
   hiddenPartIds: string[];
   selectedId: string | null;
   transformMode: TransformMode;
+  moveAxis: MoveAxisConstraint;
+  placementSnapEnabled: boolean;
   historyPast: AssemblyHistorySnapshot[];
   historyFuture: AssemblyHistorySnapshot[];
   activeTransformPreview: {
@@ -79,6 +82,10 @@ export type RobotStore = {
   setSelectedId: (id: string | null) => void;
   togglePartVisibility: (id: string) => void;
   setTransformMode: (mode: TransformMode) => void;
+  setMoveAxis: (axis: MoveAxisConstraint) => void;
+  setPlacementSnapEnabled: (enabled: boolean) => void;
+  togglePlacementSnap: () => void;
+  resetPartTransform: (id: string) => void;
   deleteSelected: () => void;
   deletePartById: (id: string) => void;
   undo: () => boolean;
@@ -366,6 +373,7 @@ export type PartsSliceKeys =
   | "deleteSelected"
   | "updatePartTransform"
   | "previewPartTransform"
+  | "resetPartTransform"
   | "updatePartPosition"
   | "updatePartSize"
   | "updatePartRotation"

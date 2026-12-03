@@ -442,7 +442,13 @@ describe("robot assembly store", () => {
     if (!finalWheel) return;
     store.togglePartVisibility(finalWheel.id);
     store.removeMotor("front-left");
-    expect(useRobotStore.getState().hiddenPartIds).toEqual([]);
+    expect(useRobotStore.getState().hiddenPartIds).toEqual([finalWheel.id]);
+    expect(
+      useRobotStore
+        .getState()
+        .parts.find((part) => part.id === finalWheel.id)
+        ?.parentAttachmentId
+    ).toBeUndefined();
   });
 
   it("adds multiple motors and wheels without overwriting components", () => {
@@ -594,7 +600,7 @@ describe("robot assembly store", () => {
     ).toEqual(attachedWheel.position);
   });
 
-  it("rejects self-mounting and removes an attached wheel with its motor", () => {
+  it("rejects self-mounting and detaches an attached wheel when its motor is deleted", () => {
     const store = useRobotStore.getState();
     store.addPart("Motor");
     const motor = useRobotStore
@@ -613,13 +619,19 @@ describe("robot assembly store", () => {
     useRobotStore
       .getState()
       .mountWheelToMotor(motor.id, wheel.id);
+    const attachedWheel = useRobotStore
+      .getState()
+      .parts.find((part) => part.id === wheel.id)!;
 
     useRobotStore.setState({ selectedId: motor.id });
     useRobotStore.getState().deleteSelected();
 
-    expect(
-      useRobotStore.getState().parts.some((part) => part.id === wheel.id)
-    ).toBe(false);
+    const survivingWheel = useRobotStore
+      .getState()
+      .parts.find((part) => part.id === wheel.id);
+    expect(survivingWheel).toBeDefined();
+    expect(survivingWheel?.parentAttachmentId).toBeUndefined();
+    expect(survivingWheel?.position).toEqual(attachedWheel.position);
     expect(useRobotStore.getState().connections).toHaveLength(0);
   });
 
@@ -1094,9 +1106,11 @@ describe("robot assembly store", () => {
     expect(
       useRobotStore.getState().parts.some((part) => part.id === motor.id)
     ).toBe(false);
-    expect(
-      useRobotStore.getState().parts.some((part) => part.type === "Wheel")
-    ).toBe(false);
+    const detachedWheel = useRobotStore
+      .getState()
+      .parts.find((part) => part.type === "Wheel");
+    expect(detachedWheel).toBeDefined();
+    expect(detachedWheel?.parentAttachmentId).toBeUndefined();
     expect(useRobotStore.getState().connections).toHaveLength(0);
   });
 

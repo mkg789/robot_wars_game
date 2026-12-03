@@ -45,6 +45,7 @@ const KNOWN_COMPATIBILITY: Readonly<
     "bracket-face",
     "rail-slot",
     "generic-structural",
+    "motor-mount",
   ],
   "foundation-rail": [
     "rail-slot",
@@ -52,7 +53,7 @@ const KNOWN_COMPATIBILITY: Readonly<
     "generic-structural",
     "motor-mount",
   ],
-  "foundation-bumper": ["generic-structural", "bracket-face"],
+  "foundation-bumper": ["generic-structural", "bracket-face", "motor-mount"],
   "rail-slot": [
     "rail-slot",
     "bracket-face",
@@ -80,7 +81,9 @@ const KNOWN_COMPATIBILITY: Readonly<
   ],
   "motor-mount": [
     "wheel-hub",
+    "foundation-deck",
     "foundation-rail",
+    "foundation-bumper",
     "rail-slot",
     "bracket-face",
     "plate-mount",
@@ -167,7 +170,13 @@ export function getFoundationMountingInterfaces(
       kind: "foundation-deck",
       position: [0, topSurfaceLocalY, 0],
       rotation: [0, 0, 0],
-      compatibleWith: ["plate-mount", "bracket-face", "rail-slot", "generic-structural"],
+      compatibleWith: [
+        "plate-mount",
+        "bracket-face",
+        "rail-slot",
+        "generic-structural",
+        "motor-mount",
+      ],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
         maxLengthM: foundation.length * 0.9,
@@ -182,7 +191,13 @@ export function getFoundationMountingInterfaces(
       kind: "foundation-deck",
       position: [halfL * 0.45, topSurfaceLocalY, 0],
       rotation: [0, 0, 0],
-      compatibleWith: ["plate-mount", "bracket-face", "rail-slot", "generic-structural"],
+      compatibleWith: [
+        "plate-mount",
+        "bracket-face",
+        "rail-slot",
+        "generic-structural",
+        "motor-mount",
+      ],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
         maxLengthM: foundation.length * 0.45,
@@ -197,11 +212,38 @@ export function getFoundationMountingInterfaces(
       kind: "foundation-deck",
       position: [-halfL * 0.45, topSurfaceLocalY, 0],
       rotation: [0, 0, 0],
-      compatibleWith: ["plate-mount", "bracket-face", "rail-slot", "generic-structural"],
+      compatibleWith: [
+        "plate-mount",
+        "bracket-face",
+        "rail-slot",
+        "generic-structural",
+        "motor-mount",
+      ],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
         maxLengthM: foundation.length * 0.45,
         maxWidthM: foundation.width * 0.8,
+        maxPayloadKg: 10,
+      },
+      provenance: ESTIMATED_INTERFACE_PROVENANCE,
+    },
+    {
+      id: "foundation-bottom-center",
+      label: "Chassis Underside Mount (-Y)",
+      kind: "foundation-deck",
+      position: [0, -halfH, 0],
+      rotation: [Math.PI, 0, 0],
+      compatibleWith: [
+        "plate-mount",
+        "bracket-face",
+        "rail-slot",
+        "generic-structural",
+        "motor-mount",
+      ],
+      compatibilityStatus: "compatible",
+      dimensionConstraint: {
+        maxLengthM: foundation.length * 0.9,
+        maxWidthM: foundation.width * 0.85,
         maxPayloadKg: 10,
       },
       provenance: ESTIMATED_INTERFACE_PROVENANCE,
@@ -212,7 +254,7 @@ export function getFoundationMountingInterfaces(
       kind: "foundation-bumper",
       position: [halfL, 0, 0],
       rotation: [0, 0, 0],
-      compatibleWith: ["generic-structural", "bracket-face"],
+      compatibleWith: ["generic-structural", "bracket-face", "motor-mount"],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
         maxLengthM: 0.45,
@@ -227,7 +269,7 @@ export function getFoundationMountingInterfaces(
       kind: "foundation-bumper",
       position: [-halfL, 0, 0],
       rotation: [0, Math.PI, 0],
-      compatibleWith: ["generic-structural", "bracket-face"],
+      compatibleWith: ["generic-structural", "bracket-face", "motor-mount"],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
         maxLengthM: 0.45,
@@ -314,7 +356,15 @@ export function resolvePartMountingInterfaces(
         kind: "motor-mount",
         position: [0, -hhy, 0],
         rotation: [0, 0, 0],
-        compatibleWith: ["foundation-rail", "rail-slot", "bracket-face", "plate-mount"],
+        compatibleWith: [
+          "foundation-deck",
+          "foundation-rail",
+          "foundation-bumper",
+          "rail-slot",
+          "bracket-face",
+          "plate-mount",
+          "generic-structural",
+        ],
         compatibilityStatus: "compatible",
         provenance: ESTIMATED_INTERFACE_PROVENANCE,
       },
@@ -629,6 +679,13 @@ export function computeRelativeEulerRotation(
   parentRotation: readonly [number, number, number],
   worldRotation: readonly [number, number, number]
 ): [number, number, number] {
+  if (
+    Math.abs(parentRotation[0]) < 1e-12 &&
+    Math.abs(parentRotation[1]) < 1e-12 &&
+    Math.abs(parentRotation[2]) < 1e-12
+  ) {
+    return [worldRotation[0], worldRotation[1], worldRotation[2]];
+  }
   const qParent = new Quaternion().setFromEuler(
     new Euler(parentRotation[0], parentRotation[1], parentRotation[2], "XYZ")
   );

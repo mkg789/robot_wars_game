@@ -58,6 +58,7 @@ async function assembleDrivableTwoWheelRobot(page: Page) {
   await page.getByRole("button", { name: /Install Controller/i }).click();
 
   await page.getByRole("button", { name: /5\s*Motors/i }).click();
+  await expect(page.getByText("MOTOR CATALOGUE")).toBeVisible();
   await page.locator(".motor-list button").first().click();
   const mountZones = page.locator(".mount-zone-list button");
   await mountZones.nth(0).click();
@@ -147,7 +148,10 @@ test.describe("Robot Wars End-to-End Critical Workflows", () => {
     await expect(batteryStep).toBeEnabled();
 
     // Reset button opens accessible alertdialog; Escape cancels cleanly
-    await page.getByRole("button", { name: "Reset" }).click();
+    const globalResetBtn = page
+      .locator(".topbar-actions")
+      .getByRole("button", { name: "Reset" });
+    await globalResetBtn.click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
@@ -155,13 +159,13 @@ test.describe("Robot Wars End-to-End Critical Workflows", () => {
     await expect(batteryStep).toBeEnabled();
 
     // Cancel button also aborts reset
-    await page.getByRole("button", { name: "Reset" }).click();
+    await globalResetBtn.click();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
     await expect(batteryStep).toBeEnabled();
 
     // Confirming resets back to unconfirmed new-build state
-    await page.getByRole("button", { name: "Reset" }).click();
+    await globalResetBtn.click();
     await dialog.getByRole("button", { name: "Start New Build" }).click();
     await expect(dialog).toBeHidden();
     await expect(batteryStep).toBeDisabled();
@@ -229,7 +233,10 @@ test.describe("Robot Wars End-to-End Critical Workflows", () => {
     );
 
     // Verify Load Project file upload restores exported archive on fresh state
-    await page.getByRole("button", { name: "Reset" }).click();
+    await page
+      .locator(".topbar-actions")
+      .getByRole("button", { name: "Reset" })
+      .click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Start New Build" })
@@ -306,5 +313,85 @@ test.describe("Robot Wars End-to-End Critical Workflows", () => {
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByText("Live preview active")).toBeHidden();
     expect(Number(await posXInput.inputValue())).toBeCloseTo(previewedX, 3);
+  });
+
+  test("3D viewport assembly editor: toolbar modes, camera presets, mouse canvas drag, snap toggle, and precision inspector sync", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await startAndConfirmFoundation(page);
+
+    // Install battery and verify Free Drag defaults active with live component HUD
+    await page.getByRole("button", { name: /3\s*Battery/i }).click();
+    await page.getByRole("button", { name: /Install Battery/i }).click();
+
+    const freeDragBtn = page.getByRole("button", { name: "Free Drag", exact: true });
+    await expect(freeDragBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".viewport-mode-pill")).toContainText("Free Drag");
+    await expect(page.locator(".viewport-placement-feedback")).toBeVisible();
+
+    // Switch to Top camera view & Focus Component so Battery sits dead-center under canvas cursor
+    await page.getByRole("button", { name: "Top", exact: true }).click();
+    await page.waitForTimeout(550);
+    await page.getByRole("button", { name: "Focus Component", exact: true }).click();
+    await page.waitForTimeout(550);
+    const coordsLocator = page.locator(".placement-coords");
+    const coordsBeforeDrag = await coordsLocator.innerText();
+
+    const canvas = page.locator("canvas");
+    const box = await canvas.boundingBox();
+    expect(box).toBeTruthy();
+    if (box) {
+      const cx = box.x + box.width * 0.5;
+      const cy = box.y + box.height * 0.5;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 120, cy + 75, { steps: 10 });
+      await page.mouse.up();
+    }
+
+    // Battery follows mouse drag along deck surface and persists at dropped position without snapping back
+    const coordsAfterDrag = await coordsLocator.innerText();
+    expect(coordsAfterDrag).not.toEqual(coordsBeforeDrag);
+
+    // Also switch remaining camera views (Front, Side, Iso) without errors
+    for (const preset of ["Front", "Side", "Iso"]) {
+      await page.getByRole("button", { name: preset, exact: true }).click();
+    }
+
+    // Add a motor and verify toolbar modes + snap toggle
+    await page.getByRole("button", { name: /5\s*Motors/i }).click();
+    await page.locator(".motor-list button").first().click();
+    await page.locator(".mount-zone-list button").first().click();
+    await page.getByRole("button", { name: "Add Motor" }).click();
+
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // Activate X axis constraint, Rotate, and toggle Snap
+    await page.getByRole("button", { name: "X", exact: true }).click();
+    await expect(page.locator(".viewport-mode-pill")).toContainText("Move X-Axis");
+
+    await page.getByRole("button", { name: "Rotate", exact: true }).click();
+    await expect(page.locator(".viewport-mode-pill")).toContainText("Rotate Rings");
+
+    const snapBtn = page.getByRole("button", { name: /Snap:/i });
+    await expect(snapBtn).toContainText("Snap: ON");
+    await snapBtn.click();
+    await expect(snapBtn).toContainText("Snap: OFF");
+
+    await freeDragBtn.click();
+    await expect(page.locator(".viewport-mode-pill")).toContainText("Free Drag");
+
+    // Numeric inspector stays synchronized and commits exact transform cleanly
+    await page.locator("#workshop-tab-inspector").click();
+    const posX = page.locator('input[aria-label="Position X (Front+)"]');
+    await expect(posX).toBeVisible();
+    await page.locator('button[aria-label="Increase X (Front+)"]').click();
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(coordsLocator).toBeVisible();
   });
 });

@@ -183,7 +183,7 @@ export function ChassisModel({
     width * 0.018
   );
 
-  const railColor = selected ? "#bd904b" : "#82909e";
+  const railColor = selected ? "#d6a55a" : "#cbd5e1";
 
   // Four main chassis corner fasteners
   const boltPositions = [-1, 1].flatMap((xSide) =>
@@ -410,6 +410,27 @@ export function TopPlateModel({
           {...materialProps}
         />
       </RoundedBox>
+
+      {/* Top mounting zone boundary guide strip so electronics deck area is unmistakable */}
+      <mesh
+        position={[0, thickness * 0.5 + 0.001, 0]}
+        rotation={[-Math.PI / 2, 0, Math.PI / 4]}
+      >
+        <ringGeometry
+          args={[
+            Math.min(length, width) * 0.34,
+            Math.min(length, width) * 0.36,
+            4,
+          ]}
+        />
+        <meshStandardMaterial
+          color="#fef08a"
+          metalness={0.35}
+          roughness={0.5}
+          transparent
+          opacity={preview ? 0.25 : 0.45}
+        />
+      </mesh>
 
       {/* Top plate fasteners */}
 

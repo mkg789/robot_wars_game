@@ -7,10 +7,14 @@ import type {
 import { structuralCatalogue } from "../../features/robot-builder/data/structuralCatalogue";
 import {
   getMotorShaftMountOffset,
-  getMotorShaftMountPosition,
+  getWheelRelativeMountPositionForWidth,
+  getWheelWorldMountTransform,
+  isMotorWheelCatalogueCompatible,
   retainValidDrivetrainAssignments,
+  resolveWheelWidthForMount,
   computeAttachedChildTransform,
   computeRelativeTransformBetweenParts,
+  resolveResetPartTransform,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
   prepareStructuralPartReplacement,
@@ -106,15 +110,6 @@ export function createPartsSlice(
               }
             }
           }
-        } else if (selectedPart.type === "Motor") {
-          state.connections.forEach((connection) => {
-            if (
-              connection.type === "Motor-Wheel" &&
-              (connection.parentId ?? connection.sourceId) === targetId
-            ) {
-              removedIds.add(connection.childId ?? connection.targetId);
-            }
-          });
         }
 
         const nextParts = state.parts.filter((part) => !removedIds.has(part.id));
@@ -256,6 +251,60 @@ export function createPartsSlice(
           ...(updatedFoundation !== state.foundation
             ? { foundation: updatedFoundation }
             : {}),
+        };
+      }),
+
+    resetPartTransform: (id) =>
+      set((state) => {
+        const targetPart = state.parts.find((p) => p.id === id);
+        if (!targetPart || targetPart.id === "foundation-chassis") return state;
+
+        const reset = resolveResetPartTransform({
+          part: targetPart,
+          connections: state.connections,
+          parts: state.parts,
+          foundation: state.foundation,
+        });
+
+        const updatedParts = state.parts.map((part) =>
+          part.id === id
+            ? {
+                ...part,
+                position: reset.position,
+                rotation: reset.rotation,
+              }
+            : part
+        );
+
+        const nextConnections = state.connections.map((conn) => {
+          const childId = conn.childId ?? conn.targetId;
+          if (childId !== id || conn.type === "Motor-Wheel") return conn;
+          if (reset.relativePosition && reset.relativeRotation) {
+            return {
+              ...conn,
+              relativePosition: reset.relativePosition,
+              relativeRotation: reset.relativeRotation,
+            };
+          }
+          const parentPart = updatedParts.find(
+            (p) => p.id === (conn.parentId ?? conn.sourceId)
+          );
+          if (!parentPart) return conn;
+          const rel = computeRelativeTransformBetweenParts(
+            parentPart,
+            reset.position,
+            reset.rotation
+          );
+          return {
+            ...conn,
+            relativePosition: rel.relativePosition,
+            relativeRotation: rel.relativeRotation,
+          };
+        });
+
+        return {
+          parts: syncAssemblyTransforms(updatedParts, nextConnections),
+          connections: nextConnections,
         };
       }),
 
@@ -613,6 +662,8 @@ export function createPartsSlice(
       set((state) => ({
         parts: [...state.parts, newPart],
         selectedId: newPart.id,
+        transformMode: "translate" as const,
+        moveAxis: "free" as const,
       }));
     },
 
@@ -628,6 +679,9 @@ export function createPartsSlice(
         if (source.type !== "Motor" || target.type !== "Wheel") {
           return state;
         }
+        if (!isMotorWheelCatalogueCompatible(source, target)) {
+          return state;
+        }
 
         const alreadyConnected = state.connections.some(
           (connection) =>
@@ -640,37 +694,43 @@ export function createPartsSlice(
           return state;
         }
 
-        const relativePosition: [number, number, number] = [
-          target.position[0] - source.position[0],
-          target.position[1] - source.position[1],
-          target.position[2] - source.position[2],
-        ];
-        const relativeRotation: [number, number, number] = [
-          target.rotation[0] - source.rotation[0],
-          target.rotation[1] - source.rotation[1],
-          target.rotation[2] - source.rotation[2],
-        ];
+        const rel = computeRelativeTransformBetweenParts(
+          source,
+          target.position,
+          target.rotation ?? [0, 0, 0]
+        );
+        const connectionId = crypto.randomUUID();
         const connections = [
-          ...state.connections,
+          ...state.connections.filter(
+            (connection) =>
+              (connection.childId ?? connection.targetId) !== targetId
+          ),
           {
-            id: crypto.randomUUID(),
+            id: connectionId,
             sourceId,
             targetId,
             parentId: sourceId,
             childId: targetId,
             parentMountPointId: "motor-shaft",
             childMountPointId: "wheel-hub",
-            relativePosition,
-            relativeRotation,
+            relativePosition: rel.relativePosition,
+            relativeRotation: rel.relativeRotation,
             type: "Motor-Wheel" as const,
+            wheelOffset: getMotorShaftMountOffset(source),
           },
         ];
+        const nextParts = state.parts.map((part) =>
+          part.id === targetId
+            ? { ...part, parentAttachmentId: connectionId }
+            : part
+        );
 
         return {
+          parts: nextParts,
           connections,
           drivetrain: retainValidDrivetrainAssignments(
             state.drivetrain,
-            state.parts,
+            nextParts,
             connections,
             state.foundation
           ),
@@ -740,14 +800,20 @@ export function createPartsSlice(
         if (!motor || !wheel || motor.type !== "Motor" || wheel.type !== "Wheel") {
           return state;
         }
+        if (!isMotorWheelCatalogueCompatible(motor, wheel)) {
+          return state;
+        }
         if (hasCircularAttachment(state.connections, motorId, wheelId)) {
           return state;
         }
 
-        const wheelOffset = getMotorShaftMountOffset(motor);
-        const mountPosition = getMotorShaftMountPosition(motor, wheelOffset);
-
-        const relativePosition = wheelOffset;
+        const wheelWidth = resolveWheelWidthForMount(wheel);
+        const shaftOffset = getMotorShaftMountOffset(motor);
+        const relativePosition = getWheelRelativeMountPositionForWidth(
+          motor,
+          wheelWidth
+        );
+        const mount = getWheelWorldMountTransform(motor, { width: wheelWidth });
         const relativeRotation: [number, number, number] = [0, 0, 0];
 
         const remainingConnections = state.connections.filter(
@@ -766,15 +832,15 @@ export function createPartsSlice(
           relativePosition,
           relativeRotation,
           type: "Motor-Wheel",
-          wheelOffset,
+          wheelOffset: shaftOffset,
         };
 
         const mountedParts = state.parts.map((part) =>
           part.id === wheelId
             ? {
                 ...part,
-                position: mountPosition,
-                rotation: [...motor.rotation] as [number, number, number],
+                position: mount.position,
+                rotation: mount.rotation,
                 parentAttachmentId: connection.id,
               }
             : part
@@ -928,6 +994,8 @@ export function createPartsSlice(
           connections: nextConnections,
           selectedId: newId,
           selectedStructuralCatalogueId: structuralId,
+          transformMode: "translate" as const,
+          moveAxis: "free" as const,
         };
       });
 
@@ -1067,6 +1135,9 @@ export function createPartsSlice(
 
         const isMotorWheel =
           parentPart.type === "Motor" && childPart.type === "Wheel";
+        if (isMotorWheel && !isMotorWheelCatalogueCompatible(parentPart, childPart)) {
+          return state;
+        }
         const connectionType: RobotConnection["type"] = isMotorWheel
           ? "Motor-Wheel"
           : "Mechanical";
@@ -1075,7 +1146,13 @@ export function createPartsSlice(
         let relPos: [number, number, number];
         let relRot: [number, number, number];
 
-        if (parentIface && childIface) {
+        if (isMotorWheel) {
+          relPos = getWheelRelativeMountPositionForWidth(
+            parentPart,
+            resolveWheelWidthForMount(childPart)
+          );
+          relRot = [0, 0, 0];
+        } else if (parentIface && childIface) {
           const result = computeAttachedChildTransform(
             parentPart,
             parentIface,
@@ -1100,11 +1177,14 @@ export function createPartsSlice(
           targetId: childId,
           parentId,
           childId,
-          parentMountPointId: parentIface?.id ?? "generic-mount",
-          childMountPointId: childIface?.id ?? "generic-mount",
+          parentMountPointId: parentIface?.id ?? (isMotorWheel ? "motor-shaft" : "generic-mount"),
+          childMountPointId: childIface?.id ?? (isMotorWheel ? "wheel-hub" : "generic-mount"),
           relativePosition: relPos,
           relativeRotation: relRot,
           type: connectionType,
+          ...(isMotorWheel
+            ? { wheelOffset: getMotorShaftMountOffset(parentPart) }
+            : {}),
         };
 
         const nextConnections = [...filteredConnections, newConnection];

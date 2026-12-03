@@ -303,7 +303,7 @@ export default function PartInspectorPanel({
 
   const isFoundationRoot = part.id === "foundation-chassis";
   const isLockedDriveComponent =
-    Boolean(activeConnection) && (part.type === "Motor" || part.type === "Wheel");
+    Boolean(activeConnection) && part.type === "Wheel";
   const canEditTransform = !isFoundationRoot && !isLockedDriveComponent;
   const canEditDimensions =
     !part.id.startsWith("foundation-") &&
@@ -445,7 +445,7 @@ export default function PartInspectorPanel({
       )}
       {isLockedDriveComponent && (
         <p className="builder-intro">
-          Zone motors and shaft-mounted wheels follow mounting zone / shaft geometry.
+          Shaft-mounted wheels follow their motor shaft alignment automatically.
         </p>
       )}
 

@@ -7,17 +7,20 @@ import {
 } from "@react-three/drei";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentRef,
   type RefObject,
 } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
-import { PerspectiveCamera, Vector3 } from "three";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 
 import RobotObject from "./RobotObject";
+import ComponentManipulationControls from "./ComponentManipulationControls";
 
 import type {
+  MoveAxisConstraint,
   RobotPart,
   TransformMode,
 } from "../../features/robot-builder/types/robot.types";
@@ -30,7 +33,20 @@ import {
 import { generateMotorMountZones } from "../../features/robot-builder/logic/mountingZones";
 import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
 import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
-import { getWheelWorldMountTransform } from "../../features/robot-builder/logic/wheelMounting";
+import {
+  getWheelWorldMountTransform,
+  resolveWheelMountCandidate,
+} from "../../features/robot-builder/logic/wheelMounting";
+import {
+  applyRingRotationDelta,
+  beginComponentDragSession,
+  canCommitComponentPlacement,
+  computeRingRotationAngleRad,
+  evaluateLiveComponentPlacement,
+  projectCursorToComponentPosition,
+  resolveComponentPlacementProfile,
+  type ComponentDragSession,
+} from "../../features/robot-builder/logic/componentPlacement3D";
 import { cmToMeters } from "../../features/robot-builder/logic/units";
 import { getPartCylinderDimensions } from "../../features/robot-builder/logic/geometryAdapters";
 import {
@@ -48,8 +64,14 @@ type RobotSceneProps = {
   selectedId: string | null;
   setSelectedId: (id: string | null) => void;
   transformMode: TransformMode;
+  moveAxis?: MoveAxisConstraint;
+  snapEnabled?: boolean;
   mountCandidate: MountCandidate | null;
   onMountCandidateChange: (candidate: MountCandidate | null) => void;
+  onInteractionFinished?: () => void;
+  onManipulationActiveChange?: (active: boolean) => void;
+  onHoverInteractiveChange?: (hovering: boolean) => void;
+  onPlacementBlocked?: (reason: string | null) => void;
   cameraFocusRequest: CameraFocusRequest;
 };
 
@@ -78,7 +100,9 @@ function CameraFocus({
 
     const startPosition = camera.position.clone();
     const startTarget = controls.target.clone();
-    const direction = startPosition.clone().sub(startTarget);
+    const direction = request.direction
+      ? new Vector3(...request.direction)
+      : startPosition.clone().sub(startTarget);
     if (direction.lengthSq() < 0.000001) {
       direction.set(1, 0.8, 1.2);
     }
@@ -140,14 +164,55 @@ export default function RobotScene({
   selectedId,
   setSelectedId,
   transformMode,
+  moveAxis = "free",
+  snapEnabled = true,
   mountCandidate,
   onMountCandidateChange,
+  onInteractionFinished,
+  onManipulationActiveChange,
+  onHoverInteractiveChange,
+  onPlacementBlocked,
   cameraFocusRequest,
 }: RobotSceneProps) {
   const [orbitEnabled, setOrbitEnabled] = useState(true);
+  const [activeSurfaceId, setActiveSurfaceId] = useState<string | undefined>();
+  const [snappedTargetId, setSnappedTargetId] = useState<string | undefined>();
+  const [activeRotationAxis, setActiveRotationAxis] = useState<
+    "x" | "y" | "z" | null
+  >(null);
+  const [isDirectDragging, setIsDirectDragging] = useState(false);
+  const [suppressChassisCooldown, setSuppressChassisCooldown] = useState(false);
+  const cooldownTimerRef = useRef<number | null>(null);
   const controlsRef = useRef<OrbitControlsHandle>(null);
+  const { camera, gl } = useThree();
+
+  useEffect(() => {
+    onManipulationActiveChange?.(isDirectDragging || activeRotationAxis !== null);
+  }, [onManipulationActiveChange, isDirectDragging, activeRotationAxis]);
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimerRef.current !== null) {
+        window.clearTimeout(cooldownTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerChassisClickCooldown = () => {
+    setSuppressChassisCooldown(true);
+    if (cooldownTimerRef.current !== null) {
+      window.clearTimeout(cooldownTimerRef.current);
+    }
+    cooldownTimerRef.current = window.setTimeout(() => {
+      setSuppressChassisCooldown(false);
+      cooldownTimerRef.current = null;
+    }, 160);
+  };
   const updatePartTransform = useRobotStore(
     (state) => state.updatePartTransform
+  );
+  const previewPartTransform = useRobotStore(
+    (state) => state.previewPartTransform
   );
   const connections = useRobotStore((state) => state.connections);
   const hiddenPartIds = useRobotStore((state) => state.hiddenPartIds);
@@ -173,6 +238,278 @@ export default function RobotScene({
     (state) => state.selectedWheelWidthCm
   );
   const selectWheelMotor = useRobotStore((state) => state.selectWheelMotor);
+
+  const selectedMovablePart = useMemo(() => {
+    const candidate = parts.find((part) => part.id === selectedId);
+    if (!candidate) return null;
+    const profile = resolveComponentPlacementProfile(candidate, connections);
+    return profile.isMovable ? candidate : null;
+  }, [parts, selectedId, connections]);
+  const chassisPart = useMemo(
+    () => parts.find((part) => part.id === "foundation-chassis"),
+    [parts]
+  );
+  const livePlacementEvaluation = useMemo(
+    () =>
+      selectedMovablePart
+        ? evaluateLiveComponentPlacement({
+            part: selectedMovablePart,
+            parts,
+            connections,
+            foundation,
+            activeSurfaceId,
+          })
+        : null,
+    [selectedMovablePart, parts, connections, foundation, activeSurfaceId]
+  );
+
+  const computePointerRay = (clientX: number, clientY: number) => {
+    const rect = gl.domElement.getBoundingClientRect();
+    const ndc = new Vector2(
+      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+    );
+    const raycaster = new Raycaster();
+    raycaster.setFromCamera(ndc, camera);
+    const camDir = new Vector3();
+    camera.getWorldDirection(camDir);
+    return {
+      rayOrigin: [
+        raycaster.ray.origin.x,
+        raycaster.ray.origin.y,
+        raycaster.ray.origin.z,
+      ] as [number, number, number],
+      rayDirection: [
+        raycaster.ray.direction.x,
+        raycaster.ray.direction.y,
+        raycaster.ray.direction.z,
+      ] as [number, number, number],
+      cameraDirection: [camDir.x, camDir.y, camDir.z] as [number, number, number],
+    };
+  };
+
+  const handleComponentDirectPointerDown = (
+    part: RobotPart,
+    event: ThreeEvent<PointerEvent>
+  ) => {
+    setSelectedId(part.id);
+    setOrbitEnabled(false);
+    setIsDirectDragging(true);
+    onPlacementBlocked?.(null);
+
+    const camDir = new Vector3();
+    camera.getWorldDirection(camDir);
+    let session: ComponentDragSession = beginComponentDragSession({
+      part,
+      rayOrigin: [
+        event.ray.origin.x,
+        event.ray.origin.y,
+        event.ray.origin.z,
+      ],
+      rayDirection: [
+        event.ray.direction.x,
+        event.ray.direction.y,
+        event.ray.direction.z,
+      ],
+      cameraDirection: [camDir.x, camDir.y, camDir.z],
+      moveAxis,
+      foundation,
+      chassisPart,
+    });
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("keydown", onKeyDown);
+      setIsDirectDragging(false);
+      setSnappedTargetId(undefined);
+      setActiveSurfaceId(undefined);
+      setOrbitEnabled(true);
+    };
+
+    const onPointerMove = (moveEvt: PointerEvent) => {
+      const storeState = useRobotStore.getState();
+      const livePart = storeState.parts.find((p) => p.id === part.id);
+      if (!livePart) return;
+      const liveChassis = storeState.parts.find(
+        (p) => p.id === "foundation-chassis"
+      );
+      const { rayOrigin, rayDirection, cameraDirection } = computePointerRay(
+        moveEvt.clientX,
+        moveEvt.clientY
+      );
+      const projected = projectCursorToComponentPosition({
+        session,
+        part: livePart,
+        rayOrigin,
+        rayDirection,
+        cameraDirection,
+        foundation: storeState.foundation,
+        chassisPart: liveChassis,
+        snapEnabled: storeState.placementSnapEnabled,
+      });
+      session = {
+        ...session,
+        activeSurfaceId: projected.activeSurfaceId,
+      };
+      setActiveSurfaceId(projected.activeSurfaceId);
+      setSnappedTargetId(projected.snappedTargetId);
+      previewPartTransform(
+        part.id,
+        projected.position,
+        [...session.baselineRotation]
+      );
+    };
+
+    const onPointerUp = () => {
+      const lastSurfaceId = session.activeSurfaceId;
+      cleanup();
+      triggerChassisClickCooldown();
+      onInteractionFinished?.();
+      const latestState = useRobotStore.getState();
+      const latestPart = latestState.parts.find((p) => p.id === part.id);
+      if (!latestPart) return;
+
+      const finalEval = evaluateLiveComponentPlacement({
+        part: latestPart,
+        parts: latestState.parts,
+        connections: latestState.connections,
+        foundation: latestState.foundation,
+        activeSurfaceId: lastSurfaceId,
+      });
+
+      if (!canCommitComponentPlacement(finalEval)) {
+        previewPartTransform(
+          part.id,
+          [...session.baselinePosition],
+          [...session.baselineRotation]
+        );
+        onPlacementBlocked?.(finalEval.hardBlockReason ?? finalEval.summary);
+        return;
+      }
+
+      updatePartTransform(
+        part.id,
+        [...latestPart.position],
+        [...session.baselineRotation]
+      );
+      if (part.type === "Wheel") {
+        handleWheelTransformEnd(part.id, [...latestPart.position]);
+      }
+    };
+
+    const onKeyDown = (keyEvt: KeyboardEvent) => {
+      if (keyEvt.key !== "Escape") return;
+      keyEvt.preventDefault();
+      cleanup();
+      previewPartTransform(
+        part.id,
+        [...session.baselinePosition],
+        [...session.baselineRotation]
+      );
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("keydown", onKeyDown);
+  };
+
+  const handleStartRotateRing = (
+    axis: "x" | "y" | "z",
+    event: ThreeEvent<PointerEvent>
+  ) => {
+    if (!selectedMovablePart) return;
+    const targetPartId = selectedMovablePart.id;
+    const basePos: [number, number, number] = [...selectedMovablePart.position];
+    const baseRot: [number, number, number] = [
+      ...(selectedMovablePart.rotation ?? [0, 0, 0]),
+    ];
+    const startAngle =
+      computeRingRotationAngleRad({
+        center: basePos,
+        axis,
+        rayOrigin: [
+          event.ray.origin.x,
+          event.ray.origin.y,
+          event.ray.origin.z,
+        ],
+        rayDirection: [
+          event.ray.direction.x,
+          event.ray.direction.y,
+          event.ray.direction.z,
+        ],
+      }) ?? 0;
+
+    setOrbitEnabled(false);
+    setActiveRotationAxis(axis);
+    onPlacementBlocked?.(null);
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("keydown", onKeyDown);
+      setActiveRotationAxis(null);
+      setOrbitEnabled(true);
+    };
+
+    const onPointerMove = (moveEvt: PointerEvent) => {
+      const storeState = useRobotStore.getState();
+      const { rayOrigin, rayDirection } = computePointerRay(
+        moveEvt.clientX,
+        moveEvt.clientY
+      );
+      const nextAngle = computeRingRotationAngleRad({
+        center: basePos,
+        axis,
+        rayOrigin,
+        rayDirection,
+      });
+      if (nextAngle === null) return;
+      const rawDelta = nextAngle - startAngle;
+      const shortestDelta = Math.atan2(
+        Math.sin(rawDelta),
+        Math.cos(rawDelta)
+      );
+      const nextRot = applyRingRotationDelta({
+        baseRotation: baseRot,
+        axis,
+        deltaAngleRad: shortestDelta,
+        snapEnabled: storeState.placementSnapEnabled,
+      });
+      previewPartTransform(targetPartId, basePos, nextRot);
+    };
+
+    const onPointerUp = () => {
+      cleanup();
+      triggerChassisClickCooldown();
+      onInteractionFinished?.();
+      const latestPart = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === targetPartId);
+      if (latestPart) {
+        updatePartTransform(
+          targetPartId,
+          [...basePos],
+          [...(latestPart.rotation ?? baseRot)]
+        );
+      }
+    };
+
+    const onKeyDown = (keyEvt: KeyboardEvent) => {
+      if (keyEvt.key !== "Escape") return;
+      keyEvt.preventDefault();
+      cleanup();
+      previewPartTransform(targetPartId, basePos, baseRot);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("keydown", onKeyDown);
+  };
 
   const hiddenPartIdSet = new Set(hiddenPartIds);
   const motorZones =
@@ -276,36 +613,13 @@ export default function RobotScene({
     wheelId: string,
     position: [number, number, number]
   ) => {
-    const existingConnection = connections.find(
-      (connection) =>
-        connection.type === "Motor-Wheel" &&
-        (connection.childId ?? connection.targetId) === wheelId
-    );
-
-    const nearbyMotor = parts
-      .filter((part) => part.type === "Motor")
-      .map((motor) => {
-        const mountPosition = getMotorShaftMountPosition(motor);
-        const distance = Math.sqrt(
-          (position[0] - mountPosition[0]) ** 2 +
-          (position[1] - mountPosition[1]) ** 2 +
-          (position[2] - mountPosition[2]) ** 2
-        );
-        return { motor, distance };
-      })
-      .filter(({ distance }) => distance <= 0.75)
-      .sort((left, right) => left.distance - right.distance)[0];
-
-    if (!nearbyMotor) return;
-    if (
-      (existingConnection?.parentId ??
-        existingConnection?.sourceId) === nearbyMotor.motor.id
-    ) return;
-
-    onMountCandidateChange({
-      motorId: nearbyMotor.motor.id,
+    const candidate = resolveWheelMountCandidate({
       wheelId,
+      position,
+      parts,
+      connections,
     });
+    onMountCandidateChange(candidate);
   };
 
   return (
@@ -363,12 +677,45 @@ export default function RobotScene({
               updatePartTransform(part.id, position, rotation, size)
             }
             onTransformStart={() => setOrbitEnabled(false)}
-            onTransformEnd={() => setOrbitEnabled(true)}
+            onTransformEnd={() => {
+              triggerChassisClickCooldown();
+              onInteractionFinished?.();
+              setOrbitEnabled(true);
+            }}
             onWheelTransformEnd={(position) =>
               handleWheelTransformEnd(part.id, position)
             }
+            onComponentPointerDown={(event) =>
+              handleComponentDirectPointerDown(part, event)
+            }
+            onHoverInteractiveChange={onHoverInteractiveChange}
+            suppressChassisClick={
+              isDirectDragging ||
+              activeRotationAxis !== null ||
+              suppressChassisCooldown ||
+              (selectedMovablePart !== null &&
+                (transformMode === "translate" || transformMode === "rotate"))
+            }
           />
         ))}
+
+      <ComponentManipulationControls
+        selectedPart={selectedMovablePart}
+        parts={parts}
+        connections={connections}
+        chassisPart={chassisPart}
+        foundation={foundation}
+        transformMode={transformMode}
+        moveAxis={moveAxis}
+        snapEnabled={snapEnabled}
+        liveEvaluation={livePlacementEvaluation}
+        activeSurfaceId={activeSurfaceId}
+        snappedTargetId={snappedTargetId}
+        activeRotationAxis={activeRotationAxis}
+        isDragging={isDirectDragging}
+        onHoverControlChange={onHoverInteractiveChange}
+        onStartRotateRing={handleStartRotateRing}
+      />
 
       {motorZones.map((zone) => {
         const occupied = occupiedZoneIds.has(zone.id);

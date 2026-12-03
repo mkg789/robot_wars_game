@@ -74,6 +74,8 @@ export function createFoundationSlice(
         hiddenPartIds: [],
         selectedId: "foundation-chassis",
         transformMode: "select",
+        moveAxis: "free",
+        placementSnapEnabled: true,
         stage: "foundation",
         drivetrain: createEmptyDrivetrain(),
         selectedMotorCatalogueId: null,

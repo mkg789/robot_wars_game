@@ -41,7 +41,38 @@ export {
   getMotorShaftMountPosition,
 } from "./logic/mounting";
 export { generateMotorMountZones } from "./logic/mountingZones";
-export { getWheelWorldMountTransform } from "./logic/wheelMounting";
+export {
+  applyRingRotationDelta,
+  beginComponentDragSession,
+  canCommitComponentPlacement,
+  computeRingRotationAngleRad,
+  evaluateLiveComponentPlacement,
+  projectCursorToComponentPosition,
+  resolveChassisMountingSurfaces,
+  resolveComponentPlacementProfile,
+  resolveComponentSnapTargets,
+  resolveResetPartTransform,
+  type ComponentDragSession,
+  type ComponentPlacementProfile,
+  type LivePlacementEvaluation,
+  type MountingSurfacePlane,
+  type SnapPointTarget,
+} from "./logic/componentPlacement3D";
+export {
+  beginMotorDragSession,
+  evaluateLiveMotorPlacement,
+  projectCursorToMotorPosition,
+  resolveMotorSnapTargets,
+  type MotorDragSession,
+} from "./logic/motorPlacement3D";
+export {
+  getWheelRelativeMountPosition,
+  getWheelRelativeMountPositionForWidth,
+  getWheelWorldMountTransform,
+  isMotorWheelCatalogueCompatible,
+  resolveWheelMountCandidate,
+  resolveWheelWidthForMount,
+} from "./logic/wheelMounting";
 export { getBatteryMountingTransform } from "./logic/batteryMounting";
 export { getControllerMountingTransform } from "./logic/controllerMounting";
 export {

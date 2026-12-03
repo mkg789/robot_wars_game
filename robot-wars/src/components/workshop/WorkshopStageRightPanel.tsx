@@ -1032,11 +1032,7 @@ export function WorkshopStageRightPanel({
             <button
               type="button"
               className="secondary-button"
-              disabled={
-                !selectedMotorDefinition ||
-                !activeMotorCarrier ||
-                mountedMotors.length >= 4
-              }
+              disabled={!selectedMotorDefinition || !activeMotorCarrier}
               onClick={() => {
                 if (!activeMotorCarrier) return;
                 onMountMotorToParent(
@@ -1051,7 +1047,7 @@ export function WorkshopStageRightPanel({
         )}
 
         <div className="section-label">
-          INSTALLED MOTORS ({mountedMotors.length}/4)
+          INSTALLED MOTORS ({mountedMotors.length})
         </div>
         {mountedMotors.length ? (
           mountedMotors.map((motor) => (

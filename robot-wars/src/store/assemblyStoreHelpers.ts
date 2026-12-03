@@ -525,9 +525,11 @@ export function preserveMountedComponents(
   foundationParts: RobotPart[],
   existingParts: RobotPart[],
   foundation: FoundationConfig,
-  connections: RobotConnection[]
+  connections: RobotConnection[],
+  prevFoundation: FoundationConfig | null = null
 ): RobotPart[] {
   const zones = generateMotorMountZones(foundation);
+  const prevZones = prevFoundation ? generateMotorMountZones(prevFoundation) : [];
   const existingRootChassis = existingParts.find((p) => p.id === "foundation-chassis");
   const patchedFoundationParts = foundationParts.map((fp) => {
     if (fp.id !== "foundation-chassis" || !existingRootChassis) return fp;
@@ -553,9 +555,17 @@ export function preserveMountedComponents(
   const positionedMotors = motors.map((motor) => {
     const zone = zones.find((item) => item.id === motor.mountingZoneId);
     if (!zone) return null;
+    const prevZone = prevZones.find((item) => item.id === motor.mountingZoneId);
+    const matchesPrevZone = prevZone
+      ? tupleNearlyEqual(motor.position, prevZone.position, 0.002)
+      : false;
+    const nextPosition =
+      prevZones.length === 0 || matchesPrevZone
+        ? zone.position
+        : ([...motor.position] as [number, number, number]);
     return {
       ...motor,
-      position: zone.position,
+      position: nextPosition,
       rotation: [...motor.rotation] as [number, number, number],
     };
   }).filter((motor): motor is RobotPart => motor !== null);
@@ -564,14 +574,16 @@ export function preserveMountedComponents(
     ...positionedMotors.map((motor) => motor.id),
     ...structuralMotors.map((motor) => motor.id),
   ]);
-  const wheels = existingParts.filter((part) =>
-    part.type === "Wheel" &&
-    connections.some(
-      (connection) =>
-        connection.type === "Motor-Wheel" &&
-        connection.childId === part.id &&
-        preservedMotorIds.has(connection.parentId)
-    )
+  const wheels = existingParts.filter(
+    (part) =>
+      part.type === "Wheel" &&
+      (connections.some(
+        (connection) =>
+          connection.type === "Motor-Wheel" &&
+          (connection.childId ?? connection.targetId) === part.id &&
+          preservedMotorIds.has(connection.parentId ?? connection.sourceId)
+      ) ||
+        !part.parentAttachmentId)
   );
   const existingBatteries = existingParts.filter(
     (part) => part.type === "Battery"
@@ -748,6 +760,17 @@ export function remapFoundationConnections(
     const motor = childPart;
     const zone = zones.find((item) => item.id === motor?.mountingZoneId);
     if (!zone) return connection;
+    if (!tupleNearlyEqual(motor.position, zone.position, 0.002)) {
+      return connection;
+    }
+
+    const chassisPart = parts.find((p) => p.id === "foundation-chassis");
+    const relativeRotation = chassisPart
+      ? computeRelativeEulerRotation(
+          chassisPart.rotation ?? [0, 0, 0],
+          motor.rotation ?? zone.rotation
+        )
+      : ([...(motor.rotation ?? zone.rotation)] as [number, number, number]);
 
     return {
       ...connection,
@@ -756,7 +779,7 @@ export function remapFoundationConnections(
         zone.position[1] - foundation.height * 0.5,
         zone.position[2],
       ],
-      relativeRotation: motor?.rotation ?? zone.rotation,
+      relativeRotation,
       childMountPointId: `motor-mount:${childId}`,
     };
   });
@@ -789,7 +812,8 @@ export function finalizeFoundationRebuild(
     foundationParts,
     state.parts,
     foundation,
-    mergedConnections
+    mergedConnections,
+    state.foundation
   );
   const remappedConnections = remapFoundationConnections(
     mergedConnections,

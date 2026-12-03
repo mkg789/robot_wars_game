@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { TransformControls, RoundedBox } from "@react-three/drei";
+import type { ThreeEvent } from "@react-three/fiber";
 import type { Group } from "three";
 
 import BatteryModel from "./BatteryModel";
@@ -22,6 +23,7 @@ import type {
   RobotPart,
   TransformMode,
 } from "../../features/robot-builder/types/robot.types";
+import { shouldAllowPartGizmo } from "../../features/robot-builder/logic/viewportFocus";
 
 type RobotObjectProps = {
   part: RobotPart;
@@ -36,6 +38,10 @@ type RobotObjectProps = {
   onTransformStart: () => void;
   onTransformEnd: () => void;
   onWheelTransformEnd?: (position: [number, number, number]) => void;
+  onComponentPointerDown?: (event: ThreeEvent<PointerEvent>) => void;
+  onMotorPointerDown?: (event: ThreeEvent<PointerEvent>) => void;
+  onHoverInteractiveChange?: (hovering: boolean) => void;
+  suppressChassisClick?: boolean;
   attached: boolean;
   highlighted?: boolean;
   hasProceduralMembers?: boolean;
@@ -50,6 +56,10 @@ export default function RobotObject({
   onTransformStart,
   onTransformEnd,
   onWheelTransformEnd,
+  onComponentPointerDown,
+  onMotorPointerDown,
+  onHoverInteractiveChange,
+  suppressChassisClick = false,
   attached,
   highlighted = false,
   hasProceduralMembers = false,
@@ -123,10 +133,53 @@ export default function RobotObject({
     }
   })();
 
+  const isFoundationStructural =
+    part.id === "foundation-chassis" ||
+    part.id === "foundation-top-plate" ||
+    part.id === "foundation-front-cover" ||
+    Boolean(part.foundationMemberRole);
+  const isLockedAttachedWheel = attached && part.type === "Wheel";
+  const isMovableComponent = !isFoundationStructural && !isLockedAttachedWheel;
+  const isDirectInteractable =
+    isMovableComponent && transformMode === "translate";
+  const handleDirectPointerDown = onComponentPointerDown ?? onMotorPointerDown;
+
   const robotMesh = (
     <group
       ref={groupRef}
+      onPointerOver={
+        isDirectInteractable
+          ? (event) => {
+              event.stopPropagation();
+              onHoverInteractiveChange?.(true);
+            }
+          : undefined
+      }
+      onPointerOut={
+        isDirectInteractable
+          ? () => {
+              onHoverInteractiveChange?.(false);
+            }
+          : undefined
+      }
+      onPointerDown={
+        isDirectInteractable
+          ? (event) => {
+              if (event.button !== undefined && event.button !== 0) return;
+              event.stopPropagation();
+              handleDirectPointerDown?.(event);
+            }
+          : undefined
+      }
       onClick={(event) => {
+        event.stopPropagation();
+        if (isFoundationStructural && (suppressChassisClick || transformMode !== "select")) {
+          return;
+        }
+        onSelect();
+      }}
+      onDoubleClick={(event) => {
+        if (!isFoundationStructural) return;
         event.stopPropagation();
         onSelect();
       }}
@@ -257,13 +310,23 @@ export default function RobotObject({
     </group>
   );
 
-  const allowGizmo =
-    selected &&
-    transformMode !== "select" &&
-    part.id !== "foundation-chassis" &&
-    !(attached && (part.type === "Wheel" || part.type === "Motor"));
+  const useDirectComponentManipulator =
+    isMovableComponent &&
+    (transformMode === "translate" || transformMode === "rotate");
 
-  if (!allowGizmo) {
+  const allowGizmo = shouldAllowPartGizmo({
+    partId: part.id,
+    partType: part.type,
+    selected,
+    transformMode,
+    attached,
+  });
+
+  if (
+    !allowGizmo ||
+    transformMode === "select" ||
+    useDirectComponentManipulator
+  ) {
     return robotMesh;
   }
 
