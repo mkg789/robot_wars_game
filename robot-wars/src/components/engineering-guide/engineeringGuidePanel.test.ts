@@ -418,4 +418,107 @@ describe("EngineeringGuidePanel & EngineeringGuideFindingCard", () => {
     );
     expect(panelWithManualSolution).not.toContain("Fix This Issue");
   });
+
+  it("renders inline finding conversation, epistemic tags, alternatives preview triggers, and stale-context banner", () => {
+    const report = createSampleReport();
+    const errFinding = report.findings[0]!;
+
+    const supportedAction = {
+      actionId: "action:mech-move:motor-l",
+      findingId: errFinding.id,
+      findingCode: errFinding.code,
+      domain: "mechanical" as const,
+      kind: "mechanical-adjust-position" as const,
+      title: "Lower left motor mount",
+      explanation: "Lowers CoM by 0.250 m",
+      isApplicable: true,
+      affectedPartIds: ["motor-l"],
+      affectedConnectionIds: [],
+      validationStatus: "valid" as const,
+    };
+
+    const conversation = {
+      conversationId: "conv-err-1",
+      findingId: errFinding.id,
+      findingCode: errFinding.code,
+      findingTitle: errFinding.title,
+      contextFingerprint: "fp-old",
+      openedAtIso: "2026-12-03T00:00:00.000Z",
+      isStale: true,
+      messages: [
+        {
+          id: "m-user-1",
+          role: "user" as const,
+          intent: "alternatives" as const,
+          text: "What are the alternatives?",
+          createdAtIso: "2026-12-03T00:00:01.000Z",
+          contextFingerprint: "fp-old",
+        },
+        {
+          id: "m-asst-1",
+          role: "assistant" as const,
+          intent: "alternatives" as const,
+          text: "Found 1 automatic Quick Fix option and 1 manual alternative.",
+          createdAtIso: "2026-12-03T00:00:02.000Z",
+          contextFingerprint: "fp-old",
+          sections: {
+            verifiedData: ["Unmounted motor diagnostic verified."],
+            assumptions: ["Clearance checked against frame bounds."],
+            unavailableInfo: ["Custom alloy yield limit not specified."],
+          },
+          alternatives: [
+            {
+              id: "alt-auto-1",
+              title: "Lower left motor mount",
+              kind: "automatic-action" as const,
+              description: "Lowers CoM via EA preview.",
+              advantages: ["Atomic Undo/Redo."],
+              tradeOffs: ["Requires approval."],
+              affectedTargets: ["Left Motor"],
+              actionId: supportedAction.actionId,
+              epistemicBasis: "verified-data" as const,
+            },
+            {
+              id: "alt-manual-1",
+              title: "Reposition mount manually",
+              kind: "manual" as const,
+              description: "Edit coordinates in Workshop Inspector.",
+              advantages: ["Full coordinate freedom."],
+              tradeOffs: ["Manual verification needed."],
+              affectedTargets: ["Left Motor"],
+              epistemicBasis: "assumption" as const,
+            },
+          ],
+          clarificationPrompt: "Ask for Preview Fix or manual steps.",
+        },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(EngineeringGuidePanel, {
+        report,
+        initialFilter: "all",
+        actionsByFindingId: { [errFinding.id]: [supportedAction] },
+        activeConversation: conversation,
+        onOpenConversation: () => {},
+        onCloseConversation: () => {},
+        onSendConversationMessage: () => {},
+        onRefreshConversationContext: () => {},
+        onRequestActionPreview: () => {},
+      })
+    );
+
+    expect(html).toContain('data-testid="engineering-conversation-panel"');
+    expect(html).toContain('data-testid="engineering-conversation-stale"');
+    expect(html).toContain("Refresh Context");
+    expect(html).toContain("Hide Assistant");
+    expect(html).toContain("Discuss");
+    expect(html).toContain("Verified Data");
+    expect(html).toContain("Assumptions");
+    expect(html).toContain("Unavailable / Missing");
+    expect(html).toContain("Auto-Fix");
+    expect(html).toContain("Manual");
+    expect(html).toContain("Preview Fix");
+    expect(html).toContain("Ask for Preview Fix or manual steps.");
+  });
 });

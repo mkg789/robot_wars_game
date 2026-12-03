@@ -378,6 +378,13 @@ export function validateElectricalAssembly(params: {
       const isConnector = compat.checks.some(
         (c) => c.aspect === "connector-physical" && c.status === "warning"
       );
+      const warnUseReversed = Boolean(isCurrent && directedPowerForDriver?.wasReversed);
+      const warnPart = warnUseReversed ? dstPart : srcPart;
+      const warnRelatedPart = warnUseReversed ? srcPart : dstPart;
+      const warnIface = warnUseReversed ? dstIface : srcIface;
+      const warnPin = warnUseReversed ? dstPin : srcPin;
+      const warnRelatedIface = warnUseReversed ? srcIface : dstIface;
+      const warnRelatedPin = warnUseReversed ? srcPin : dstPin;
       diagnostics.push({
         id: `elec-warn-${conn.id}`,
         severity: "warning",
@@ -388,12 +395,12 @@ export function validateElectricalAssembly(params: {
             : "incompatible-interfaces",
         title: `Electrical warning (${srcPart.name} → ${dstPart.name})`,
         reason: compat.reason,
-        partId: srcPart.id,
-        relatedPartId: dstPart.id,
-        interfaceId: srcIface.interfaceId,
-        pinId: srcPin?.pinId,
-        relatedInterfaceId: dstIface.interfaceId,
-        relatedPinId: dstPin?.pinId,
+        partId: warnPart.id,
+        relatedPartId: warnRelatedPart.id,
+        interfaceId: warnIface.interfaceId,
+        pinId: warnPin?.pinId,
+        relatedInterfaceId: warnRelatedIface.interfaceId,
+        relatedPinId: warnRelatedPin?.pinId,
         connectionId: conn.id,
         conditionEvaluated: `evaluateElectricalCompatibility(${compat.conditionsEvaluated.join(", ")})`,
         correctiveAction: compat.correctiveAction,
@@ -528,6 +535,22 @@ export function validateElectricalAssembly(params: {
     externalErrorFaults,
   });
 
+  // Avoid double-reporting single-consumer overcurrent when edge compat already emitted current-limit-exceeded
+  const currentLimitEdgeRails = new Set(
+    diagnostics
+      .filter((d) => d.code === "current-limit-exceeded" && d.partId && d.interfaceId)
+      .map((d) => `${d.partId}:${d.interfaceId}`)
+  );
+  const singleConsumerCurrentLimitRails = new Set(
+    powerResult.analysis.rails
+      .filter(
+        (rail) =>
+          rail.consumerPartIds.length === 1 &&
+          currentLimitEdgeRails.has(`${rail.sourcePartId}:${rail.sourceInterfaceId}`)
+      )
+      .map((rail) => `${rail.sourcePartId}:${rail.sourceInterfaceId}`)
+  );
+
   // Merge power-path diagnostics while avoiding duplicate rail-load alerts
   const hasPowerRailAlertFor = new Set(
     powerResult.diagnostics
@@ -539,9 +562,11 @@ export function validateElectricalAssembly(params: {
   );
 
   for (const rail of railLoadDrawMap.values()) {
+    const railKey = `${rail.partId}:${rail.ifaceId}`;
     if (
       rail.totalLoadA > rail.maxContA &&
-      !hasPowerRailAlertFor.has(`${rail.partId}:${rail.ifaceId}`)
+      !hasPowerRailAlertFor.has(railKey) &&
+      !singleConsumerCurrentLimitRails.has(railKey)
     ) {
       diagnostics.push({
         id: `elec-rail-overload-${rail.partId}-${rail.ifaceId}`,
@@ -560,6 +585,12 @@ export function validateElectricalAssembly(params: {
   }
 
   for (const pDiag of powerResult.diagnostics) {
+    if (
+      (pDiag.code === "rail-current-exceeded" || pDiag.code === "regulator-overload") &&
+      singleConsumerCurrentLimitRails.has(`${pDiag.partId ?? ""}:${pDiag.interfaceId ?? ""}`)
+    ) {
+      continue;
+    }
     if (!diagnostics.some((d) => d.id === pDiag.id)) {
       diagnostics.push(pDiag);
     }
@@ -683,5 +714,246 @@ export function validateElectricalAssembly(params: {
     unknownCount,
     connectionResults,
     powerAnalysis: powerResult.analysis,
+  };
+}
+
+export interface MotorReplacementElectricalCheckResult {
+  readonly valid: boolean;
+  readonly hasUnverifiedReplacementSpecs: boolean;
+  readonly issues: readonly string[];
+  readonly warnings: readonly string[];
+  readonly preReport: ElectricalValidationReport;
+  readonly postReport: ElectricalValidationReport;
+}
+
+function hasVerifiedMotorElectricalSpec(part: RobotPart): {
+  readonly verified: boolean;
+  readonly reason?: string;
+} {
+  const motorEng =
+    part.engineeringSpec?.category === "motor"
+      ? part.engineeringSpec
+      : undefined;
+  const el = motorEng?.electrical;
+  if (!el) {
+    return {
+      verified: false,
+      reason: `"${part.name}" has no verified electrical operating curve (voltage and continuous/stall current are undefined).`,
+    };
+  }
+
+  const prov = el.provenance ?? motorEng?.generalProvenance;
+  const isVerifiedProv =
+    prov !== undefined &&
+    (prov.method === "datasheet" || prov.method === "measured") &&
+    prov.verified === true;
+  if (!isVerifiedProv) {
+    return {
+      verified: false,
+      reason: `"${part.name}" electrical specifications are unverified (provenance method: ${prov?.method ?? "unknown"}).`,
+    };
+  }
+
+  const hasVoltage =
+    el.nominalVoltageV !== undefined ||
+    (el.minVoltageV !== undefined && el.maxVoltageV !== undefined);
+  const hasCurrent =
+    el.ratedCurrentA !== undefined && el.stallCurrentA !== undefined;
+  if (!hasVoltage || !hasCurrent) {
+    return {
+      verified: false,
+      reason: `"${part.name}" lacks complete verified voltage, rated current, or stall current specifications.`,
+    };
+  }
+
+  return { verified: true };
+}
+
+/**
+ * Validates that replacing drivetrain motors preserves existing electrical
+ * connections cleanly, requires verified electrical specifications on wired
+ * replacement motors, introduces no electrical errors or limit regressions,
+ * and respects connected motor driver continuous/peak current ratings.
+ */
+export function validateMotorReplacementElectricalCompatibility(params: {
+  readonly preParts: readonly RobotPart[];
+  readonly postParts: readonly RobotPart[];
+  readonly motorIds: ReadonlySet<string>;
+  readonly electricalConnections: readonly ElectricalConnection[];
+}): MotorReplacementElectricalCheckResult {
+  const { preParts, postParts, motorIds, electricalConnections } = params;
+  const preReport = validateElectricalAssembly({
+    parts: preParts,
+    electricalConnections,
+  });
+  const postReport = validateElectricalAssembly({
+    parts: postParts,
+    electricalConnections,
+  });
+
+  const issues: string[] = [];
+  const warnings: string[] = [];
+  let hasUnverifiedReplacementSpecs = false;
+
+  const postPartsById = new Map(postParts.map((p) => [p.id, p]));
+  const postSpecsById = new Map(
+    postParts.map((p) => [p.id, resolvePartElectricalSpec(p)])
+  );
+
+  for (const motorId of motorIds) {
+    const isWired = electricalConnections.some(
+      (c) => c.sourcePartId === motorId || c.targetPartId === motorId
+    );
+    if (!isWired) continue;
+
+    const motorPart = postPartsById.get(motorId);
+    if (!motorPart) {
+      issues.push(`Replacement motor "${motorId}" could not be resolved.`);
+      continue;
+    }
+
+    const specCheck = hasVerifiedMotorElectricalSpec(motorPart);
+    if (!specCheck.verified) {
+      hasUnverifiedReplacementSpecs = true;
+      issues.push(
+        specCheck.reason ??
+          `"${motorPart.name}" lacks verified electrical specifications for safe wired replacement.`
+      );
+    }
+  }
+
+  if (postReport.errorCount > preReport.errorCount) {
+    issues.push(
+      `Motor replacement introduces electrical assembly errors (${preReport.errorCount} -> ${postReport.errorCount}).`
+    );
+  }
+  if (postReport.warningCount > preReport.warningCount) {
+    issues.push(
+      `Motor replacement introduces electrical warnings (${preReport.warningCount} -> ${postReport.warningCount}).`
+    );
+  }
+
+  for (const conn of electricalConnections) {
+    const touchesTarget =
+      motorIds.has(conn.sourcePartId) || motorIds.has(conn.targetPartId);
+    if (!touchesTarget) continue;
+
+    const connResult = postReport.connectionResults[conn.id];
+    if (!connResult) {
+      issues.push(
+        `Electrical connection "${conn.id}" could not be resolved after motor replacement.`
+      );
+      continue;
+    }
+    if (connResult.status === "incompatible") {
+      issues.push(connResult.reason);
+    }
+
+    const srcPart = postPartsById.get(conn.sourcePartId);
+    const dstPart = postPartsById.get(conn.targetPartId);
+    const srcSpec = srcPart ? postSpecsById.get(srcPart.id) : null;
+    const dstSpec = dstPart ? postSpecsById.get(dstPart.id) : null;
+    if (!srcPart || !dstPart || !srcSpec || !dstSpec) continue;
+
+    const srcIface = srcSpec.interfaces.find(
+      (i) => i.interfaceId === conn.sourceInterfaceId
+    );
+    const dstIface = dstSpec.interfaces.find(
+      (i) => i.interfaceId === conn.targetInterfaceId
+    );
+    if (!srcIface || !dstIface) continue;
+
+    const directed = resolveDirectedPowerEndpoints({
+      connection: conn,
+      sourceComponent: srcSpec,
+      sourceInterface: srcIface,
+      targetComponent: dstSpec,
+      targetInterface: dstIface,
+    });
+    if (!directed) continue;
+
+    const supplyPart = directed.wasReversed ? dstPart : srcPart;
+    const supplySpec = directed.wasReversed ? dstSpec : srcSpec;
+    const supplyIface = directed.wasReversed ? dstIface : srcIface;
+    const loadPart = directed.wasReversed ? srcPart : dstPart;
+    const loadSpec = directed.wasReversed ? srcSpec : dstSpec;
+    const loadIface = directed.wasReversed ? srcIface : dstIface;
+
+    if (
+      supplySpec.componentType === "motor-driver" &&
+      loadSpec.componentType === "motor"
+    ) {
+      const driverPeakA =
+        supplyIface.currentSpec?.peakOrStallA ??
+        supplySpec.driverOrRegulatorSpec?.peakCurrentA;
+      const motorStallA =
+        loadIface.currentSpec?.peakOrStallA ?? loadSpec.motorSpec?.stallCurrentA;
+      if (
+        driverPeakA !== undefined &&
+        motorStallA !== undefined &&
+        motorStallA > driverPeakA
+      ) {
+        issues.push(
+          `${loadPart.name} stall current (${motorStallA.toFixed(1)}A) exceeds ${supplyPart.name} peak limit (${driverPeakA.toFixed(1)}A).`
+        );
+      }
+
+      const driverContA =
+        supplyIface.currentSpec?.maxContinuousA ??
+        supplySpec.driverOrRegulatorSpec?.continuousCurrentPerChannelA;
+      const motorContA =
+        loadIface.currentSpec?.maxContinuousA ??
+        loadIface.currentSpec?.nominalA ??
+        loadSpec.motorSpec?.ratedCurrentA;
+      if (
+        driverContA !== undefined &&
+        motorContA !== undefined &&
+        motorContA > driverContA
+      ) {
+        issues.push(
+          `${loadPart.name} continuous current (${motorContA.toFixed(1)}A) exceeds ${supplyPart.name} channel limit (${driverContA.toFixed(1)}A).`
+        );
+      }
+    }
+  }
+
+  for (const diag of postReport.diagnostics) {
+    if (diag.severity === "error") {
+      const touchesMotor =
+        (diag.partId && motorIds.has(diag.partId)) ||
+        (diag.relatedPartId && motorIds.has(diag.relatedPartId));
+      if (touchesMotor && !issues.includes(diag.reason)) {
+        issues.push(diag.reason);
+      }
+    } else if (
+      diag.severity === "warning" &&
+      (diag.code === "current-limit-exceeded" ||
+        diag.code === "rail-current-exceeded" ||
+        diag.code === "regulator-overload")
+    ) {
+      const touchesMotorConn = Boolean(
+        diag.connectionId &&
+          electricalConnections.some(
+            (c) =>
+              c.id === diag.connectionId &&
+              (motorIds.has(c.sourcePartId) || motorIds.has(c.targetPartId))
+          )
+      );
+      const touchesMotorPart =
+        (diag.partId && motorIds.has(diag.partId)) ||
+        (diag.relatedPartId && motorIds.has(diag.relatedPartId));
+      if ((touchesMotorConn || touchesMotorPart) && !issues.includes(diag.reason)) {
+        issues.push(diag.reason);
+      }
+    }
+  }
+
+  return {
+    valid: issues.length === 0,
+    hasUnverifiedReplacementSpecs,
+    issues,
+    warnings,
+    preReport,
+    postReport,
   };
 }

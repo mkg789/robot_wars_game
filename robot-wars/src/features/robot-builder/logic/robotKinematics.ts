@@ -18,7 +18,10 @@ import {
   resolveWheelEngineeringSpec,
 } from "./engineeringAdapters";
 import { resolveWheelDimensions } from "./geometryAdapters";
-import { resolveAssemblyMass } from "./massResolvers";
+import {
+  resolveAssemblyMass,
+  type AssemblyMassResolution,
+} from "./massResolvers";
 import type { RobotStabilityProfile } from "./robotStability";
 import { STANDARD_GRAVITY_MPS2 } from "./robotConstants";
 
@@ -183,10 +186,11 @@ export function compileRobotPerformanceProfile(
   parts: RobotPart[],
   connections: RobotConnection[],
   drivetrain?: DrivetrainConfiguration | null,
-  stabilityProfile?: RobotStabilityProfile
+  stabilityProfile?: RobotStabilityProfile,
+  precomputedMassResolution?: AssemblyMassResolution
 ): RobotPerformanceProfile {
   // 1. Total robot assembly mass (unified resolution)
-  const assemblyMass = resolveAssemblyMass(parts);
+  const assemblyMass = precomputedMassResolution ?? resolveAssemblyMass(parts);
   const totalMassKg = assemblyMass.totalMassKg;
 
   const assumptions: string[] = [];

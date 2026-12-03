@@ -4,6 +4,7 @@ import { resolveDirectedPowerEndpoints } from "../../electrical/logic/electrical
 import type {
   ElectricalComponentSpec,
   ElectricalConnection,
+  ElectricalValidationReport,
 } from "../../electrical/types/electrical.types";
 import type { RobotPart } from "../../robot-builder/types/robot.types";
 import type {
@@ -72,8 +73,14 @@ export function compileElectricalSimulationProfile(params: {
   readonly parts: readonly RobotPart[];
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly compiledMotors: readonly MotorSimulationConfig[];
+  readonly electricalReport?: ElectricalValidationReport;
 }): ElectricalSimulationProfile | null {
-  const { parts, electricalConnections = [], compiledMotors } = params;
+  const {
+    parts,
+    electricalConnections = [],
+    compiledMotors,
+    electricalReport,
+  } = params;
 
   if (electricalConnections.length === 0) {
     return null;
@@ -88,22 +95,32 @@ export function compileElectricalSimulationProfile(params: {
 
   // Topology trace uses closed switches and un-tripped fuses so switched-off or resettable branches
   // remain mapped for dynamic toggling/resetting during simulation.
-  const energizedPartsForTopology = parts.map((p) =>
-    p.electricalState
-      ? {
-          ...p,
-          electricalState: {
-            switchClosed: true,
-            fuseTripped: false,
-          },
-        }
-      : p
+  const hasInactiveSwitchOrTrippedFuse = parts.some(
+    (p) =>
+      p.electricalState !== undefined &&
+      (!p.electricalState.switchClosed || p.electricalState.fuseTripped)
   );
+  const energizedPartsForTopology = hasInactiveSwitchOrTrippedFuse
+    ? parts.map((p) =>
+        p.electricalState
+          ? {
+              ...p,
+              electricalState: {
+                switchClosed: true,
+                fuseTripped: false,
+              },
+            }
+          : p
+      )
+    : parts;
 
-  const topologyReport = validateElectricalAssembly({
-    parts: energizedPartsForTopology,
-    electricalConnections,
-  });
+  const topologyReport =
+    electricalReport && !hasInactiveSwitchOrTrippedFuse
+      ? electricalReport
+      : validateElectricalAssembly({
+          parts: energizedPartsForTopology,
+          electricalConnections,
+        });
 
   // Build normalized power adjacency maps (upstream source -> target)
   const incomingByTargetPart = new Map<string, IncomingPowerEdge[]>();

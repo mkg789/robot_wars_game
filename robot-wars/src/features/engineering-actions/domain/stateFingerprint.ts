@@ -22,6 +22,8 @@ export function computeAssemblyActionFingerprint(
       wheelCatalogueId: p.wheelCatalogueId ?? null,
       batteryCatalogueId: p.batteryCatalogueId ?? null,
       controllerCatalogueId: p.controllerCatalogueId ?? null,
+      structuralCatalogueId: p.structuralCatalogueId ?? null,
+      structuralCategory: p.structuralCategory ?? null,
       electricalSpecId: p.electricalSpec?.specId ?? null,
       electricalState: p.electricalState ?? null,
     }));

@@ -520,11 +520,20 @@ function App() {
           onInspectEngineeringFinding={handleInspectEngineeringFinding}
           engineeringActionsByFindingId={engineeringActions.actionsByFindingId}
           activeEngineeringSolution={engineeringActions.activeSolution}
+          activeEngineeringConversation={engineeringActions.activeConversation}
           activeEngineeringActionProposal={engineeringActions.activeProposal}
           lastEngineeringActionResult={engineeringActions.lastActionResult}
           isActiveEngineeringActionStale={engineeringActions.isActiveProposalStale}
           onRequestEngineeringSolution={engineeringActions.requestSolution}
           onDismissEngineeringSolution={engineeringActions.dismissSolution}
+          onOpenEngineeringConversation={engineeringActions.openConversation}
+          onCloseEngineeringConversation={engineeringActions.closeConversation}
+          onSendEngineeringConversationMessage={
+            engineeringActions.sendConversationMessage
+          }
+          onRefreshEngineeringConversationContext={
+            engineeringActions.refreshConversationContext
+          }
           onRequestEngineeringActionPreview={engineeringActions.requestActionPreview}
           onApproveEngineeringAction={engineeringActions.approveActiveProposal}
           onCancelEngineeringAction={engineeringActions.cancelActiveProposal}
@@ -731,11 +740,20 @@ function App() {
                   onInspectTarget={handleInspectEngineeringFinding}
                   actionsByFindingId={engineeringActions.actionsByFindingId}
                   activeSolution={engineeringActions.activeSolution}
+                  activeConversation={engineeringActions.activeConversation}
                   activeProposal={engineeringActions.activeProposal}
                   lastActionResult={engineeringActions.lastActionResult}
                   isActiveProposalStale={engineeringActions.isActiveProposalStale}
                   onRequestSolution={engineeringActions.requestSolution}
                   onDismissSolution={engineeringActions.dismissSolution}
+                  onOpenConversation={engineeringActions.openConversation}
+                  onCloseConversation={engineeringActions.closeConversation}
+                  onSendConversationMessage={
+                    engineeringActions.sendConversationMessage
+                  }
+                  onRefreshConversationContext={
+                    engineeringActions.refreshConversationContext
+                  }
                   onRequestActionPreview={engineeringActions.requestActionPreview}
                   onApproveAction={engineeringActions.approveActiveProposal}
                   onCancelAction={engineeringActions.cancelActiveProposal}

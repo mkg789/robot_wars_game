@@ -3,12 +3,14 @@ import type {
   RobotConnection,
 } from "../../features/robot-builder/types/robot.types";
 import {
+  buildReplacementMotorPart,
   getMotorShaftMountOffset,
   generateMotorMountZones,
   getWheelWorldMountTransform,
   getBatteryMountingTransform,
   getControllerMountingTransform,
   computeAttachedChildTransform,
+  realignMotorWheelConnections,
   resolvePartMountingInterfaces,
   clampWheelDimension,
   getWheelDimensionsInMeters,
@@ -19,8 +21,10 @@ import {
   resolveMotorMechanicalSupport,
   suggestDrivetrainMapping,
   validateDrivetrain,
+  retainValidDrivetrainAssignments,
   sanitizeAssemblyGraph,
 } from "../../features/robot-builder/mechanicalApi";
+import { validateMotorReplacementElectricalCompatibility } from "../../features/electrical/electricalApi";
 import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
 import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
 import { batteryCatalogue } from "../../features/robot-builder/data/batteryCatalogue";
@@ -825,6 +829,120 @@ export function createDrivetrainSlice(
           selectedMountZoneId: zoneId,
         };
       }),
+
+    replaceDrivetrainMotors: (motorIds, motorCatalogueId) => {
+      const definition = motorCatalogue.find(
+        (item) => item.id === motorCatalogueId
+      );
+      if (!definition || motorIds.length === 0) return false;
+
+      let applied = false;
+      set((state) => {
+        const targetIds = new Set(motorIds);
+        const targetMotors = state.parts.filter(
+          (part) => part.type === "Motor" && targetIds.has(part.id)
+        );
+        if (
+          targetMotors.length !== targetIds.size ||
+          targetMotors.some(
+            (motor) =>
+              !motor.mountingZoneId ||
+              !(state.foundation
+                ? generateMotorMountZones(state.foundation).find(
+                    (zone) =>
+                      zone.id === motor.mountingZoneId &&
+                      zone.accepts.includes(motorCatalogueId)
+                  )
+                : undefined)
+          )
+        ) {
+          return state;
+        }
+
+        for (const motor of targetMotors) {
+          const attachedWheelConnections = state.connections.filter(
+            (connection) =>
+              connection.type === "Motor-Wheel" &&
+              (connection.parentId ?? connection.sourceId) === motor.id
+          );
+          for (const connection of attachedWheelConnections) {
+            const wheel = state.parts.find(
+              (part) => part.id === (connection.childId ?? connection.targetId)
+            );
+            if (!wheel?.wheelCatalogueId) return state;
+            const wheelDefinition = wheelCatalogue.find(
+              (item) => item.id === wheel.wheelCatalogueId
+            );
+            if (
+              !wheelDefinition ||
+              !wheelDefinition.compatibleMotorIds.includes(motorCatalogueId)
+            ) {
+              return state;
+            }
+          }
+        }
+
+        const nextParts = state.parts.map((part) =>
+          targetIds.has(part.id) && part.type === "Motor"
+            ? buildReplacementMotorPart(part, definition)
+            : part
+        );
+
+        const electricalCheck = validateMotorReplacementElectricalCompatibility({
+          preParts: state.parts,
+          postParts: nextParts,
+          motorIds: targetIds,
+          electricalConnections: state.electricalConnections,
+        });
+        if (!electricalCheck.valid) {
+          return state;
+        }
+
+        const nextConnections = realignMotorWheelConnections(
+          nextParts,
+          state.connections,
+          targetIds
+        );
+
+        const retained = retainValidDrivetrainAssignments(
+          state.drivetrain,
+          nextParts,
+          nextConnections,
+          state.foundation
+        );
+        const sanitized = sanitizeAssemblyGraph({
+          parts: nextParts,
+          connections: nextConnections,
+          electricalConnections: state.electricalConnections,
+          foundation: state.foundation,
+          foundationId: state.foundationId,
+          drivetrain: retained,
+          hiddenPartIds: state.hiddenPartIds,
+          selectedId: state.selectedId,
+          selectedWheelMotorId: state.selectedWheelMotorId,
+          selectedElectricalConnectionId: state.selectedElectricalConnectionId,
+          selectedElectricalPinId: state.selectedElectricalPinId,
+        });
+
+        // Never silently drop components, mechanical attachments, or electrical wiring.
+        if (
+          sanitized.parts.length !== state.parts.length ||
+          sanitized.connections.length !== state.connections.length ||
+          sanitized.electricalConnections.length !==
+            state.electricalConnections.length
+        ) {
+          return state;
+        }
+
+        applied = true;
+        return {
+          ...sanitized,
+          parts: syncAssemblyTransforms(sanitized.parts, sanitized.connections),
+          drivetrain: retained,
+        };
+      });
+      return applied;
+    },
 
     removeMotor: (zoneId) =>
       set((state) => {

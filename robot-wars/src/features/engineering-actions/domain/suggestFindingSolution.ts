@@ -1,7 +1,22 @@
 import {
   getElectricalCatalogueItem,
   resolvePartElectricalSpec,
+  validateMotorReplacementElectricalCompatibility,
 } from "../../electrical/electricalApi";
+import {
+  buildReplacementMotorPart,
+  compileRobotPerformanceProfile,
+  compileRobotStabilityProfile,
+  generateMotorMountZones,
+  motorCatalogue,
+  prepareStructuralPartReplacement,
+  realignMotorWheelConnections,
+  structuralCatalogue,
+  syncAssemblyTransforms,
+  validateRobotAssembly,
+  wheelCatalogue,
+  type MotorCatalogueId,
+} from "../../robot-builder/mechanicalApi";
 import type { EngineeringFinding } from "../../engineering-guide/engineeringGuideApi";
 import type {
   EngineeringAction,
@@ -13,6 +28,10 @@ import {
   defaultEngineeringActionRegistry,
   type EngineeringActionRegistry,
 } from "./actionRegistry";
+import {
+  isCatalogueStructuralPart,
+  isCompatibleStructuralReplacement,
+} from "./mechanicalMassAction";
 
 function resolveRecommendedWorkspace(
   finding: EngineeringFinding
@@ -129,6 +148,19 @@ function buildManualSteps(
 
   if (finding.domain === "mechanical") {
     if (
+      finding.code === "excessive-mass-for-drivetrain" ||
+      finding.code === "heavy-mass-to-thrust-ratio"
+    ) {
+      steps.push(
+        `Trim mass from the heaviest structural or payload contributor: ${primaryTarget}.`
+      );
+      steps.push(
+        "Alternatively, verify traction assumptions and upgrade all powered motors symmetrically only when compatible wheels and mounting zones allow it."
+      );
+      steps.push(
+        "Review the Quick Fix preview for exact total-mass and push-to-weight changes before approval."
+      );
+    } else if (
       finding.code === "motor-missing-wheel" ||
       finding.code === "wheel-unattached" ||
       finding.code === "drivetrain-invalid"
@@ -195,6 +227,238 @@ function buildManualSteps(
   return Array.from(new Set(steps));
 }
 
+function diagnoseMassActionUnavailability(
+  finding: EngineeringFinding,
+  context: EngineeringActionContext
+): string {
+  const stability = compileRobotStabilityProfile(
+    [...context.parts],
+    [...context.connections],
+    context.drivetrain
+  );
+  const performance = compileRobotPerformanceProfile(
+    [...context.parts],
+    [...context.connections],
+    context.drivetrain,
+    stability
+  );
+
+  if (
+    performance.pushForceLimiter === "tire-traction" &&
+    stability.wheelLoadDistribution.validity !== "valid"
+  ) {
+    return "Automatic fix is unavailable because push-to-weight relies on unverified tire traction and wheel normal-load assumptions; Robot Wars will not auto-modify drivetrain or structural hardware without verified load distribution.";
+  }
+
+  if (
+    finding.verificationStatus === "unverified" ||
+    performance.pushToWeightRatio === undefined
+  ) {
+    return "Automatic fix is unavailable because required component mass, drivetrain, or engineering specifications are unverified; Robot Wars will not guess parameters to auto-modify this assembly.";
+  }
+
+  // 1. Diagnose why structural replacement was unavailable
+  const targetIds = new Set(
+    [finding.target?.partId, ...(finding.target?.affectedPartIds ?? [])].filter(
+      (id): id is string => Boolean(id)
+    )
+  );
+  const nonDrivePool = context.parts.filter(
+    (p) =>
+      p.type !== "Wheel" &&
+      p.type !== "Motor" &&
+      (targetIds.size === 0 || targetIds.has(p.id))
+  );
+  const catalogueStructural = nonDrivePool.filter(isCatalogueStructuralPart);
+  const nonReplaceable = nonDrivePool.filter((p) => !isCatalogueStructuralPart(p));
+
+  let structuralReason: string;
+  if (catalogueStructural.length === 0) {
+    const customNames = nonReplaceable
+      .filter((p) => !p.id.startsWith("foundation-"))
+      .map((p) => p.name);
+    const displayNames =
+      customNames.length > 0
+        ? customNames.slice(0, 2)
+        : nonReplaceable.map((p) => p.name).slice(0, 2);
+    structuralReason =
+      displayNames.length > 0
+        ? `heavy contributor(s) (${displayNames.join(", ")}) are custom, foundation, or non-catalogue parts that cannot be auto-replaced`
+        : "no catalogue-backed structural part is available to trim mass";
+  } else {
+    let hasLighterCompatibleOption = false;
+    let mountingBlocked = false;
+    for (const part of catalogueStructural) {
+      const currentMass = part.massKg ?? part.mass;
+      const lighterCompatible = structuralCatalogue.filter(
+        (item) =>
+          item.id !== part.structuralCatalogueId &&
+          item.massKg < currentMass &&
+          isCompatibleStructuralReplacement(part, item)
+      );
+      if (lighterCompatible.length > 0) {
+        hasLighterCompatibleOption = true;
+        for (const def of lighterCompatible) {
+          const plan = prepareStructuralPartReplacement({
+            originalPart: part,
+            definition: def,
+            parts: context.parts,
+            connections: context.connections,
+            foundation: context.foundation,
+          });
+          if (!plan.parentCompatible || plan.replacementImpact.brokenCount > 0) {
+            mountingBlocked = true;
+          }
+        }
+      }
+    }
+    const catNames = catalogueStructural.map((p) => p.name).slice(0, 2);
+    if (!hasLighterCompatibleOption) {
+      structuralReason = `installed catalogue structural part(s) (${catNames.join(", ")}) have no lighter compatible alternative in their structural category and role`;
+    } else if (mountingBlocked) {
+      structuralReason = `lighter compatible structural alternatives for ${catNames.join(", ")} were blocked by parent or child mounting compatibility`;
+    } else {
+      structuralReason = `lighter compatible structural alternatives for ${catNames.join(", ")} failed assembly validation or did not improve push-to-weight`;
+    }
+  }
+
+  // 2. Diagnose why drivetrain motor replacement was unavailable
+  let drivetrainReason: string;
+  if (performance.pushForceLimiter === "tire-traction") {
+    drivetrainReason =
+      "drivetrain push force is limited by tire traction rather than motor torque, so upgrading motors cannot increase push-to-weight";
+  } else {
+    const motors = context.parts.filter(
+      (p) =>
+        p.type === "Motor" &&
+        Boolean(p.mountingZoneId) &&
+        Boolean(p.motorCatalogueId)
+    );
+    if (motors.length === 0) {
+      drivetrainReason =
+        "drivetrain motors are custom or lack standard catalogue mount zones for symmetric upgrade";
+    } else {
+      const currentMinTorque = Math.min(
+        ...motors.map((m) => {
+          const def = motorCatalogue.find((d) => d.id === m.motorCatalogueId);
+          return m.mechanical?.stallTorqueNm ?? def?.torque ?? 0;
+        })
+      );
+      const higherTorqueDefs = motorCatalogue.filter(
+        (d) => (d.mechanical?.stallTorqueNm ?? d.torque) > currentMinTorque
+      );
+
+      if (higherTorqueDefs.length === 0) {
+        drivetrainReason =
+          "installed motors already provide the highest torque available in the motor catalogue";
+      } else {
+        const incompatibleWheelNames = new Set<string>();
+        let zoneBlocked = false;
+        let unverifiedReplacementSpecsBlocked = false;
+        let electricalBlocked = false;
+        let assemblyBlocked = false;
+        const mountZones = context.foundation
+          ? generateMotorMountZones(context.foundation)
+          : [];
+        const motorIds = new Set(motors.map((m) => m.id));
+
+        for (const def of higherTorqueDefs) {
+          const zonesOk = motors.every((m) => {
+            const z = mountZones.find((item) => item.id === m.mountingZoneId);
+            return Boolean(z?.accepts.includes(def.id as MotorCatalogueId));
+          });
+          if (!zonesOk) {
+            zoneBlocked = true;
+            continue;
+          }
+
+          let wheelsOk = true;
+          for (const m of motors) {
+            for (const conn of context.connections) {
+              if (
+                conn.type === "Motor-Wheel" &&
+                (conn.parentId ?? conn.sourceId) === m.id
+              ) {
+                const wheel = context.parts.find(
+                  (p) => p.id === (conn.childId ?? conn.targetId)
+                );
+                const wheelDef = wheel?.wheelCatalogueId
+                  ? wheelCatalogue.find((w) => w.id === wheel.wheelCatalogueId)
+                  : undefined;
+                if (
+                  !wheelDef ||
+                  !wheelDef.compatibleMotorIds.includes(def.id)
+                ) {
+                  wheelsOk = false;
+                  incompatibleWheelNames.add(wheel?.name ?? wheel?.id ?? "wheel");
+                }
+              }
+            }
+          }
+          if (!wheelsOk) continue;
+
+          const nextParts = context.parts.map((part) =>
+            motorIds.has(part.id) && part.type === "Motor"
+              ? buildReplacementMotorPart(part, def)
+              : part
+          );
+          const nextConnections = realignMotorWheelConnections(
+            nextParts,
+            context.connections,
+            motorIds
+          );
+          const syncedParts = syncAssemblyTransforms(nextParts, nextConnections);
+          const elecCheck = validateMotorReplacementElectricalCompatibility({
+            preParts: context.parts,
+            postParts: syncedParts,
+            motorIds,
+            electricalConnections: context.electricalConnections,
+          });
+          if (!elecCheck.valid) {
+            if (elecCheck.hasUnverifiedReplacementSpecs) {
+              unverifiedReplacementSpecsBlocked = true;
+            } else {
+              electricalBlocked = true;
+            }
+            continue;
+          }
+
+          const report = validateRobotAssembly({
+            parts: syncedParts,
+            connections: nextConnections,
+            foundation: context.foundation,
+            drivetrain: context.drivetrain,
+          });
+          if (report.diagnostics.some((d) => d.severity === "error")) {
+            assemblyBlocked = true;
+          }
+        }
+
+        if (incompatibleWheelNames.size > 0) {
+          drivetrainReason = `installed wheel(s) (${Array.from(incompatibleWheelNames).join(", ")}) are incompatible with higher-torque catalogue motors`;
+        } else if (unverifiedReplacementSpecsBlocked && !electricalBlocked) {
+          drivetrainReason =
+            "installed motors are electrically wired, but available higher-torque catalogue motor replacements lack verified electrical voltage and current specifications, so electrical and driver compatibility cannot be verified automatically";
+        } else if (electricalBlocked) {
+          drivetrainReason =
+            "upgrading to higher-torque catalogue motors violates verified electrical wiring compatibility or motor driver current limits";
+        } else if (zoneBlocked) {
+          drivetrainReason =
+            "installed motor mounting zones do not accept higher-torque catalogue motors";
+        } else if (assemblyBlocked) {
+          drivetrainReason =
+            "higher-torque catalogue motors fail mechanical clearance or assembly validation";
+        } else {
+          drivetrainReason =
+            "no higher-torque catalogue motor increases push-to-weight after accounting for motor mass";
+        }
+      }
+    }
+  }
+
+  return `Automatic fix is unavailable because ${drivetrainReason}, and ${structuralReason}.`;
+}
+
 function explainUnavailability(params: {
   readonly finding: EngineeringFinding;
   readonly context: EngineeringActionContext;
@@ -209,6 +473,13 @@ function explainUnavailability(params: {
 
   if (finding.domain === "programming" || finding.domain === "simulation") {
     return `Automatic Quick Fix is currently restricted to safe mechanical and electrical hardware actions; update this issue in ${workspace}.`;
+  }
+
+  if (
+    finding.code === "excessive-mass-for-drivetrain" ||
+    finding.code === "heavy-mass-to-thrust-ratio"
+  ) {
+    return diagnoseMassActionUnavailability(finding, context);
   }
 
   if (finding.verificationStatus === "unverified") {

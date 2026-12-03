@@ -19,6 +19,7 @@ export type EngineeringActionDomain = "mechanical" | "electrical";
 export type EngineeringActionKind =
   | "mechanical-adjust-position"
   | "mechanical-repair-attachment"
+  | "mechanical-replace-component"
   | "electrical-replace-component"
   | "electrical-repair-wiring";
 
@@ -108,9 +109,23 @@ export interface ElectricalComponentReplacementChange {
   readonly affectedConnections: readonly AffectedConnectionOutcome[];
 }
 
+export interface MechanicalComponentReplacementChange {
+  readonly kind: "mechanical-component-replacement";
+  readonly replacementKind: "structural" | "drivetrain-motor";
+  readonly targetPartIds: readonly string[];
+  readonly targetNames: readonly string[];
+  readonly beforeCatalogueId?: string;
+  readonly afterCatalogueId: string;
+  readonly beforeTotalMassKg: number;
+  readonly afterTotalMassKg: number;
+  readonly beforePushToWeight: number;
+  readonly afterPushToWeight: number;
+}
+
 export type EngineeringActionChange =
   | MechanicalPositionChange
   | PartAttachmentChange
+  | MechanicalComponentReplacementChange
   | ElectricalComponentReplacementChange
   | ElectricalWiringRepairChange;
 
@@ -196,6 +211,14 @@ export interface EngineeringActionMutationPort {
     partId: string,
     catalogueId: string
   ) => EngineeringActionApplyOutcome;
+  readonly replaceStructuralPart: (
+    partId: string,
+    structuralId: string
+  ) => EngineeringActionApplyOutcome;
+  readonly replaceDrivetrainMotors: (
+    motorIds: readonly string[],
+    motorCatalogueId: string
+  ) => EngineeringActionApplyOutcome;
   readonly applyElectricalTransaction: (transaction: {
     readonly replacement?: {
       readonly partId: string;
@@ -253,4 +276,110 @@ export interface EngineeringFindingSolution {
   readonly automationStatus: EngineeringSolutionAutomationStatus;
   readonly unavailabilityReason?: string;
   readonly availableActions: readonly EngineeringAction[];
+}
+
+export type EngineeringConversationIntent =
+  | "why-occurred"
+  | "robot-impact"
+  | "alternatives"
+  | "manual-fix"
+  | "request-fix"
+  | "summary"
+  | "unsupported";
+
+export type EngineeringConversationEpistemicTag =
+  | "verified-data"
+  | "assumption"
+  | "unavailable";
+
+export interface EngineeringSolutionAlternative {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: "automatic-action" | "manual";
+  readonly description: string;
+  readonly advantages: readonly string[];
+  readonly tradeOffs: readonly string[];
+  readonly affectedTargets: readonly string[];
+  readonly actionId?: string;
+  readonly epistemicBasis: EngineeringConversationEpistemicTag;
+}
+
+export interface EngineeringConversationSections {
+  readonly verifiedData?: readonly string[];
+  readonly assumptions?: readonly string[];
+  readonly unavailableInfo?: readonly string[];
+}
+
+export interface EngineeringConversationMessage {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly intent: EngineeringConversationIntent;
+  readonly text: string;
+  readonly createdAtIso: string;
+  readonly contextFingerprint: string;
+  readonly sections?: EngineeringConversationSections;
+  readonly alternatives?: readonly EngineeringSolutionAlternative[];
+  readonly recommendedActionId?: string;
+  readonly openFixPreviewActionId?: string;
+  readonly clarificationPrompt?: string;
+}
+
+export interface EngineeringConversationState {
+  readonly conversationId: string;
+  readonly findingId: string;
+  readonly findingCode: string;
+  readonly findingTitle: string;
+  readonly contextFingerprint: string;
+  readonly openedAtIso: string;
+  readonly messages: readonly EngineeringConversationMessage[];
+  readonly isStale: boolean;
+}
+
+export interface EngineeringConversationContextSnapshot {
+  readonly finding: EngineeringFinding | null;
+  readonly solution: EngineeringFindingSolution | null;
+  readonly stateFingerprint: string;
+  readonly allowAutomaticActions: boolean;
+  readonly report: EngineeringGuideReport | null;
+  readonly availableActions: readonly EngineeringAction[];
+  readonly proposals: readonly EngineeringActionProposal[];
+  readonly targetParts: readonly RobotPart[];
+  readonly verifiedFacts: readonly string[];
+  readonly assumptions: readonly string[];
+  readonly unavailableDetails: readonly string[];
+  readonly missingContextReasons: readonly string[];
+}
+
+export interface EngineeringConversationRequest {
+  readonly question: string;
+  readonly finding: EngineeringFinding | null;
+  readonly history: readonly EngineeringConversationMessage[];
+  readonly context: EngineeringConversationContextSnapshot;
+}
+
+export interface EngineeringConversationResponse {
+  readonly intent: EngineeringConversationIntent;
+  readonly text: string;
+  readonly sections?: EngineeringConversationSections;
+  readonly alternatives?: readonly EngineeringSolutionAlternative[];
+  readonly recommendedActionId?: string;
+  readonly openFixPreviewActionId?: string;
+  readonly clarificationPrompt?: string;
+}
+
+export interface EngineeringConversationContextProvider {
+  readonly retrieveContext: (params: {
+    readonly finding: EngineeringFinding | null;
+    readonly actionContext: EngineeringActionContext | null;
+    readonly report?: EngineeringGuideReport | null;
+    readonly allowAutomaticActions?: boolean;
+  }) => EngineeringConversationContextSnapshot;
+}
+
+export interface EngineeringConversationResponseProvider {
+  readonly id: string;
+  readonly kind: "deterministic" | "llm";
+  readonly respond: (
+    request: EngineeringConversationRequest
+  ) => EngineeringConversationResponse;
 }

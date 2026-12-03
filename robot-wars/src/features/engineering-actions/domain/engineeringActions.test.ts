@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { resolvePartElectricalSpec } from "../../electrical/electricalApi";
 import { analyzeRobotEngineering } from "../../engineering-guide/engineeringGuideApi";
+import { motorCatalogue } from "../../robot-builder/mechanicalApi";
 import { useRobotStore } from "../../../store/robotStore";
 import { assembleConfiguredRobotFixture } from "../../../../tests/fixtures/robotFixtures";
 import {
@@ -37,6 +39,19 @@ function addElevatedPayloadForHighCom(heightY = 2.2): string {
   return added.id;
 }
 
+function addCatalogueStructuralPart(
+  structuralId: "box-beam" | "crossbar" | "structural-rail" | "mounting-bracket"
+): string {
+  const store = useRobotStore.getState();
+  const previousIds = new Set(store.parts.map((part) => part.id));
+  store.addStructuralPart(structuralId);
+  const added = useRobotStore
+    .getState()
+    .parts.find((part) => !previousIds.has(part.id));
+  if (!added) throw new Error(`${structuralId} fixture was not added.`);
+  return added.id;
+}
+
 describe("EA-1: Engineering Actions Foundation", () => {
   beforeEach(() => {
     assembleConfiguredRobotFixture({
@@ -50,6 +65,7 @@ describe("EA-1: Engineering Actions Foundation", () => {
     expect(registry.getRegisteredKinds()).toEqual([
       "mechanical-adjust-position",
       "mechanical-repair-attachment",
+      "mechanical-replace-component",
       "electrical-replace-component",
       "electrical-repair-wiring",
     ]);
@@ -306,6 +322,66 @@ describe("EA-1: Engineering Actions Foundation", () => {
     expect(result.status).toBe("applied");
     expect(result.findingResolved).toBe(false);
     expect(result.verificationNote).toContain("still persists");
+  });
+
+  it("previews and applies a safer catalogue structural replacement with undo/redo", () => {
+    const registry = createDefaultEngineeringActionRegistry();
+    const port = createRobotStoreActionPort();
+    addElevatedPayloadForHighCom(2.2);
+    const beamId = addCatalogueStructuralPart("box-beam");
+    const beamBefore = useRobotStore
+      .getState()
+      .parts.find((part) => part.id === beamId)!;
+
+    const context = getStoreContext();
+    const finding = {
+      id: "mech:test:excessive-mass",
+      code: "excessive-mass-for-drivetrain",
+      domain: "mechanical" as const,
+      kind: "warning" as const,
+      verificationStatus: "verified" as const,
+      title: "Assembly mass is excessive",
+      explanation: "Test catalogue structural replacement.",
+      metrics: { totalMassKg: 12, pushToWeightRatio: 0.12 },
+      target: { partId: beamId, affectedPartIds: [beamId] },
+    };
+
+    const proposal = registry.resolveProposalsForFinding(
+      finding,
+      context
+    )[0];
+    expect(proposal).toBeDefined();
+    expect(proposal!.kind).toBe("mechanical-replace-component");
+    expect(proposal!.changes[0]).toMatchObject({
+      kind: "mechanical-component-replacement",
+      replacementKind: "structural",
+      afterCatalogueId: "adjustable-bar",
+    });
+    expect(proposal!.preview.beforeSummary.map((row) => row.label)).toContain(
+      "Total Mass (kg)"
+    );
+    expect(proposal!.preview.afterSummary.map((row) => row.label)).toContain(
+      "Push-to-Weight"
+    );
+
+    const result = executeApprovedEngineeringAction({
+      proposal: proposal!,
+      approved: true,
+      port,
+      registry,
+    });
+    expect(result.status).toBe("applied");
+    expect(
+      useRobotStore.getState().parts.find((part) => part.id === beamId)
+        ?.structuralCatalogueId
+    ).toBe("adjustable-bar");
+    expect(useRobotStore.getState().undo()).toBe(true);
+    expect(
+      useRobotStore
+        .getState()
+        .parts.find((part) => part.id === beamId)?.structuralCatalogueId
+    ).toBe(beamBefore.structuralCatalogueId);
+    expect(useRobotStore.getState().redo()).toBe(true);
   });
 
   it("proposes compatible electrical catalogue replacement preserving all wires, verifies resolution, and supports undo/redo", () => {
@@ -1014,6 +1090,754 @@ describe("EA-1: Engineering Actions Foundation", () => {
         expect(passedSolution.automationStatus).toBe("informational-passed");
         expect(passedSolution.availableActions).toHaveLength(0);
       }
+    });
+  });
+
+  describe("EA-3: Structural, Drivetrain & Integrity Acceptance Checks", () => {
+    it("enforces structural category/role compatibility, preserves parent & child attachment transforms and UI selection state, and rejects unsafe replacements", () => {
+      const registry = createDefaultEngineeringActionRegistry();
+      const port = createRobotStoreActionPort();
+
+      // 1. Crossbar must NEVER be replaced with spacer, hex-standoff, or l-bracket
+      const crossbarId = addCatalogueStructuralPart("crossbar");
+      const customBallastId = addElevatedPayloadForHighCom(0.22);
+      useRobotStore.getState().updatePartMass(customBallastId, 11.5);
+      // Set small-omni wheels so motor upgrade cannot mask structural rejection
+      const preMotors = useRobotStore
+        .getState()
+        .parts.filter((p) => p.type === "Motor");
+      useRobotStore.getState().selectWheelCatalogueItem("small-omni");
+      for (const m of preMotors) {
+        useRobotStore.getState().assignWheel(m.id);
+      }
+      const crossbarFinding = {
+        id: "mech:test:crossbar-mass",
+        code: "excessive-mass-for-drivetrain",
+        domain: "mechanical" as const,
+        kind: "warning" as const,
+        verificationStatus: "verified" as const,
+        title: "Assembly mass is excessive",
+        explanation: "Crossbar should not become a spacer.",
+        target: { partId: crossbarId, affectedPartIds: [crossbarId] },
+      };
+      expect(
+        registry.resolveActionsForFinding(crossbarFinding, getStoreContext())
+      ).toEqual([]);
+
+      // 2. Box-beam with parent offset and child l-bracket preserves transforms and UI selection state
+      assembleConfiguredRobotFixture({ wireEscAndMotors: false });
+      const store = useRobotStore.getState();
+      const beamId = store.addStructuralPart("box-beam")!;
+      const beamInitial = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === beamId)!;
+      // Offset beam horizontally on parent foundation deck
+      useRobotStore
+        .getState()
+        .updatePartPosition(beamId, [
+          beamInitial.position[0] + 0.12,
+          beamInitial.position[1],
+          beamInitial.position[2],
+        ]);
+      const childBracketId = useRobotStore
+        .getState()
+        .addStructuralPart("l-bracket", {
+          parentId: beamId,
+          parentInterfaceId: "rail-top",
+          childInterfaceId: "bracket-base",
+        })!;
+      const childInitial = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === childBracketId)!;
+      useRobotStore
+        .getState()
+        .updatePartPosition(childBracketId, [
+          childInitial.position[0] + 0.05,
+          childInitial.position[1],
+          childInitial.position[2],
+        ]);
+
+      // Set UI selection to a distinct part & catalogue palette entry
+      useRobotStore.getState().selectStructuralCatalogueItem("l-bracket");
+      useRobotStore.setState({ selectedId: childBracketId });
+
+      const beamBefore = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === beamId)!;
+      const childBefore = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === childBracketId)!;
+      const beamBeforeBottomY =
+        beamBefore.position[1] - beamBefore.size[1] * 0.5;
+
+      const massFinding = {
+        id: "mech:test:beam-mass",
+        code: "excessive-mass-for-drivetrain",
+        domain: "mechanical" as const,
+        kind: "warning" as const,
+        verificationStatus: "verified" as const,
+        title: "Assembly mass is excessive",
+        explanation: "Replace heavy beam.",
+        target: { partId: beamId, affectedPartIds: [beamId] },
+      };
+
+      const ctx = getStoreContext();
+      const proposal = registry.resolveProposalsForFinding(massFinding, ctx)[0]!;
+      expect(proposal).toBeDefined();
+      expect(proposal.changes[0]).toMatchObject({
+        kind: "mechanical-component-replacement",
+        replacementKind: "structural",
+        afterCatalogueId: "adjustable-bar",
+      });
+
+      // Forged replacement with spacer must fail validateProposal without mutation
+      const forgedSpacerProposal: EngineeringActionProposal = {
+        ...proposal,
+        changes: [
+          {
+            ...(proposal.changes[0] as Extract<
+              (typeof proposal.changes)[number],
+              { kind: "mechanical-component-replacement" }
+            >),
+            afterCatalogueId: "spacer",
+          },
+        ],
+      };
+      const forgedRes = executeApprovedEngineeringAction({
+        proposal: forgedSpacerProposal,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(forgedRes.status).toBe("validation-failed");
+      expect(
+        useRobotStore.getState().parts.find((p) => p.id === beamId)
+          ?.structuralCatalogueId
+      ).toBe("box-beam");
+
+      // Port returns accurate failure outcome for invalid/locked structural replacement
+      expect(port.replaceStructuralPart("foundation-chassis", "adjustable-bar").success).toBe(false);
+      expect(port.replaceStructuralPart(beamId, "non-existent-id").success).toBe(false);
+
+      // Apply valid box-beam -> adjustable-bar replacement
+      const res = executeApprovedEngineeringAction({
+        proposal,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(res.status).toBe("applied");
+
+      const afterState = useRobotStore.getState();
+      const beamAfter = afterState.parts.find((p) => p.id === beamId)!;
+      const childAfter = afterState.parts.find((p) => p.id === childBracketId)!;
+
+      // Category/role compatible replacement applied
+      expect(beamAfter.structuralCatalogueId).toBe("adjustable-bar");
+      // Parent flush contact preserved (beam bottom sits on exact deck surface) AND horizontal offset preserved
+      expect(beamAfter.position[1] - beamAfter.size[1] * 0.5).toBeCloseTo(
+        beamBeforeBottomY,
+        4
+      );
+      expect(beamAfter.position[0]).toBeCloseTo(beamBefore.position[0], 4);
+      // Child flush contact preserved (child bottom sits on beam top) AND horizontal offset preserved
+      expect(childAfter.position[1] - childAfter.size[1] * 0.5).toBeCloseTo(
+        beamAfter.position[1] + beamAfter.size[1] * 0.5,
+        4
+      );
+      expect(childAfter.position[0]).toBeCloseTo(childBefore.position[0], 4);
+      // UI selection state preserved
+      expect(afterState.selectedId).toBe(childBracketId);
+      expect(afterState.selectedStructuralCatalogueId).toBe("l-bracket");
+    });
+
+    it("blocks wired motor upgrades when replacement lacks verified electrical specs, never reuses old ratings, and validates against verified specs when provided", () => {
+      const registry = createDefaultEngineeringActionRegistry();
+      const port = createRobotStoreActionPort();
+      const fixture = assembleConfiguredRobotFixture({
+        wireEscAndMotors: true,
+        addUltrasonic: false,
+      });
+
+      // Assign verified motor electrical specs ONLY to the existing standard-dc motors
+      for (const motorId of [fixture.leftMotorId, fixture.rightMotorId]) {
+        const motor = useRobotStore
+          .getState()
+          .parts.find((p) => p.id === motorId)!;
+        useRobotStore.getState().assignPartElectricalSpec(motorId, {
+          specId: `elec-${motorId}`,
+          partId: motorId,
+          componentType: "motor",
+          model: motor.name,
+          interfaces: [
+            {
+              interfaceId: "motor-drive-input",
+              name: "DC Drive Power Input (M+/M-)",
+              role: "power-input",
+              voltageSpec: { nominalV: 11.1, minV: 6, maxV: 14 },
+              currentSpec: { nominalA: 2, maxContinuousA: 3, peakOrStallA: 8 },
+              pinIds: ["pin-motor-a", "pin-motor-b"],
+              provenance: { method: "user-supplied" },
+            },
+          ],
+          pins: [
+            {
+              pinId: "pin-motor-a",
+              pinName: "M+",
+              pinType: "power",
+              role: "power-input",
+              direction: "input",
+              signalTypes: ["pwm"],
+              isPower: true,
+              provenance: { method: "user-supplied" },
+            },
+            {
+              pinId: "pin-motor-b",
+              pinName: "M-",
+              pinType: "mixed",
+              role: "power-bidirectional",
+              direction: "bidirectional",
+              signalTypes: ["pwm"],
+              isPower: true,
+              provenance: { method: "user-supplied" },
+            },
+          ],
+          connectors: [],
+          motorSpec: {
+            nominalVoltageV: 11.1,
+            minVoltageV: 6,
+            maxVoltageV: 14,
+            ratedCurrentA: 3,
+            stallCurrentA: 8,
+            reversiblePolarity: true,
+          },
+          assumptions: [],
+          unknownFields: [],
+          provenance: { method: "user-supplied" },
+        });
+      }
+
+      // Add heavy non-replaceable custom ballast so motor-torque limit triggers excessive-mass
+      const ballastId = addElevatedPayloadForHighCom(0.22);
+      useRobotStore.getState().updatePartMass(ballastId, 10.5);
+
+      const unverifiedCtx = getStoreContext();
+      const unverifiedReport = analyzeRobotEngineering(unverifiedCtx);
+      const massFinding = unverifiedReport.findings.find(
+        (f) => f.code === "excessive-mass-for-drivetrain"
+      )!;
+      expect(massFinding).toBeDefined();
+
+      // 1) high-torque-dc lacks catalogue electrical curves -> MUST block wired replacement (never reuse old 8A rating)
+      expect(registry.resolveActionsForFinding(massFinding, unverifiedCtx)).toEqual(
+        []
+      );
+      expect(
+        useRobotStore
+          .getState()
+          .replaceDrivetrainMotors(
+            [fixture.leftMotorId, fixture.rightMotorId],
+            "high-torque-dc"
+          )
+      ).toBe(false);
+      expect(
+        useRobotStore.getState().parts.find((p) => p.id === fixture.leftMotorId)
+          ?.motorCatalogueId
+      ).toBe("standard-dc");
+
+      // Forged proposal targeting unverified wired high-torque-dc must fail validateProposal
+      const forgedUnverifiedProposal: EngineeringActionProposal = {
+        proposalId: "forged-unverified-motor",
+        actionId: "mechanical-mass-action-drivetrain-motor",
+        findingId: massFinding.id,
+        findingCode: massFinding.code,
+        domain: "mechanical",
+        kind: "mechanical-replace-component",
+        title: "Upgrade to High-Torque DC Gear Motor",
+        explanation: "Should block missing electrical specs.",
+        stateFingerprint: computeAssemblyActionFingerprint(unverifiedCtx),
+        changes: [
+          {
+            kind: "mechanical-component-replacement",
+            replacementKind: "drivetrain-motor",
+            targetPartIds: [fixture.leftMotorId, fixture.rightMotorId],
+            targetNames: ["Left", "Right"],
+            beforeCatalogueId: "standard-dc,standard-dc",
+            afterCatalogueId: "high-torque-dc",
+            beforeTotalMassKg: 12,
+            afterTotalMassKg: 12.68,
+            beforePushToWeight: 0.12,
+            afterPushToWeight: 0.24,
+          },
+        ],
+        affectedPartIds: [fixture.leftMotorId, fixture.rightMotorId],
+        affectedConnectionIds: [],
+        validation: { valid: true, issues: [], warnings: [] },
+        isApplicable: true,
+        preview: {
+          beforeSummary: [],
+          afterSummary: [],
+          warnings: [],
+          affectedConnections: [],
+        },
+        createdAtIso: new Date().toISOString(),
+      };
+      const forgedUnverifiedRes = executeApprovedEngineeringAction({
+        proposal: forgedUnverifiedProposal,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(forgedUnverifiedRes.status).toBe("validation-failed");
+
+      // Manual explanation explicitly identifies missing verified electrical specs on wired replacement motors
+      const unverifiedSolution = suggestFindingSolution({
+        finding: massFinding,
+        context: unverifiedCtx,
+        registry,
+      });
+      expect(unverifiedSolution.automationStatus).toBe("manual-only");
+      expect(unverifiedSolution.unavailabilityReason).toMatch(
+        /lack verified electrical/i
+      );
+
+      // 2) When replacement motor HAS verified electrical specifications, validate strictly against its own ratings
+      const highTorqueDef = motorCatalogue.find((m) => m.id === "high-torque-dc")!;
+      const originalHighTorqueEngSpec = highTorqueDef.engineeringSpec;
+      try {
+        highTorqueDef.engineeringSpec = {
+          ...structuredClone(originalHighTorqueEngSpec!),
+          electrical: {
+            nominalVoltageV: 11.1,
+            minVoltageV: 6,
+            maxVoltageV: 14,
+            noLoadCurrentA: 0.5,
+            ratedCurrentA: 4,
+            stallCurrentA: 14,
+            provenance: {
+              method: "datasheet",
+              verified: true,
+              source: "test:verified-high-torque-dc",
+            },
+          },
+        };
+
+        const preState = useRobotStore.getState();
+        const preElecConnCount = preState.electricalConnections.length;
+        const preHistoryLen = preState.historyPast.length;
+        const verifiedCtx = getStoreContext();
+
+        const proposal = registry.resolveProposalsForFinding(
+          massFinding,
+          verifiedCtx
+        )[0]!;
+        expect(proposal).toBeDefined();
+        expect(proposal.changes[0]).toMatchObject({
+          kind: "mechanical-component-replacement",
+          replacementKind: "drivetrain-motor",
+          afterCatalogueId: "high-torque-dc",
+        });
+
+        const res = executeApprovedEngineeringAction({
+          proposal,
+          approved: true,
+          port,
+          registry,
+        });
+        expect(res.status).toBe("applied");
+        expect(res.findingResolved).toBe(true);
+
+        const postState = useRobotStore.getState();
+        const leftAfter = postState.parts.find(
+          (p) => p.id === fixture.leftMotorId
+        )!;
+        const rightAfter = postState.parts.find(
+          (p) => p.id === fixture.rightMotorId
+        )!;
+        expect(leftAfter.motorCatalogueId).toBe("high-torque-dc");
+        expect(rightAfter.motorCatalogueId).toBe("high-torque-dc");
+        // Uses the replacement motor's own verified 14A stall spec, never the old motor's 8A spec
+        expect(leftAfter.electricalSpec).toBeUndefined();
+        expect(resolvePartElectricalSpec(leftAfter)?.motorSpec?.stallCurrentA).toBe(
+          14
+        );
+        expect(postState.electricalConnections).toHaveLength(preElecConnCount);
+        expect(postState.parts.some((p) => p.id === fixture.leftWheelId)).toBe(
+          true
+        );
+        expect(postState.parts.some((p) => p.id === fixture.rightWheelId)).toBe(
+          true
+        );
+        expect(postState.historyPast.length).toBe(preHistoryLen + 1);
+
+        expect(postState.undo()).toBe(true);
+        expect(
+          useRobotStore.getState().parts.find((p) => p.id === fixture.leftMotorId)
+            ?.motorCatalogueId
+        ).toBe("standard-dc");
+
+        // Driver limit rejection against replacement's verified 14A stall: L298N (3A peak) rejects
+        const escIds = useRobotStore
+          .getState()
+          .parts.filter((p) => p.electricalCatalogueId === "elec-esc-brushed-30a")
+          .map((p) => p.id);
+        for (const escId of escIds) {
+          useRobotStore.getState().deletePartById(escId);
+        }
+        const l298nId = useRobotStore
+          .getState()
+          .installElectricalCatalogueItem("elec-l298n-hbridge")!;
+        useRobotStore.getState().addElectricalConnection({
+          sourcePartId: l298nId,
+          sourceInterfaceId: "l298n-motor-out",
+          targetPartId: fixture.leftMotorId,
+          targetInterfaceId: "motor-drive-input",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        });
+        const rejected = useRobotStore
+          .getState()
+          .replaceDrivetrainMotors(
+            [fixture.leftMotorId, fixture.rightMotorId],
+            "high-torque-dc"
+          );
+        expect(rejected).toBe(false);
+        expect(
+          useRobotStore.getState().parts.find((p) => p.id === fixture.leftMotorId)
+            ?.motorCatalogueId
+        ).toBe("standard-dc");
+      } finally {
+        highTorqueDef.engineeringSpec = originalHighTorqueEngSpec;
+      }
+
+      // 3) Unwired replacement never silently retains old motor electrical ratings
+      const unwiredFixture = assembleConfiguredRobotFixture({
+        wireEscAndMotors: false,
+      });
+      useRobotStore.getState().assignPartElectricalSpec(unwiredFixture.leftMotorId, {
+        specId: `elec-${unwiredFixture.leftMotorId}`,
+        partId: unwiredFixture.leftMotorId,
+        componentType: "motor",
+        model: "Old Motor",
+        interfaces: [
+          {
+            interfaceId: "motor-drive-input",
+            name: "DC Drive Power Input (M+/M-)",
+            role: "power-input",
+            voltageSpec: { nominalV: 11.1 },
+            currentSpec: { nominalA: 3, maxContinuousA: 3, peakOrStallA: 8 },
+            pinIds: ["pin-motor-a", "pin-motor-b"],
+            provenance: { method: "user-supplied" },
+          },
+        ],
+        pins: [],
+        connectors: [],
+        motorSpec: {
+          nominalVoltageV: 11.1,
+          ratedCurrentA: 3,
+          stallCurrentA: 8,
+        },
+        assumptions: [],
+        unknownFields: [],
+        provenance: { method: "user-supplied" },
+      });
+      expect(
+        useRobotStore
+          .getState()
+          .replaceDrivetrainMotors(
+            [unwiredFixture.leftMotorId, unwiredFixture.rightMotorId],
+            "high-torque-dc"
+          )
+      ).toBe(true);
+      const unwiredAfter = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === unwiredFixture.leftMotorId)!;
+      expect(unwiredAfter.electricalSpec).toBeUndefined();
+      expect(
+        resolvePartElectricalSpec(unwiredAfter)?.unknownFields
+      ).toContain("stallCurrentA");
+    });
+
+    it("rejects incompatible wheel motor upgrades without mutating parts, wheels, wiring, or history", () => {
+      const registry = createDefaultEngineeringActionRegistry();
+      const port = createRobotStoreActionPort();
+      const fixture = assembleConfiguredRobotFixture({
+        wireEscAndMotors: false,
+      });
+
+      // Small Omni Wheel is incompatible with high-torque-dc
+      useRobotStore.getState().selectWheelCatalogueItem("small-omni");
+      useRobotStore.getState().assignWheel(fixture.leftMotorId);
+      useRobotStore.getState().assignWheel(fixture.rightMotorId);
+
+      const ballastId = addElevatedPayloadForHighCom(0.22);
+      useRobotStore.getState().updatePartMass(ballastId, 11.0);
+
+      const beforeState = useRobotStore.getState();
+      const beforeParts = JSON.stringify(beforeState.parts);
+      const beforeConns = JSON.stringify(beforeState.connections);
+      const beforeHistoryLen = beforeState.historyPast.length;
+
+      const ctx = getStoreContext();
+      const report = analyzeRobotEngineering(ctx);
+      const massFinding = report.findings.find(
+        (f) => f.code === "excessive-mass-for-drivetrain"
+      )!;
+      expect(massFinding).toBeDefined();
+      expect(registry.resolveActionsForFinding(massFinding, ctx)).toEqual([]);
+
+      // Direct store mutation guard
+      expect(
+        useRobotStore
+          .getState()
+          .replaceDrivetrainMotors(
+            [fixture.leftMotorId, fixture.rightMotorId],
+            "high-torque-dc"
+          )
+      ).toBe(false);
+
+      // Forged EA proposal must fail validateProposal without mutating store
+      const forgedMotorProposal: EngineeringActionProposal = {
+        proposalId: "forged-motor-upgrade",
+        actionId: "mechanical-mass-action-drivetrain-motor",
+        findingId: massFinding.id,
+        findingCode: massFinding.code,
+        domain: "mechanical",
+        kind: "mechanical-replace-component",
+        title: "Upgrade to High-Torque DC Gear Motor",
+        explanation: "Should reject incompatible wheel.",
+        stateFingerprint: computeAssemblyActionFingerprint(ctx),
+        changes: [
+          {
+            kind: "mechanical-component-replacement",
+            replacementKind: "drivetrain-motor",
+            targetPartIds: [fixture.leftMotorId, fixture.rightMotorId],
+            targetNames: ["Left", "Right"],
+            beforeCatalogueId: "standard-dc,standard-dc",
+            afterCatalogueId: "high-torque-dc",
+            beforeTotalMassKg: 12,
+            afterTotalMassKg: 12.68,
+            beforePushToWeight: 0.1,
+            afterPushToWeight: 0.2,
+          },
+        ],
+        affectedPartIds: [fixture.leftMotorId, fixture.rightMotorId],
+        affectedConnectionIds: [],
+        validation: { valid: true, issues: [], warnings: [] },
+        isApplicable: true,
+        preview: {
+          beforeSummary: [],
+          afterSummary: [],
+          warnings: [],
+          affectedConnections: [],
+        },
+        createdAtIso: new Date().toISOString(),
+      };
+      const execRes = executeApprovedEngineeringAction({
+        proposal: forgedMotorProposal,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(execRes.status).toBe("validation-failed");
+      expect(execRes.validation.issues.join(" ")).toMatch(/incompatible/i);
+
+      const afterState = useRobotStore.getState();
+      expect(JSON.stringify(afterState.parts)).toBe(beforeParts);
+      expect(JSON.stringify(afterState.connections)).toBe(beforeConns);
+      expect(afterState.historyPast.length).toBe(beforeHistoryLen);
+    });
+
+    it("diagnoses traction-limited, wheel-incompatible, custom-part, and unverified manual fallbacks accurately without generic blocker lists", () => {
+      const registry = createDefaultEngineeringActionRegistry();
+      const fixture = assembleConfiguredRobotFixture({
+        wireEscAndMotors: false,
+      });
+
+      // 1. Custom part + incompatible wheel (Small Omni Wheel blocks high-torque-dc)
+      useRobotStore.getState().selectWheelCatalogueItem("small-omni");
+      useRobotStore.getState().assignWheel(fixture.leftMotorId);
+      useRobotStore.getState().assignWheel(fixture.rightMotorId);
+      const ballastId = addElevatedPayloadForHighCom(0.22);
+      useRobotStore.getState().updatePartMass(ballastId, 11.5);
+
+      const wheelCtx = getStoreContext();
+      const wheelFinding = analyzeRobotEngineering(wheelCtx).findings.find(
+        (f) => f.code === "excessive-mass-for-drivetrain"
+      )!;
+      const wheelSolution = suggestFindingSolution({
+        finding: wheelFinding,
+        context: wheelCtx,
+        registry,
+      });
+      expect(wheelSolution.automationStatus).toBe("manual-only");
+      expect(wheelSolution.unavailabilityReason).toMatch(/Small Omni Wheel/i);
+      expect(wheelSolution.unavailabilityReason).toMatch(/custom|non-catalogue/i);
+      expect(wheelSolution.unavailabilityReason).not.toMatch(/traction limits/i);
+
+      // 2. Traction-limited + custom heavy part (4WD with low-friction tires so traction caps P/W < 0.15)
+      assembleConfiguredRobotFixture({
+        drivetrainType: "differential-4",
+        wireEscAndMotors: false,
+      });
+      const tractionBallastId = addElevatedPayloadForHighCom(0.2);
+      useRobotStore.getState().updatePartMass(tractionBallastId, 6.0);
+      useRobotStore.setState((s) => ({
+        parts: s.parts.map((p) =>
+          p.type === "Wheel"
+            ? {
+                ...p,
+                engineeringSpec: {
+                  category: "wheel" as const,
+                  treadType: "hard-plastic" as const,
+                  traction: { staticFrictionCoeff: 0.12 },
+                },
+              }
+            : p
+        ),
+      }));
+
+      const tractionCtx = getStoreContext();
+      const tractionFinding = analyzeRobotEngineering(tractionCtx).findings.find(
+        (f) => f.code === "excessive-mass-for-drivetrain"
+      )!;
+      expect(tractionFinding).toBeDefined();
+      const tractionSolution = suggestFindingSolution({
+        finding: tractionFinding,
+        context: tractionCtx,
+        registry,
+      });
+      expect(tractionSolution.automationStatus).toBe("manual-only");
+      expect(tractionSolution.unavailabilityReason).toMatch(/tire traction/i);
+      expect(tractionSolution.unavailabilityReason).not.toMatch(/incompatible wheels/i);
+
+      // 3. Unverified assumption fallback
+      const unverifiedFinding = {
+        ...tractionFinding,
+        verificationStatus: "unverified" as const,
+      };
+      const unverifiedSolution = suggestFindingSolution({
+        finding: unverifiedFinding,
+        context: tractionCtx,
+        registry,
+      });
+      expect(unverifiedSolution.automationStatus).toBe("manual-only");
+      expect(unverifiedSolution.unavailabilityReason).toMatch(/unverified/i);
+    });
+
+    it("reports findingResolved: false on partial structural improvement and findingResolved: true when threshold is cleared", () => {
+      const registry = createDefaultEngineeringActionRegistry();
+      const port = createRobotStoreActionPort();
+
+      // Part A: Partial improvement -> findingResolved: false
+      assembleConfiguredRobotFixture({ wireEscAndMotors: false });
+      const beam1 = addCatalogueStructuralPart("box-beam");
+      const custom1 = addElevatedPayloadForHighCom(0.22);
+      // Total mass ~ 13.7 kg with standard-dc (14.55 N) -> P/W ~ 0.108.
+      // Replacing box-beam (0.62 kg) -> adjustable-bar (0.34 kg) lowers mass by 0.28 kg -> P/W ~ 0.110 (still < 0.15).
+      useRobotStore.getState().updatePartMass(custom1, 11.5);
+
+      const partialCtx = getStoreContext();
+      const partialReport = analyzeRobotEngineering(partialCtx);
+      const partialFinding = partialReport.findings.find(
+        (f) => f.code === "excessive-mass-for-drivetrain"
+      )!;
+      expect(partialFinding).toBeDefined();
+      // Ensures all relevant contributors (not just top 2) are included so box-beam is discovered
+      expect(partialFinding.target?.affectedPartIds).toContain(beam1);
+
+      const partialProposal = registry.resolveProposalsForFinding(
+        partialFinding,
+        partialCtx
+      )[0]!;
+      expect(partialProposal).toBeDefined();
+      expect(partialProposal.validation.warnings.join(" ")).toMatch(/partial/i);
+
+      const partialResult = executeApprovedEngineeringAction({
+        proposal: partialProposal,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(partialResult.status).toBe("applied");
+      expect(partialResult.findingResolved).toBe(false);
+
+      // Part B: Threshold-clearing structural replacement -> findingResolved: true
+      assembleConfiguredRobotFixture({ wireEscAndMotors: false });
+      const beam2 = addCatalogueStructuralPart("box-beam");
+      const custom2 = addElevatedPayloadForHighCom(0.22);
+      // Set custom2 mass so total mass is ~ 10.0 kg (P/W ~ 0.148 < 0.15);
+      // dropping 0.28 kg brings total mass to ~ 9.72 kg (P/W ~ 0.153 >= 0.15).
+      const currentPartsTotalExceptCustom2 = useRobotStore
+        .getState()
+        .parts.filter((p) => p.id !== custom2)
+        .reduce((sum, p) => sum + (p.massKg ?? p.mass), 0);
+      useRobotStore
+        .getState()
+        .updatePartMass(custom2, Number((10.0 - currentPartsTotalExceptCustom2).toFixed(3)));
+
+      const resolveCtx = getStoreContext();
+      const resolveFinding = analyzeRobotEngineering(resolveCtx).findings.find(
+        (f) => f.code === "excessive-mass-for-drivetrain"
+      )!;
+      expect(resolveFinding).toBeDefined();
+      expect(resolveFinding.target?.affectedPartIds).toContain(beam2);
+
+      const resolveProposal = registry.resolveProposalsForFinding(
+        resolveFinding,
+        resolveCtx
+      )[0]!;
+      expect(resolveProposal).toBeDefined();
+
+      const resolveResult = executeApprovedEngineeringAction({
+        proposal: resolveProposal,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(resolveResult.status).toBe("applied");
+      expect(resolveResult.findingResolved).toBe(true);
+    });
+
+    it("invalidates state fingerprint and marks proposal stale when structuralCatalogueId changes", () => {
+      const registry = createDefaultEngineeringActionRegistry();
+      const port = createRobotStoreActionPort();
+      assembleConfiguredRobotFixture({ wireEscAndMotors: false });
+      const beamId = addCatalogueStructuralPart("box-beam");
+      const customId = addElevatedPayloadForHighCom(0.22);
+      useRobotStore.getState().updatePartMass(customId, 10.5);
+
+      const ctxBefore = getStoreContext();
+      const fpBefore = computeAssemblyActionFingerprint(ctxBefore);
+      const finding = analyzeRobotEngineering(ctxBefore).findings.find(
+        (f) => f.code === "excessive-mass-for-drivetrain"
+      )!;
+      const proposal = registry.resolveProposalsForFinding(finding, ctxBefore)[0]!;
+
+      // Mutate only structuralCatalogueId on a part (keeping mass/size/position identical)
+      useRobotStore.setState((s) => ({
+        parts: s.parts.map((p) =>
+          p.id === beamId
+            ? { ...p, structuralCatalogueId: "structural-rail" }
+            : p
+        ),
+      }));
+
+      const ctxAfter = getStoreContext();
+      const fpAfter = computeAssemblyActionFingerprint(ctxAfter);
+      expect(fpAfter).not.toBe(fpBefore);
+
+      const staleResult = executeApprovedEngineeringAction({
+        proposal,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(staleResult.status).toBe("stale");
+      expect(
+        useRobotStore.getState().parts.find((p) => p.id === beamId)
+          ?.structuralCatalogueId
+      ).toBe("structural-rail");
     });
   });
 });

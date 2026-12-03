@@ -131,6 +131,56 @@ export function normalizeEngineeringFinding(
   };
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Normalizes a finding's raw source diagnostic ID into a canonical semantic check ID
+ * by stripping instance-specific target IDs and adapter wrapper prefixes while keeping
+ * genuinely distinct checks separate.
+ */
+export function normalizeSemanticCheckId(finding: EngineeringFinding): string {
+  const rawSource = finding.sourceId?.trim();
+  if (!rawSource) {
+    return finding.code.trim().toLowerCase();
+  }
+
+  let normalized = rawSource.toLowerCase();
+
+  // Strip wrapper prefixes emitted by assembly/electrical diagnostics
+  normalized = normalized.replace(
+    /^compat-(?:warn-|unk-)?(?:(?:conn|connection|attach|c)-[a-z0-9]+-)?/,
+    ""
+  );
+  normalized = normalized.replace(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+    ""
+  );
+
+  // Strip specific target entity IDs when embedded as suffixes or prefixes
+  const entityIds = [
+    finding.target?.connectionId,
+    finding.target?.partId,
+    finding.target?.relatedPartId,
+    finding.target?.interfaceId,
+    finding.target?.pinId,
+    finding.target?.instructionId,
+    finding.target?.sensorId,
+  ]
+    .filter((id): id is string => Boolean(id && id.trim().length > 0))
+    .map((id) => id.trim().toLowerCase())
+    .sort((a, b) => b.length - a.length);
+
+  for (const entityId of entityIds) {
+    const escaped = escapeRegExp(entityId);
+    normalized = normalized.replace(new RegExp(`(^|[-:])${escaped}(?=$|[-:])`, "g"), "");
+  }
+
+  normalized = normalized.replace(/[-:]{2,}/g, "-").replace(/^[-:]+|[-:]+$/g, "");
+  return normalized || finding.code.trim().toLowerCase();
+}
+
 export function buildFindingDeduplicationKey(finding: EngineeringFinding): string {
   const targetKey = [
     finding.target?.partId ?? "",
@@ -143,13 +193,16 @@ export function buildFindingDeduplicationKey(finding: EngineeringFinding): strin
     finding.target?.subsystem ?? "",
   ].join("|");
 
+  const semanticCheckId = normalizeSemanticCheckId(finding);
+  const titleDisambiguator = finding.sourceId ? "" : finding.title.trim().toLowerCase();
+
   return [
     finding.domain,
     finding.kind,
     finding.verificationStatus,
     finding.code,
-    finding.title.trim().toLowerCase(),
-    finding.explanation.trim().toLowerCase(),
+    semanticCheckId,
+    titleDisambiguator,
     targetKey,
   ].join("::");
 }

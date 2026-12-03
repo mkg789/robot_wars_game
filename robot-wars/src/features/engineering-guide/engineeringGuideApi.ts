@@ -18,6 +18,10 @@ export {
   MECHANICAL_ADVISOR_THRESHOLDS,
 } from "./domain/mechanicalAdvisorRules";
 export {
+  createLazyWholeRobotSnapshot,
+  type PrecomputedEngineeringSnapshot,
+} from "./domain/wholeRobotSnapshot";
+export {
   analyzeRobotEngineering,
   DEFAULT_ENGINEERING_GUIDE_ADAPTERS,
   type AnalyzeRobotEngineeringOptions,
@@ -26,6 +30,7 @@ export {
   buildFindingDeduplicationKey,
   compareEngineeringFindings,
   normalizeEngineeringFinding,
+  normalizeSemanticCheckId,
 } from "./domain/findingNormalizer";
 export {
   ENGINEERING_GUIDE_FILTERS,

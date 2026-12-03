@@ -7,6 +7,7 @@ import {
   type AssemblyMassResolution,
   type DrivetrainConfiguration,
   type FoundationConfig,
+  type PoweredWheelAssembly,
   type RobotConnection,
   type RobotInertiaProfile,
   type RobotPart,
@@ -207,7 +208,7 @@ function formatPartShareList(
     .join(", ");
 }
 
-function findPrimaryHeavyContributors(
+function findAllHeavyContributors(
   weightedParts: readonly ResolvedWeightedPart[],
   totalMassKg: number
 ): readonly ResolvedWeightedPart[] {
@@ -219,9 +220,9 @@ function findPrimaryHeavyContributors(
     (item) => item.part.type !== "Wheel" && item.part.type !== "Motor"
   );
   const pool = nonDrive.length > 0 ? nonDrive : weightedParts;
-  return [...pool]
-    .sort((a, b) => b.massKg - a.massKg || a.part.id.localeCompare(b.part.id))
-    .slice(0, 2);
+  return [...pool].sort(
+    (a, b) => b.massKg - a.massKg || a.part.id.localeCompare(b.part.id)
+  );
 }
 
 function findNarrowestTippingDirection(
@@ -567,14 +568,15 @@ export function evaluateMechanicalMassAdvice(params: {
       pwr < MECHANICAL_ADVISOR_THRESHOLDS.minPushToWeightSuggestion;
 
     if (isWarning || isSuggestion) {
-      const contributors = findPrimaryHeavyContributors(
+      const allContributors = findAllHeavyContributors(
         weightedParts,
         totalMassKg
       );
+      const primaryContributors = allContributors.slice(0, 2);
       const contributorSummary =
-        contributors.length > 0
+        primaryContributors.length > 0
           ? ` Heaviest contributors: ${formatPartShareList(
-              contributors.map((item) => ({
+              primaryContributors.map((item) => ({
                 name: item.part.name,
                 massKg: item.massKg,
               })),
@@ -604,15 +606,18 @@ export function evaluateMechanicalMassAdvice(params: {
         consequence:
           "Low push-to-weight ratio causes sluggish acceleration, weak pushing force, and stalled starts on ramps or high-friction floors.",
         correctiveAction:
-          contributors.length > 0
-            ? `Trim weight from ${contributors.map((c) => c.part.name).join(" / ")}, upgrade to higher-torque motors, or reduce wheel diameter.`
+          primaryContributors.length > 0
+            ? `Trim weight from ${primaryContributors.map((c) => c.part.name).join(" / ")}, upgrade to higher-torque motors, or reduce wheel diameter.`
             : "Reduce structural mass or upgrade to higher-torque drive motors.",
         metrics: {
           totalMassKg: Number(totalMassKg.toFixed(3)),
           pushToWeightRatio: Number(pwr.toFixed(3)),
         },
-        target: contributors[0]
-          ? { partId: contributors[0].part.id }
+        target: allContributors[0]
+          ? {
+              partId: allContributors[0].part.id,
+              affectedPartIds: allContributors.map((c) => c.part.id),
+            }
           : { subsystem: "wheelsAndDrivetrain" },
       });
     }
@@ -627,9 +632,16 @@ export function evaluateMechanicalMountingAdvice(params: {
   readonly foundation: FoundationConfig | null;
   readonly drivetrain: DrivetrainConfiguration | null;
   readonly assemblyDiagnostics: readonly AssemblyDiagnostic[];
+  readonly poweredAssemblies?: readonly PoweredWheelAssembly[];
 }): readonly EngineeringFinding[] {
-  const { parts, connections, foundation, drivetrain, assemblyDiagnostics } =
-    params;
+  const {
+    parts,
+    connections,
+    foundation,
+    drivetrain,
+    assemblyDiagnostics,
+    poweredAssemblies: precomputedPoweredAssemblies,
+  } = params;
   if (parts.length === 0) {
     return [];
   }
@@ -638,11 +650,9 @@ export function evaluateMechanicalMountingAdvice(params: {
   const hasDrivetrainDiag = assemblyDiagnostics.some(
     (d) => d.code === "drivetrain-invalid"
   );
-  const poweredAssemblies = getPoweredWheelAssemblies(
-    parts,
-    connections,
-    foundation
-  );
+  const poweredAssemblies =
+    precomputedPoweredAssemblies ??
+    getPoweredWheelAssemblies(parts, connections, foundation);
 
   // 1. Powered wheel assemblies mounted on motors but left outside active drivetrain mapping
   if (drivetrain && !hasDrivetrainDiag && poweredAssemblies.length > 0) {

@@ -20,12 +20,15 @@ export class ProgrammingGuideAdapter implements EngineeringDomainAnalyzerPort {
 
   analyze(input: EngineeringGuideInput): readonly EngineeringFinding[] {
     const findings: EngineeringFinding[] = [];
-    const sensors = resolveRobotSensors({
-      parts: input.parts,
-      electricalConnections: input.electricalConnections,
-      trippedFuseIds: input.trippedFuseIds,
-      isBatteryCutoff: input.isBatteryCutoff,
-    });
+    const snapshot = input.precomputedSnapshot;
+    const sensors =
+      snapshot?.getSensors() ??
+      resolveRobotSensors({
+        parts: input.parts,
+        electricalConnections: input.electricalConnections,
+        trippedFuseIds: input.trippedFuseIds,
+        isBatteryCutoff: input.isBatteryCutoff,
+      });
 
     let readySensorCount = 0;
     for (const sensor of sensors) {
@@ -152,6 +155,7 @@ export class ProgrammingGuideAdapter implements EngineeringDomainAnalyzerPort {
         foundation: input.foundation,
         drivetrain: input.drivetrain,
         trippedFuseIds: input.trippedFuseIds,
+        precomputedSnapshot: snapshot,
       }),
       ...evaluateControlFlowAndNavigation({
         program,

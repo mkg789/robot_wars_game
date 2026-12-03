@@ -2,6 +2,7 @@ import type {
   EngineeringAction,
   EngineeringActionProposal,
   EngineeringActionResult,
+  EngineeringConversationState,
   EngineeringFindingSolution,
 } from "../../features/engineering-actions/engineeringActionsApi";
 import type {
@@ -11,6 +12,7 @@ import type {
   EngineeringFindingOrigin,
 } from "../../features/engineering-guide/engineeringGuideApi";
 import { EngineeringActionPreviewCard } from "./EngineeringActionPreviewCard";
+import { EngineeringConversationPanel } from "./EngineeringConversationPanel";
 import { EngineeringQuickFixPanel } from "./EngineeringQuickFixPanel";
 
 const DOMAIN_LABELS: Readonly<Record<EngineeringFindingDomain, string>> = {
@@ -38,11 +40,19 @@ export interface EngineeringGuideFindingCardProps {
   readonly onInspectTarget?: (finding: EngineeringFinding) => void;
   readonly availableActions?: readonly EngineeringAction[];
   readonly activeSolution?: EngineeringFindingSolution | null;
+  readonly activeConversation?: EngineeringConversationState | null;
   readonly activeProposal?: EngineeringActionProposal | null;
   readonly lastActionResult?: EngineeringActionResult | null;
   readonly isActiveProposalStale?: boolean;
   readonly onRequestSolution?: (finding: EngineeringFinding) => void;
   readonly onDismissSolution?: () => void;
+  readonly onOpenConversation?: (finding: EngineeringFinding) => void;
+  readonly onCloseConversation?: () => void;
+  readonly onSendConversationMessage?: (
+    finding: EngineeringFinding,
+    question: string
+  ) => void;
+  readonly onRefreshConversationContext?: (finding: EngineeringFinding) => void;
   readonly onRequestActionPreview?: (
     finding: EngineeringFinding,
     actionId: string
@@ -56,11 +66,16 @@ export function EngineeringGuideFindingCard({
   onInspectTarget,
   availableActions = [],
   activeSolution = null,
+  activeConversation = null,
   activeProposal = null,
   lastActionResult = null,
   isActiveProposalStale = false,
   onRequestSolution,
   onDismissSolution,
+  onOpenConversation,
+  onCloseConversation,
+  onSendConversationMessage,
+  onRefreshConversationContext,
   onRequestActionPreview,
   onApproveAction,
   onCancelAction,
@@ -79,6 +94,9 @@ export function EngineeringGuideFindingCard({
   );
   const isSolutionOpen = Boolean(
     activeSolution && activeSolution.findingId === finding.id
+  );
+  const isConversationOpen = Boolean(
+    activeConversation && activeConversation.findingId === finding.id
   );
   const isPreviewingThisFinding = Boolean(
     activeProposal && activeProposal.findingId === finding.id
@@ -171,7 +189,10 @@ export function EngineeringGuideFindingCard({
         </small>
       )}
 
-      {(onRequestSolution || canInspect || hasApplicableActions) && (
+      {(onRequestSolution ||
+        onOpenConversation ||
+        canInspect ||
+        hasApplicableActions) && (
         <div className="eng-guide-card-actions">
           {onRequestSolution && (
             <button
@@ -183,6 +204,18 @@ export function EngineeringGuideFindingCard({
               onClick={() => onRequestSolution(finding)}
             >
               {isSolutionOpen ? "Hide Solution" : "Suggest Solution"}
+            </button>
+          )}
+          {onOpenConversation && (
+            <button
+              type="button"
+              className={`sim-clear-selection-btn eng-chat-toggle-btn${
+                isConversationOpen ? " active" : ""
+              }`}
+              aria-expanded={isConversationOpen}
+              onClick={() => onOpenConversation(finding)}
+            >
+              {isConversationOpen ? "Hide Assistant" : "Discuss"}
             </button>
           )}
           {hasApplicableActions &&
@@ -238,6 +271,20 @@ export function EngineeringGuideFindingCard({
           onDismiss={onDismissSolution}
         />
       )}
+
+      {isConversationOpen &&
+        activeConversation &&
+        onSendConversationMessage &&
+        onCloseConversation && (
+          <EngineeringConversationPanel
+            finding={finding}
+            conversation={activeConversation}
+            onSendMessage={onSendConversationMessage}
+            onRefreshContext={onRefreshConversationContext}
+            onRequestActionPreview={onRequestActionPreview}
+            onClose={onCloseConversation}
+          />
+        )}
 
       {isPreviewingThisFinding &&
         activeProposal &&

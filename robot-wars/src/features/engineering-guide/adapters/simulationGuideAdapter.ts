@@ -14,13 +14,15 @@ export class SimulationGuideAdapter implements EngineeringDomainAnalyzerPort {
   readonly domain = "simulation" as const;
 
   analyze(input: EngineeringGuideInput): readonly EngineeringFinding[] {
-    const result = compileSimulationConfig({
-      parts: input.parts,
-      connections: input.connections,
-      drivetrain: input.drivetrain,
-      foundation: input.foundation,
-      electricalConnections: input.electricalConnections,
-    });
+    const result =
+      input.precomputedSnapshot?.getSimulationConfig() ??
+      compileSimulationConfig({
+        parts: input.parts,
+        connections: input.connections,
+        drivetrain: input.drivetrain,
+        foundation: input.foundation,
+        electricalConnections: input.electricalConnections,
+      });
 
     const configFindings = evaluateSimulationConfigurationAdvice({
       result,

@@ -256,8 +256,13 @@ export default function SimulationView({
 
   const {
     activeSolution: simActiveSolution,
+    activeConversation: simActiveConversation,
     requestSolution: requestSimSolution,
     dismissSolution: dismissSimSolution,
+    openConversation: openSimConversation,
+    closeConversation: closeSimConversation,
+    sendConversationMessage: sendSimConversationMessage,
+    refreshConversationContext: refreshSimConversationContext,
   } = useEngineeringActions({
     report: guideReport,
     enabled: Boolean(world),
@@ -1401,8 +1406,13 @@ export default function SimulationView({
                 onRefresh={refreshGuide}
                 onInspectTarget={handleInspectGuideTarget}
                 activeSolution={simActiveSolution}
+                activeConversation={simActiveConversation}
                 onRequestSolution={requestSimSolution}
                 onDismissSolution={dismissSimSolution}
+                onOpenConversation={openSimConversation}
+                onCloseConversation={closeSimConversation}
+                onSendConversationMessage={sendSimConversationMessage}
+                onRefreshConversationContext={refreshSimConversationContext}
               />
             )}
             </div>

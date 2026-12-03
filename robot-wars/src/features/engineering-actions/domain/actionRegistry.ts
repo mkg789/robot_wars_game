@@ -13,6 +13,7 @@ import { electricalReplacementActionHandler } from "./electricalReplacementActio
 import { electricalWiringActionHandler } from "./electricalWiringAction";
 import { mechanicalAttachmentActionHandler } from "./mechanicalAttachmentAction";
 import { mechanicalPositionActionHandler } from "./mechanicalPositionAction";
+import { mechanicalMassActionHandler } from "./mechanicalMassAction";
 
 export class EngineeringActionRegistry {
   private readonly handlers = new Map<
@@ -97,6 +98,7 @@ export function createDefaultEngineeringActionRegistry(): EngineeringActionRegis
   const registry = new EngineeringActionRegistry();
   registry.register(mechanicalPositionActionHandler);
   registry.register(mechanicalAttachmentActionHandler);
+  registry.register(mechanicalMassActionHandler);
   registry.register(electricalReplacementActionHandler);
   registry.register(electricalWiringActionHandler);
   return registry;

@@ -3,6 +3,7 @@ import type {
   EngineeringAction,
   EngineeringActionProposal,
   EngineeringActionResult,
+  EngineeringConversationState,
   EngineeringFindingSolution,
 } from "../../features/engineering-actions/engineeringActionsApi";
 import {
@@ -26,11 +27,19 @@ export interface EngineeringGuidePanelProps {
     Record<string, readonly EngineeringAction[]>
   >;
   readonly activeSolution?: EngineeringFindingSolution | null;
+  readonly activeConversation?: EngineeringConversationState | null;
   readonly activeProposal?: EngineeringActionProposal | null;
   readonly lastActionResult?: EngineeringActionResult | null;
   readonly isActiveProposalStale?: boolean;
   readonly onRequestSolution?: (finding: EngineeringFinding) => void;
   readonly onDismissSolution?: () => void;
+  readonly onOpenConversation?: (finding: EngineeringFinding) => void;
+  readonly onCloseConversation?: () => void;
+  readonly onSendConversationMessage?: (
+    finding: EngineeringFinding,
+    question: string
+  ) => void;
+  readonly onRefreshConversationContext?: (finding: EngineeringFinding) => void;
   readonly onRequestActionPreview?: (
     finding: EngineeringFinding,
     actionId: string
@@ -85,11 +94,16 @@ export function EngineeringGuidePanel({
   onInspectTarget,
   actionsByFindingId = {},
   activeSolution = null,
+  activeConversation = null,
   activeProposal = null,
   lastActionResult = null,
   isActiveProposalStale = false,
   onRequestSolution,
   onDismissSolution,
+  onOpenConversation,
+  onCloseConversation,
+  onSendConversationMessage,
+  onRefreshConversationContext,
   onRequestActionPreview,
   onApproveAction,
   onCancelAction,
@@ -229,11 +243,16 @@ export function EngineeringGuidePanel({
               onInspectTarget={onInspectTarget}
               availableActions={actionsByFindingId[finding.id]}
               activeSolution={activeSolution}
+              activeConversation={activeConversation}
               activeProposal={activeProposal}
               lastActionResult={lastActionResult}
               isActiveProposalStale={isActiveProposalStale}
               onRequestSolution={onRequestSolution}
               onDismissSolution={onDismissSolution}
+              onOpenConversation={onOpenConversation}
+              onCloseConversation={onCloseConversation}
+              onSendConversationMessage={onSendConversationMessage}
+              onRefreshConversationContext={onRefreshConversationContext}
               onRequestActionPreview={onRequestActionPreview}
               onApproveAction={onApproveAction}
               onCancelAction={onCancelAction}

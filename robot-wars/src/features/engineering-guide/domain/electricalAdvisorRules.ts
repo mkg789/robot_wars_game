@@ -257,7 +257,9 @@ export function evaluatePowerDistributionAdvice(params: {
     report.diagnostics
       .filter(
         (d) =>
-          d.code === "rail-current-exceeded" || d.code === "regulator-overload"
+          d.code === "rail-current-exceeded" ||
+          d.code === "regulator-overload" ||
+          d.code === "current-limit-exceeded"
       )
       .map((d) => `${d.partId ?? ""}:${d.interfaceId ?? ""}`)
   );

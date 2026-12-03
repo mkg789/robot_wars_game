@@ -13,6 +13,7 @@ import type {
   SimulationLifecycleStatus,
   SimulationTelemetrySnapshot,
 } from "../../simulation/simulationApi";
+import type { PrecomputedEngineeringSnapshot } from "../domain/wholeRobotSnapshot";
 
 export type EngineeringFindingDomain =
   | "mechanical"
@@ -108,6 +109,7 @@ export interface EngineeringGuideInput {
   readonly stage?: string;
   readonly projectRevision?: number;
   readonly simulationRuntime?: SimulationRuntimeObservation | null;
+  readonly precomputedSnapshot?: PrecomputedEngineeringSnapshot;
 }
 
 export interface EngineeringGuideAdapterError {

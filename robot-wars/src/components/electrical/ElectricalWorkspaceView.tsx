@@ -22,6 +22,7 @@ import type {
   EngineeringAction,
   EngineeringActionProposal,
   EngineeringActionResult,
+  EngineeringConversationState,
   EngineeringFindingSolution,
 } from "../../features/engineering-actions/engineeringActionsApi";
 import type {
@@ -129,11 +130,21 @@ interface ElectricalWorkspaceViewProps {
     Record<string, readonly EngineeringAction[]>
   >;
   readonly activeEngineeringSolution?: EngineeringFindingSolution | null;
+  readonly activeEngineeringConversation?: EngineeringConversationState | null;
   readonly activeEngineeringActionProposal?: EngineeringActionProposal | null;
   readonly lastEngineeringActionResult?: EngineeringActionResult | null;
   readonly isActiveEngineeringActionStale?: boolean;
   readonly onRequestEngineeringSolution?: (finding: EngineeringFinding) => void;
   readonly onDismissEngineeringSolution?: () => void;
+  readonly onOpenEngineeringConversation?: (finding: EngineeringFinding) => void;
+  readonly onCloseEngineeringConversation?: () => void;
+  readonly onSendEngineeringConversationMessage?: (
+    finding: EngineeringFinding,
+    question: string
+  ) => void;
+  readonly onRefreshEngineeringConversationContext?: (
+    finding: EngineeringFinding
+  ) => void;
   readonly onRequestEngineeringActionPreview?: (
     finding: EngineeringFinding,
     actionId: string
@@ -188,11 +199,16 @@ export default function ElectricalWorkspaceView({
   onInspectEngineeringFinding,
   engineeringActionsByFindingId = {},
   activeEngineeringSolution = null,
+  activeEngineeringConversation = null,
   activeEngineeringActionProposal = null,
   lastEngineeringActionResult = null,
   isActiveEngineeringActionStale = false,
   onRequestEngineeringSolution,
   onDismissEngineeringSolution,
+  onOpenEngineeringConversation,
+  onCloseEngineeringConversation,
+  onSendEngineeringConversationMessage,
+  onRefreshEngineeringConversationContext,
   onRequestEngineeringActionPreview,
   onApproveEngineeringAction,
   onCancelEngineeringAction,
@@ -587,11 +603,18 @@ export default function ElectricalWorkspaceView({
               onInspectTarget={onInspectEngineeringFinding}
               actionsByFindingId={engineeringActionsByFindingId}
               activeSolution={activeEngineeringSolution}
+              activeConversation={activeEngineeringConversation}
               activeProposal={activeEngineeringActionProposal}
               lastActionResult={lastEngineeringActionResult}
               isActiveProposalStale={isActiveEngineeringActionStale}
               onRequestSolution={onRequestEngineeringSolution}
               onDismissSolution={onDismissEngineeringSolution}
+              onOpenConversation={onOpenEngineeringConversation}
+              onCloseConversation={onCloseEngineeringConversation}
+              onSendConversationMessage={onSendEngineeringConversationMessage}
+              onRefreshConversationContext={
+                onRefreshEngineeringConversationContext
+              }
               onRequestActionPreview={onRequestEngineeringActionPreview}
               onApproveAction={onApproveEngineeringAction}
               onCancelAction={onCancelEngineeringAction}

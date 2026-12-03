@@ -1,26 +1,36 @@
-import { Euler, Vector3 } from "three";
+import { Euler, Quaternion, Vector3 } from "three";
 import { getElectricalCatalogueItem } from "../../electrical/data/electricalCatalogue";
 import { resolvePartElectricalSpec } from "../../electrical/logic/electricalComponentAdapters";
 import type { ElectricalConnection } from "../../electrical/types/electrical.types";
+import { wheelCatalogue } from "../data/wheelCatalogue";
 import type {
   BuildStage,
   DrivetrainConfiguration,
   FoundationConfig,
   ImportedMeshTransform,
+  MotorDefinition,
   RobotConnection,
   RobotPart,
+  StructuralDefinition,
 } from "../types/robot.types";
 import { buildCustomCollisionConfig, resolveImportedEngineeringProperties } from "./customCollision";
 import { retainValidDrivetrainAssignments } from "./drivetrain";
 import { getPartBoxExtents } from "./geometryAdapters";
+import {
+  evaluateComponentAttachmentCompatibility,
+  evaluateComponentReplacementImpact,
+  type ReplacementCompatibilityImpact,
+} from "./mechanicalCompatibility";
 import { getMeshAssetRecord } from "./meshAssetRegistry";
 import { getMotorShaftMountOffset } from "./mounting";
 import {
   composeEulerRotations,
   computeAttachedChildTransform,
+  evaluateInterfaceCompatibility,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
 } from "./mountingInterfaces";
+import { getWheelWorldMountTransform } from "./wheelMounting";
 import { STL_UNIT_TO_METERS } from "./stlParser";
 
 export interface AssemblyGraphStateInput {
@@ -595,6 +605,367 @@ export function syncAssemblyTransforms(
   }
 
   return parts.map((part) => synchronized.get(part.id) ?? part);
+}
+
+export interface StructuralReplacementPlan {
+  readonly candidateReplacement: RobotPart;
+  readonly parts: RobotPart[];
+  readonly connections: RobotConnection[];
+  readonly parentCompatible: boolean;
+  readonly parentIssue?: string;
+  readonly replacementImpact: ReplacementCompatibilityImpact;
+}
+
+/**
+ * Builds an updated assembly snapshot for replacing a structural part with a
+ * catalogue definition, preserving parent and child attachment transforms and
+ * evaluating parent interface compatibility and child replacement impact.
+ */
+export function prepareStructuralPartReplacement(params: {
+  readonly originalPart: RobotPart;
+  readonly definition: StructuralDefinition;
+  readonly parts: readonly RobotPart[];
+  readonly connections: readonly RobotConnection[];
+  readonly foundation: FoundationConfig | null;
+}): StructuralReplacementPlan {
+  const { originalPart, definition, parts, connections, foundation } = params;
+
+  const candidateReplacement: RobotPart = {
+    ...originalPart,
+    name: definition.name,
+    type: definition.componentType,
+    structuralCatalogueId: definition.id,
+    structuralCategory: definition.category,
+    structuralVisualShape: definition.visualShape,
+    meshAssetId: undefined,
+    meshTransform: undefined,
+    collisionConfig: undefined,
+    importedEngineering: undefined,
+    customInertiaKgM2: undefined,
+    electricalCatalogueId: undefined,
+    electrical: undefined,
+    electricalSpec: undefined,
+    size: [
+      definition.dimensions.length,
+      definition.dimensions.height,
+      definition.dimensions.width,
+    ],
+    color: definition.color,
+    mass: definition.massKg,
+    massKg: definition.massKg,
+    geometry: structuredClone(definition.geometry),
+    engineeringSpec: structuredClone(definition.engineeringSpec),
+  };
+
+  const prevPartInterfaces = resolvePartMountingInterfaces(
+    originalPart,
+    foundation
+  );
+  const nextPartInterfaces = resolvePartMountingInterfaces(
+    candidateReplacement,
+    foundation
+  );
+
+  let parentCompatible = true;
+  let parentIssue: string | undefined;
+  let matchedParentPart: RobotPart | undefined;
+  let matchedParentIface: ReturnType<typeof resolvePartMountingInterfaces>[number] | undefined;
+  let matchedChildIface: ReturnType<typeof resolvePartMountingInterfaces>[number] | undefined;
+
+  // 1. Re-anchor incoming parent connection (childId === originalPart.id)
+  const connectionsWithUpdatedParent = connections.map((conn) => {
+    const childId = conn.childId ?? conn.targetId;
+    if (childId !== originalPart.id || conn.type !== "Mechanical") {
+      return conn;
+    }
+
+    const parentId = conn.parentId ?? conn.sourceId;
+    const parentPart = parts.find((p) => p.id === parentId);
+    if (!parentPart) {
+      parentCompatible = false;
+      parentIssue = "Mounted parent component could not be resolved.";
+      return conn;
+    }
+
+    const parentInterfaces = resolvePartMountingInterfaces(parentPart, foundation);
+    const parentIface =
+      parentInterfaces.find((i) => i.id === conn.parentMountPointId) ??
+      parentInterfaces[0];
+    const prevChildIface = prevPartInterfaces.find(
+      (i) => i.id === conn.childMountPointId
+    );
+    const nextChildIface =
+      nextPartInterfaces.find((i) => i.id === conn.childMountPointId) ??
+      nextPartInterfaces[0];
+
+    matchedParentPart = parentPart;
+    matchedParentIface = parentIface;
+    matchedChildIface = nextChildIface;
+
+    if (!parentIface || !nextChildIface) {
+      parentCompatible = false;
+      parentIssue = "Mounting interface could not be resolved on parent or replacement part.";
+      return conn;
+    }
+
+    const ifaceCompat = evaluateInterfaceCompatibility(parentIface, nextChildIface);
+    if (ifaceCompat.status === "incompatible" || ifaceCompat.status === "unknown") {
+      parentCompatible = false;
+      parentIssue = ifaceCompat.reason;
+    }
+
+    if (
+      prevChildIface &&
+      nextChildIface.id === prevChildIface.id &&
+      parentIface.id === conn.parentMountPointId
+    ) {
+      const qRel = new Quaternion().setFromEuler(
+        new Euler(...sanitizeTuple3(conn.relativeRotation, [0, 0, 0]), "XYZ")
+      );
+      const ifaceShift = new Vector3(
+        prevChildIface.position[0] - nextChildIface.position[0],
+        prevChildIface.position[1] - nextChildIface.position[1],
+        prevChildIface.position[2] - nextChildIface.position[2]
+      ).applyQuaternion(qRel);
+      const curRel = sanitizeTuple3(conn.relativePosition, [0, 0, 0]);
+      return {
+        ...conn,
+        relativePosition: [
+          curRel[0] + ifaceShift.x,
+          curRel[1] + ifaceShift.y,
+          curRel[2] + ifaceShift.z,
+        ] as [number, number, number],
+      };
+    }
+
+    const attached = computeAttachedChildTransform(
+      parentPart,
+      parentIface,
+      candidateReplacement,
+      nextChildIface
+    );
+    return {
+      ...conn,
+      parentMountPointId: parentIface.id,
+      childMountPointId: nextChildIface.id,
+      relativePosition: attached.relativePosition,
+      relativeRotation: attached.relativeRotation,
+    };
+  });
+
+  const partsWithCandidate = parts.map((p) =>
+    p.id === originalPart.id ? candidateReplacement : p
+  );
+  const syncedParentPass = syncAssemblyTransforms(
+    partsWithCandidate,
+    connectionsWithUpdatedParent
+  );
+  const syncedCandidate =
+    syncedParentPass.find((p) => p.id === originalPart.id) ??
+    candidateReplacement;
+
+  if (parentCompatible && matchedParentPart && matchedParentIface && matchedChildIface) {
+    const parentAttachCompat = evaluateComponentAttachmentCompatibility({
+      childPart: syncedCandidate,
+      parentPart: matchedParentPart,
+      parentInterface: matchedParentIface,
+      childInterface: matchedChildIface,
+      foundation,
+      existingConnections: connectionsWithUpdatedParent,
+    });
+    if (parentAttachCompat.status === "incompatible") {
+      parentCompatible = false;
+      parentIssue =
+        parentAttachCompat.checks.find((c) => c.status === "error")?.message ??
+        parentAttachCompat.summary;
+    }
+  }
+
+  // 2. Evaluate impact and re-anchor outgoing child connections (parentId === originalPart.id)
+  const initialImpact = evaluateComponentReplacementImpact({
+    originalPart,
+    candidateReplacement: syncedCandidate,
+    parts: syncedParentPass,
+    connections: connectionsWithUpdatedParent,
+    foundation,
+  });
+
+  const nextConnections = connectionsWithUpdatedParent.map((conn) => {
+    const parentId = conn.parentId ?? conn.sourceId;
+    const childId = conn.childId ?? conn.targetId;
+    if (parentId !== originalPart.id || conn.type !== "Mechanical") {
+      return conn;
+    }
+    const childPart = syncedParentPass.find((p) => p.id === childId);
+    if (!childPart) return conn;
+
+    const childInterfaces = resolvePartMountingInterfaces(childPart, foundation);
+    const prevParentIface = prevPartInterfaces.find(
+      (i) => i.id === conn.parentMountPointId
+    );
+    const nextParentIface =
+      nextPartInterfaces.find((i) => i.id === conn.parentMountPointId) ??
+      nextPartInterfaces[0];
+    const prevChildIface = childInterfaces.find(
+      (i) => i.id === conn.childMountPointId
+    );
+    const nextChildIface = prevChildIface ?? childInterfaces[0];
+
+    if (!nextParentIface || !nextChildIface) return conn;
+
+    const childImpact = initialImpact.affectedChildren.find(
+      (item) => item.childId === childId
+    );
+    if (childImpact?.evaluation.status === "incompatible") {
+      return {
+        ...conn,
+        parentMountPointId: nextParentIface.id,
+      };
+    }
+
+    if (
+      prevParentIface &&
+      nextParentIface.id === prevParentIface.id &&
+      prevChildIface &&
+      nextChildIface.id === prevChildIface.id
+    ) {
+      const curRel = sanitizeTuple3(conn.relativePosition, [0, 0, 0]);
+      return {
+        ...conn,
+        relativePosition: [
+          curRel[0] + (nextParentIface.position[0] - prevParentIface.position[0]),
+          curRel[1] + (nextParentIface.position[1] - prevParentIface.position[1]),
+          curRel[2] + (nextParentIface.position[2] - prevParentIface.position[2]),
+        ] as [number, number, number],
+      };
+    }
+
+    const attached = computeAttachedChildTransform(
+      syncedCandidate,
+      nextParentIface,
+      childPart,
+      nextChildIface
+    );
+    return {
+      ...conn,
+      parentMountPointId: nextParentIface.id,
+      childMountPointId: nextChildIface.id,
+      relativePosition: attached.relativePosition,
+      relativeRotation:
+        childPart.type === "Motor"
+          ? conn.relativeRotation
+          : attached.relativeRotation,
+    };
+  });
+
+  const finalParts = syncAssemblyTransforms(syncedParentPass, nextConnections);
+  const finalCandidate =
+    finalParts.find((p) => p.id === originalPart.id) ?? syncedCandidate;
+  const replacementImpact = evaluateComponentReplacementImpact({
+    originalPart,
+    candidateReplacement: finalCandidate,
+    parts: finalParts,
+    connections: nextConnections,
+    foundation,
+  });
+
+  return {
+    candidateReplacement: finalCandidate,
+    parts: finalParts,
+    connections: nextConnections,
+    parentCompatible,
+    parentIssue,
+    replacementImpact,
+  };
+}
+
+/**
+ * Builds a replacement drivetrain motor part strictly from the target catalogue
+ * definition without copying or reusing electrical ratings from the previous motor.
+ */
+export function buildReplacementMotorPart(
+  existing: RobotPart,
+  definition: MotorDefinition
+): RobotPart {
+  return {
+    ...existing,
+    name: definition.name,
+    motorCatalogueId: definition.id,
+    size: [...definition.dimensions] as [number, number, number],
+    color: definition.color,
+    mass: definition.weight,
+    geometry: structuredClone(definition.geometry),
+    massKg: definition.massKg,
+    mechanical: definition.mechanical
+      ? structuredClone(definition.mechanical)
+      : undefined,
+    electrical: undefined,
+    electricalSpec: undefined,
+    wheelDiameter: undefined,
+    wheelWidth: undefined,
+    wheelCatalogueId: undefined,
+    batteryCatalogueId: undefined,
+    controllerCatalogueId: undefined,
+    engineeringSpec: definition.engineeringSpec
+      ? structuredClone(definition.engineeringSpec)
+      : undefined,
+  };
+}
+
+/**
+ * Re-aligns Motor-Wheel relative offsets after motor dimensions change so mounted
+ * wheels stay flush on the updated motor shaft without detachment.
+ */
+export function realignMotorWheelConnections(
+  parts: readonly RobotPart[],
+  connections: readonly RobotConnection[],
+  motorIds: ReadonlySet<string>
+): RobotConnection[] {
+  return connections.map((connection) => {
+    const parentId = connection.parentId ?? connection.sourceId;
+    const childId = connection.childId ?? connection.targetId;
+    if (connection.type !== "Motor-Wheel" || !motorIds.has(parentId)) {
+      return connection;
+    }
+
+    const parentMotor = parts.find(
+      (part) => part.id === parentId && part.type === "Motor"
+    );
+    const attachedWheel = parts.find(
+      (part) => part.id === childId && part.type === "Wheel"
+    );
+    const wheelDefinition = attachedWheel?.wheelCatalogueId
+      ? wheelCatalogue.find((item) => item.id === attachedWheel.wheelCatalogueId)
+      : undefined;
+    if (!parentMotor || !attachedWheel || !wheelDefinition) {
+      return connection;
+    }
+
+    const canonicalDiameter =
+      attachedWheel.geometry?.shape === "cylinder"
+        ? attachedWheel.geometry.diameter
+        : undefined;
+    const canonicalWidth =
+      attachedWheel.geometry?.shape === "cylinder"
+        ? attachedWheel.geometry.axialWidth
+        : undefined;
+    const instanceDefinition = {
+      ...wheelDefinition,
+      diameter:
+        canonicalDiameter ?? attachedWheel.wheelDiameter ?? attachedWheel.size[0],
+      width:
+        canonicalWidth ?? attachedWheel.wheelWidth ?? attachedWheel.size[1],
+    };
+
+    return {
+      ...connection,
+      relativePosition: getWheelWorldMountTransform(
+        parentMotor,
+        instanceDefinition
+      ).relativePosition,
+      wheelOffset: getMotorShaftMountOffset(parentMotor),
+    };
+  });
 }
 
 /**

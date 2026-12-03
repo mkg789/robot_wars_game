@@ -17,6 +17,10 @@ import {
   compareEngineeringFindings,
   normalizeEngineeringFinding,
 } from "./findingNormalizer";
+import {
+  createLazyWholeRobotSnapshot,
+  type PrecomputedEngineeringSnapshot,
+} from "./wholeRobotSnapshot";
 
 export const DEFAULT_ENGINEERING_GUIDE_ADAPTERS: readonly EngineeringDomainAnalyzerPort[] =
   [
@@ -29,6 +33,7 @@ export const DEFAULT_ENGINEERING_GUIDE_ADAPTERS: readonly EngineeringDomainAnaly
 export interface AnalyzeRobotEngineeringOptions {
   readonly adapters?: readonly EngineeringDomainAnalyzerPort[];
   readonly now?: () => string;
+  readonly precomputedSnapshot?: PrecomputedEngineeringSnapshot;
 }
 
 function computeCounts(
@@ -96,6 +101,17 @@ export function analyzeRobotEngineering(
 ): EngineeringGuideReport {
   const adapters = options?.adapters ?? DEFAULT_ENGINEERING_GUIDE_ADAPTERS;
   const generatedAtIso = (options?.now ?? (() => new Date().toISOString()))();
+  const sharedSnapshot =
+    options?.precomputedSnapshot ??
+    input.precomputedSnapshot ??
+    createLazyWholeRobotSnapshot(input);
+  const effectiveInput: EngineeringGuideInput =
+    input.precomputedSnapshot === sharedSnapshot
+      ? input
+      : {
+          ...input,
+          precomputedSnapshot: sharedSnapshot,
+        };
 
   const dedupedByKey = new Map<string, EngineeringFinding>();
   const analyzedDomainSet = new Set<EngineeringFindingDomain>();
@@ -104,7 +120,7 @@ export function analyzeRobotEngineering(
 
   for (const adapter of adapters) {
     try {
-      const rawFindings = adapter.analyze(input);
+      const rawFindings = adapter.analyze(effectiveInput);
       analyzedDomainSet.add(adapter.domain);
       for (const rawFinding of rawFindings) {
         const normalized = normalizeEngineeringFinding(rawFinding);

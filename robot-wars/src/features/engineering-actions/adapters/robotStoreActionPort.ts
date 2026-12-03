@@ -1,4 +1,10 @@
 import { useRobotStore } from "../../../store/robotStore";
+import { structuralCatalogue } from "../../robot-builder/data/structuralCatalogue";
+import {
+  prepareStructuralPartReplacement,
+  type MotorCatalogueId,
+  type StructuralCatalogueId,
+} from "../../robot-builder/mechanicalApi";
 import type {
   EngineeringActionApplyOutcome,
   EngineeringActionContext,
@@ -105,6 +111,96 @@ export function createRobotStoreActionPort(
         return {
           success: false,
           error: `Failed to replace "${target.name}" with electrical catalogue item "${catalogueId}".`,
+        };
+      }
+      return { success: true };
+    },
+
+    replaceStructuralPart(
+      partId: string,
+      structuralId: string
+    ): EngineeringActionApplyOutcome {
+      const state = storeRef.getState();
+      const target = state.parts.find((part) => part.id === partId);
+      if (!target) {
+        return {
+          success: false,
+          error: `Part "${partId}" was not found in store state.`,
+        };
+      }
+      if (partId === "foundation-chassis" || partId.startsWith("foundation-")) {
+        return {
+          success: false,
+          error: "Structural foundation components cannot be replaced by quick actions.",
+        };
+      }
+      if (
+        target.type === "Motor" ||
+        target.type === "Wheel" ||
+        target.type === "Battery" ||
+        target.type === "Controller"
+      ) {
+        return {
+          success: false,
+          error: `"${target.name}" (${target.type}) cannot be replaced as a structural component.`,
+        };
+      }
+      const definition = structuralCatalogue.find(
+        (item) => item.id === structuralId
+      );
+      if (!definition) {
+        return {
+          success: false,
+          error: `Structural catalogue item "${structuralId}" was not found.`,
+        };
+      }
+      const plan = prepareStructuralPartReplacement({
+        originalPart: target,
+        definition,
+        parts: state.parts,
+        connections: state.connections,
+        foundation: state.foundation,
+      });
+      if (!plan.parentCompatible) {
+        return {
+          success: false,
+          error:
+            plan.parentIssue ??
+            `Replacing "${target.name}" with "${definition.name}" violates parent mounting interface compatibility.`,
+        };
+      }
+      if (plan.replacementImpact.brokenCount > 0) {
+        return {
+          success: false,
+          error: `Replacing "${target.name}" with "${definition.name}" would break ${plan.replacementImpact.brokenCount} child attachment(s).`,
+        };
+      }
+      const ok = state.replaceStructuralPart(
+        partId,
+        structuralId as StructuralCatalogueId
+      );
+      if (!ok) {
+        return {
+          success: false,
+          error: `Structural replacement of "${target.name}" with "${definition.name}" was rejected.`,
+        };
+      }
+      return { success: true };
+    },
+
+    replaceDrivetrainMotors(
+      motorIds: readonly string[],
+      motorCatalogueId: string
+    ): EngineeringActionApplyOutcome {
+      const state = storeRef.getState();
+      const ok = state.replaceDrivetrainMotors(
+        motorIds,
+        motorCatalogueId as MotorCatalogueId
+      );
+      if (!ok) {
+        return {
+          success: false,
+          error: "The symmetric drivetrain motor replacement was rejected by mounting, wheel compatibility, or electrical wiring guards.",
         };
       }
       return { success: true };

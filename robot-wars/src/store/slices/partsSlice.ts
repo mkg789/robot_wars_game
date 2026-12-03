@@ -13,7 +13,7 @@ import {
   computeRelativeTransformBetweenParts,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
-  evaluateComponentReplacementImpact,
+  prepareStructuralPartReplacement,
   reanchorMountedChildrenOnParentResize,
   sanitizeAssemblyGraph,
   syncImportedPartFromSize,
@@ -938,118 +938,47 @@ export function createPartsSlice(
       const definition = structuralCatalogue.find(
         (item) => item.id === structuralId
       );
-      if (!definition) return;
+      if (!definition) return false;
 
+      let applied = false;
       set((state) => {
         const existing = state.parts.find((p) => p.id === partId);
         if (!existing) return state;
+        if (
+          partId === "foundation-chassis" ||
+          partId.startsWith("foundation-") ||
+          existing.type === "Motor" ||
+          existing.type === "Wheel" ||
+          existing.type === "Battery" ||
+          existing.type === "Controller"
+        ) {
+          return state;
+        }
 
-        const candidateReplacement: RobotPart = {
-          ...existing,
-          name: definition.name,
-          type: definition.componentType,
-          structuralCatalogueId: definition.id,
-          structuralCategory: definition.category,
-          structuralVisualShape: definition.visualShape,
-          meshAssetId: undefined,
-          meshTransform: undefined,
-          collisionConfig: undefined,
-          importedEngineering: undefined,
-          customInertiaKgM2: undefined,
-          electricalCatalogueId: undefined,
-          electrical: undefined,
-          electricalSpec: undefined,
-          size: [
-            definition.dimensions.length,
-            definition.dimensions.height,
-            definition.dimensions.width,
-          ] as [number, number, number],
-          color: definition.color,
-          mass: definition.massKg,
-          massKg: definition.massKg,
-          geometry: structuredClone(definition.geometry),
-          engineeringSpec: structuredClone(definition.engineeringSpec),
-        };
-
-        const replacementImpact = evaluateComponentReplacementImpact({
+        const plan = prepareStructuralPartReplacement({
           originalPart: existing,
-          candidateReplacement,
+          definition,
           parts: state.parts,
           connections: state.connections,
           foundation: state.foundation,
         });
 
-        const updatedParts = state.parts.map((part) =>
-          part.id === partId ? candidateReplacement : part
-        );
-
-        // Re-align child connections whose interfaces exist cleanly on the replacement part
-        const replacementInterfaces = resolvePartMountingInterfaces(
-          candidateReplacement,
-          state.foundation
-        );
-        const nextConnections = state.connections.map((conn) => {
-          const parentId = conn.parentId ?? conn.sourceId;
-          const childId = conn.childId ?? conn.targetId;
-          if (parentId !== partId || conn.type !== "Mechanical") return conn;
-          const childPart = updatedParts.find((p) => p.id === childId);
-          if (!childPart) return conn;
-
-          const childInterfaces = resolvePartMountingInterfaces(
-            childPart,
-            state.foundation
-          );
-          const matchedParentIface =
-            replacementInterfaces.find((i) => i.id === conn.parentMountPointId) ??
-            replacementInterfaces[0];
-          const matchedChildIface =
-            childInterfaces.find((i) => i.id === conn.childMountPointId) ??
-            childInterfaces[0];
-
-          if (!matchedParentIface || !matchedChildIface) return conn;
-
-          const childImpact = replacementImpact.affectedChildren.find(
-            (item) => item.childId === childId
-          );
-          // Re-align relative offset cleanly for valid/compatible or warning attachments
-          if (childImpact?.evaluation.status !== "incompatible") {
-            const attached = computeAttachedChildTransform(
-              candidateReplacement,
-              matchedParentIface,
-              childPart,
-              matchedChildIface
-            );
-            return {
-              ...conn,
-              parentMountPointId: matchedParentIface.id,
-              childMountPointId: matchedChildIface.id,
-              relativePosition: attached.relativePosition,
-              relativeRotation:
-                childPart.type === "Motor"
-                  ? conn.relativeRotation
-                  : attached.relativeRotation,
-            };
-          }
-          return {
-            ...conn,
-            parentMountPointId: matchedParentIface.id,
-          };
-        });
-
         let warningMessage: string | null = null;
-        if (replacementImpact.brokenCount > 0) {
-          const brokenNames = replacementImpact.affectedChildren
+        if (plan.replacementImpact.brokenCount > 0) {
+          const brokenNames = plan.replacementImpact.affectedChildren
             .filter((c) => c.evaluation.status === "incompatible")
             .map((c) => c.childName)
             .join(", ");
           warningMessage = `Replacing ${existing.name} with ${definition.name} breaks mount compatibility for: ${brokenNames}. Inspect attachment diagnostics.`;
-        } else if (replacementImpact.warningCount > 0) {
-          warningMessage = `Replaced ${existing.name} with ${definition.name}; ${replacementImpact.warningCount} child attachment(s) carry sizing/fit advisories.`;
+        } else if (!plan.parentCompatible && plan.parentIssue) {
+          warningMessage = `Replacing ${existing.name} with ${definition.name} has parent mount warning: ${plan.parentIssue}`;
+        } else if (plan.replacementImpact.warningCount > 0) {
+          warningMessage = `Replaced ${existing.name} with ${definition.name}; ${plan.replacementImpact.warningCount} child attachment(s) carry sizing/fit advisories.`;
         }
 
         const sanitized = sanitizeAssemblyGraph({
-          parts: updatedParts,
-          connections: nextConnections,
+          parts: plan.parts,
+          connections: plan.connections,
           electricalConnections: state.electricalConnections,
           foundation: state.foundation,
           foundationId: state.foundationId,
@@ -1061,13 +990,15 @@ export function createPartsSlice(
           selectedElectricalPinId: state.selectedElectricalPinId,
         });
 
+        applied = true;
         return {
           ...sanitized,
           parts: syncAssemblyTransforms(sanitized.parts, sanitized.connections),
-          selectedStructuralCatalogueId: structuralId,
           lastReplacementWarning: warningMessage,
         };
       });
+
+      return applied;
     },
 
     duplicatePart: (partId) => {

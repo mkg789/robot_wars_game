@@ -1,6 +1,9 @@
 import { validateElectricalAssembly } from "../../electrical/logic/electricalValidation";
 import { resolvePartElectricalSpec } from "../../electrical/logic/electricalComponentAdapters";
-import type { ElectricalConnection } from "../../electrical/types/electrical.types";
+import type {
+  ElectricalConnection,
+  ElectricalValidationReport,
+} from "../../electrical/types/electrical.types";
 import type { RobotPart } from "../../robot-builder/types/robot.types";
 import type {
   SensorAvailabilityStatus,
@@ -51,20 +54,23 @@ export function resolveRobotSensors(params: {
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly trippedFuseIds?: readonly string[];
   readonly isBatteryCutoff?: boolean;
+  readonly electricalReport?: ElectricalValidationReport;
 }): readonly SensorDescriptor[] {
   const {
     parts,
     electricalConnections = [],
     trippedFuseIds,
     isBatteryCutoff = false,
+    electricalReport,
   } = params;
   const hasAnyElectricalWiring = electricalConnections.length > 0;
   const validationReport = hasAnyElectricalWiring
-    ? validateElectricalAssembly({
+    ? (electricalReport ??
+      validateElectricalAssembly({
         parts,
         electricalConnections,
         trippedFuseIds,
-      })
+      }))
     : null;
 
   const descriptors: SensorDescriptor[] = [];

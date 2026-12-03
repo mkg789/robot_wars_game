@@ -233,7 +233,7 @@ function getRequiredAssignmentMessage(side: DrivetrainSide, count: number) {
 
 function isValidAssignment(
   assignment: DrivetrainAssignment,
-  assemblies: PoweredWheelAssembly[]
+  assemblies: readonly PoweredWheelAssembly[]
 ): boolean {
   return assemblies.some(
     (assembly) =>
@@ -246,15 +246,14 @@ export function validateDrivetrain(
   configuration: DrivetrainConfiguration,
   parts: readonly RobotPart[],
   connections: readonly RobotConnection[],
-  foundation: FoundationConfig | null
+  foundation: FoundationConfig | null,
+  precomputedAssemblies?: readonly PoweredWheelAssembly[]
 ): DrivetrainValidation {
   const errors = new Set<string>();
   const requiredCount = getDrivetrainSlotCount(configuration.type);
-  const assemblies = getPoweredWheelAssemblies(
-    parts,
-    connections,
-    foundation
-  );
+  const assemblies =
+    precomputedAssemblies ??
+    getPoweredWheelAssemblies(parts, connections, foundation);
   const motorsById = new Map(
     parts.filter((part) => part.type === "Motor").map((part) => [part.id, part])
   );

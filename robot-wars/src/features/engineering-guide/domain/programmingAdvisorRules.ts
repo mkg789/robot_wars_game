@@ -336,6 +336,7 @@ export function evaluateProgramActuatorCompatibility(params: {
   readonly foundation: FoundationConfig | null;
   readonly drivetrain: DrivetrainConfiguration | null;
   readonly trippedFuseIds?: readonly string[];
+  readonly precomputedSnapshot?: import("./wholeRobotSnapshot").PrecomputedEngineeringSnapshot;
 }): readonly EngineeringFinding[] {
   const {
     program,
@@ -345,6 +346,7 @@ export function evaluateProgramActuatorCompatibility(params: {
     foundation,
     drivetrain,
     trippedFuseIds,
+    precomputedSnapshot,
   } = params;
   if (parts.length === 0) {
     return [];
@@ -363,17 +365,16 @@ export function evaluateProgramActuatorCompatibility(params: {
   const mutableConnections = [...connections];
 
   const drivetrainValid = drivetrain
-    ? validateDrivetrain(drivetrain, mutableParts, mutableConnections, foundation)
+    ? (precomputedSnapshot?.getDrivetrainValidation() ??
+      validateDrivetrain(drivetrain, mutableParts, mutableConnections, foundation))
     : {
         isValid: false,
         errors: ["No differential drivetrain mapping configured."],
       };
 
-  const poweredAssemblies = getPoweredWheelAssemblies(
-    mutableParts,
-    mutableConnections,
-    foundation
-  );
+  const poweredAssemblies =
+    precomputedSnapshot?.getPoweredWheelAssemblies() ??
+    getPoweredWheelAssemblies(mutableParts, mutableConnections, foundation);
 
   if (!drivetrainValid.isValid || poweredAssemblies.length === 0) {
     findings.push({
@@ -428,11 +429,13 @@ export function evaluateProgramActuatorCompatibility(params: {
 
   // When electrical wiring is present, verify programmed drivetrain motors can energize
   if (electricalConnections.length > 0 && drivetrain) {
-    const elecReport = validateElectricalAssembly({
-      parts,
-      electricalConnections,
-      trippedFuseIds,
-    });
+    const elecReport =
+      precomputedSnapshot?.getElectricalReport() ??
+      validateElectricalAssembly({
+        parts,
+        electricalConnections,
+        trippedFuseIds,
+      });
     const consumerStates = elecReport.powerAnalysis?.consumerStates;
     if (consumerStates) {
       const assignedMotorIds = Array.from(

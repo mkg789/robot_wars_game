@@ -37,11 +37,13 @@ export class ElectricalGuideAdapter implements EngineeringDomainAnalyzerPort {
 
   analyze(input: EngineeringGuideInput): readonly EngineeringFinding[] {
     const findings: EngineeringFinding[] = [];
-    const report = validateElectricalAssembly({
-      parts: input.parts,
-      electricalConnections: input.electricalConnections,
-      trippedFuseIds: input.trippedFuseIds,
-    });
+    const report =
+      input.precomputedSnapshot?.getElectricalReport() ??
+      validateElectricalAssembly({
+        parts: input.parts,
+        electricalConnections: input.electricalConnections,
+        trippedFuseIds: input.trippedFuseIds,
+      });
 
     for (const diag of report.diagnostics) {
       const mapped = mapElectricalDiagnostic(diag);

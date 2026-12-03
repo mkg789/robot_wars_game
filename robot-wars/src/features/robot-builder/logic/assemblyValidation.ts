@@ -1,5 +1,9 @@
 import { Euler, Vector3 } from "three";
-import { resolveMotorMechanicalSupport, validateDrivetrain } from "./drivetrain";
+import {
+  resolveMotorMechanicalSupport,
+  validateDrivetrain,
+  type DrivetrainValidation,
+} from "./drivetrain";
 import { getPartBoundingExtents, getPartCylinderDimensions } from "./geometryAdapters";
 import { getMeshAssetRecord } from "./meshAssetRegistry";
 import {
@@ -309,6 +313,8 @@ export function validateRobotAssembly(params: {
   readonly foundation: FoundationConfig | null;
   readonly drivetrain?: DrivetrainConfiguration | null;
   readonly electricalConnections?: readonly ElectricalConnection[];
+  readonly precomputedElectricalReport?: ElectricalValidationReport | null;
+  readonly precomputedDrivetrainValidation?: DrivetrainValidation | null;
 }): AssemblyValidationReport {
   const {
     parts,
@@ -316,8 +322,11 @@ export function validateRobotAssembly(params: {
     foundation,
     drivetrain,
     electricalConnections = [],
+    precomputedElectricalReport,
+    precomputedDrivetrainValidation,
   } = params;
   const diagnostics: AssemblyDiagnostic[] = [];
+  const emittedMotorMountChecks = new Set<string>();
   const partMap = new Map(parts.map((part) => [part.id, part]));
 
   const pushDiagnostic = (diag: AssemblyDiagnostic) => {
@@ -843,6 +852,7 @@ export function validateRobotAssembly(params: {
           });
           for (const check of mountEval.checks) {
             if (check.status === "warning" || check.status === "error") {
+              emittedMotorMountChecks.add(`${part.id}:${check.id}`);
               pushDiagnostic({
                 id: `${check.id}-${part.id}`,
                 severity: check.status === "error" ? "error" : "warning",
@@ -1078,6 +1088,9 @@ export function validateRobotAssembly(params: {
         });
 
         for (const check of compat.checks) {
+          if (emittedMotorMountChecks.has(`${childPart.id}:${check.id}`)) {
+            continue;
+          }
           if (check.status === "error") {
             pushDiagnostic({
               id: `compat-${conn.id}-${check.id}`,
@@ -1204,7 +1217,9 @@ export function validateRobotAssembly(params: {
     const hasAnyAssignment =
       drivetrain.left.some(Boolean) || drivetrain.right.some(Boolean);
     if (hasMotorsOrWheels || hasAnyAssignment) {
-      const dv = validateDrivetrain(drivetrain, parts, connections, foundation);
+      const dv =
+        precomputedDrivetrainValidation ??
+        validateDrivetrain(drivetrain, parts, connections, foundation);
       if (!dv.isValid) {
         const referencesMissingPart = dv.errors.some((e) =>
           e.includes("no longer installed")
@@ -1283,10 +1298,13 @@ export function validateRobotAssembly(params: {
     }
   }
 
-  const electricalReport = validateElectricalAssembly({
-    parts,
-    electricalConnections,
-  });
+  const electricalReport =
+    precomputedElectricalReport !== undefined
+      ? precomputedElectricalReport ?? undefined
+      : validateElectricalAssembly({
+          parts,
+          electricalConnections,
+        });
 
   return {
     isValid: errors.length === 0,

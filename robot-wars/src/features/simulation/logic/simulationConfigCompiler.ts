@@ -14,9 +14,12 @@ import {
   resolveWheelEngineeringSpec,
 } from "../../robot-builder/logic/engineeringAdapters";
 import { resolvePartElectricalSpec } from "../../electrical/logic/electricalComponentAdapters";
-import type { ElectricalConnection } from "../../electrical/types/electrical.types";
+import type {
+  ElectricalConnection,
+  ElectricalValidationReport,
+} from "../../electrical/types/electrical.types";
 import { resolveWheelDimensions } from "../../robot-builder/logic/geometryAdapters";
-import { resolveAssemblyMass } from "../../robot-builder/logic/massResolvers";
+import { resolveAssemblyMass, type AssemblyMassResolution } from "../../robot-builder/logic/massResolvers";
 import {
   compileRobotInertiaProfile,
   type RobotInertiaProfile,
@@ -28,6 +31,7 @@ import {
 import {
   getDrivetrainSlotCount,
   validateDrivetrain,
+  type DrivetrainValidation,
 } from "../../robot-builder/logic/drivetrain";
 import type {
   DrivetrainConfiguration,
@@ -55,6 +59,9 @@ export interface CompileSimulationConfigOptions {
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly stabilityProfile?: RobotStabilityProfile;
   readonly inertiaProfile?: RobotInertiaProfile;
+  readonly assemblyMass?: AssemblyMassResolution;
+  readonly drivetrainValidation?: DrivetrainValidation;
+  readonly electricalReport?: ElectricalValidationReport;
 }
 
 function isCompileOptions(
@@ -82,6 +89,9 @@ export function compileSimulationConfig(
   let electricalConnections: readonly ElectricalConnection[] | undefined;
   let stabilityProfile: RobotStabilityProfile | undefined;
   let inertiaProfile: RobotInertiaProfile | undefined;
+  let precomputedMass: AssemblyMassResolution | undefined;
+  let precomputedDrivetrainValidation: DrivetrainValidation | undefined;
+  let precomputedElectricalReport: ElectricalValidationReport | undefined;
 
   if (isCompileOptions(partsOrOptions)) {
     parts = partsOrOptions.parts;
@@ -91,6 +101,9 @@ export function compileSimulationConfig(
     electricalConnections = partsOrOptions.electricalConnections;
     stabilityProfile = partsOrOptions.stabilityProfile;
     inertiaProfile = partsOrOptions.inertiaProfile;
+    precomputedMass = partsOrOptions.assemblyMass;
+    precomputedDrivetrainValidation = partsOrOptions.drivetrainValidation;
+    precomputedElectricalReport = partsOrOptions.electricalReport;
   } else {
     parts = partsOrOptions;
     connections = connectionsArg ?? [];
@@ -192,12 +205,14 @@ export function compileSimulationConfig(
 
   // Foundation mount validation when foundation is present
   if (foundation && parts.some((p) => p.id === "foundation-chassis")) {
-    const drivetrainValidation = validateDrivetrain(
-      drivetrain,
-      parts as RobotPart[],
-      connections as RobotConnection[],
-      foundation
-    );
+    const drivetrainValidation =
+      precomputedDrivetrainValidation ??
+      validateDrivetrain(
+        drivetrain,
+        parts as RobotPart[],
+        connections as RobotConnection[],
+        foundation
+      );
     if (!drivetrainValidation.isValid) {
       for (const err of drivetrainValidation.errors) {
         errors.push(`Drivetrain validation error: ${err}`);
@@ -206,7 +221,7 @@ export function compileSimulationConfig(
   }
 
   // 4. Mass Resolution
-  const assemblyMass = resolveAssemblyMass(parts);
+  const assemblyMass = precomputedMass ?? resolveAssemblyMass(parts);
   const totalMassKg = assemblyMass.totalMassKg;
 
   if (totalMassKg <= 0 || !Number.isFinite(totalMassKg)) {
@@ -550,6 +565,7 @@ export function compileSimulationConfig(
     parts,
     electricalConnections,
     compiledMotors,
+    electricalReport: precomputedElectricalReport,
   });
   if (compiledElectrical?.unmappedWarnings.length) {
     warnings.push(...compiledElectrical.unmappedWarnings);

@@ -227,7 +227,7 @@ export type RobotStore = {
   replaceStructuralPart: (
     partId: string,
     structuralId: StructuralCatalogueId
-  ) => void;
+  ) => boolean;
   duplicatePart: (partId: string) => string | null;
   attachPart: (
     childId: string,
@@ -253,6 +253,10 @@ export type RobotStore = {
     motorCatalogueId?: MotorCatalogueId
   ) => string | null;
   replaceMotor: (zoneId: string) => void;
+  replaceDrivetrainMotors: (
+    motorIds: readonly string[],
+    motorCatalogueId: MotorCatalogueId
+  ) => boolean;
   removeMotor: (zoneId: string) => void;
   rotateMotor: (zoneId: string, rotationY?: number) => void;
   selectWheelCatalogueItem: (wheelId: WheelCatalogueId) => void;
@@ -388,6 +392,7 @@ export type DrivetrainSliceKeys =
   | "placeMotor"
   | "mountMotorToParent"
   | "replaceMotor"
+  | "replaceDrivetrainMotors"
   | "removeMotor"
   | "rotateMotor"
   | "selectWheelCatalogueItem"

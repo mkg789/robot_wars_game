@@ -25,11 +25,16 @@ export {
   resolvePartMountingInterfaces,
 } from "./logic/mountingInterfaces";
 export {
+  buildReplacementMotorPart,
+  prepareStructuralPartReplacement,
+  realignMotorWheelConnections,
   reanchorMountedChildrenOnParentResize,
   sanitizeAssemblyGraph,
+  syncAssemblyTransforms,
   syncImportedPartFromSize,
   type AssemblyGraphStateInput,
   type SanitizedAssemblyGraphResult,
+  type StructuralReplacementPlan,
 } from "./logic/assemblyGraphSanitizer";
 export {
   getMotorShaftMountOffset,
@@ -119,6 +124,12 @@ export type {
   ComponentType,
   RobotConnection,
   RobotPart,
+  StructuralCatalogueId,
+  MotorCatalogueId,
+  WheelCatalogueId,
+  StructuralDefinition,
+  MotorDefinition,
+  WheelDefinition,
 } from "./types/robot.types";
 export type {
   BatteryEngineeringSpec,
@@ -129,3 +140,7 @@ export type {
   StructuralEngineeringSpec,
   WheelEngineeringSpec,
 } from "./types/engineering.types";
+
+export { structuralCatalogue } from "./data/structuralCatalogue";
+export { motorCatalogue } from "./data/motorCatalogue";
+export { wheelCatalogue } from "./data/wheelCatalogue";

@@ -3459,3 +3459,163 @@
   border-color: #991b1b;
   color: #fecaca;
 }
+
+.eng-chat-toggle-btn {
+  border-color: #2563eb;
+  color: #93c5fd;
+}
+
+.eng-chat-toggle-btn.active {
+  background: #1e3a8a;
+  color: #dbeafe;
+}
+
+.eng-chat-panel {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #0b1322;
+  border: 1px solid #1d4ed8;
+  display: grid;
+  gap: 6px;
+}
+
+.eng-chat-thread {
+  display: grid;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.eng-chat-msg {
+  padding: 6px 7px;
+  border-radius: 5px;
+  display: grid;
+  gap: 4px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+}
+
+.eng-chat-msg.user {
+  background: #172554;
+  border-color: #1e40af;
+}
+
+.eng-chat-msg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.eng-chat-clarification {
+  margin: 0;
+  font-size: 9px;
+  color: #fde68a;
+  font-style: italic;
+}
+
+.eng-chat-epistemic {
+  display: grid;
+  gap: 4px;
+}
+
+.eng-chat-epistemic-group {
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #0b1120;
+  border: 1px solid #1e293b;
+}
+
+.eng-chat-epistemic-group.verified {
+  border-color: #14532d;
+}
+
+.eng-chat-epistemic-group.assumption {
+  border-color: #854d0e;
+}
+
+.eng-chat-epistemic-group.unavailable {
+  border-color: #7f1d1d;
+}
+
+.eng-chat-epistemic-tag {
+  display: block;
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+  margin-bottom: 2px;
+}
+
+.eng-chat-alternatives {
+  display: grid;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.eng-chat-alt-card {
+  padding: 6px;
+  border-radius: 4px;
+  background: #0b1120;
+  border: 1px solid #334155;
+  display: grid;
+  gap: 3px;
+}
+
+.eng-chat-alt-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.eng-chat-alt-title {
+  font-size: 10px;
+  color: #f8fafc;
+}
+
+.eng-chat-alt-meta {
+  font-size: 9px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.eng-chat-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.eng-chat-prompt-chip {
+  font-size: 9px;
+  padding: 2px 6px;
+}
+
+.eng-chat-form {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.eng-chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  font-size: 10px;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.eng-chat-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.eng-chat-send-btn {
+  border-color: #3b82f6;
+  color: #bfdbfe;
+}

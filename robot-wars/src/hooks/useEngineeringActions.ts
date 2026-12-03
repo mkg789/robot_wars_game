@@ -3,12 +3,15 @@ import {
   computeAssemblyActionFingerprint,
   createRobotStoreActionPort,
   defaultEngineeringActionRegistry,
+  defaultEngineeringConversationEngine,
   executeApprovedEngineeringAction,
   suggestFindingSolution,
   type EngineeringAction,
   type EngineeringActionContext,
   type EngineeringActionProposal,
   type EngineeringActionResult,
+  type EngineeringConversationMessage,
+  type EngineeringConversationState,
   type EngineeringFindingSolution,
 } from "../features/engineering-actions/engineeringActionsApi";
 import type {
@@ -29,6 +32,7 @@ export interface UseEngineeringActionsResult {
     Record<string, readonly EngineeringAction[]>
   >;
   readonly activeSolution: EngineeringFindingSolution | null;
+  readonly activeConversation: EngineeringConversationState | null;
   readonly activeProposal: EngineeringActionProposal | null;
   readonly lastActionResult: EngineeringActionResult | null;
   readonly isActiveProposalStale: boolean;
@@ -36,6 +40,13 @@ export interface UseEngineeringActionsResult {
     finding: EngineeringFinding
   ) => EngineeringFindingSolution | null;
   readonly dismissSolution: () => void;
+  readonly openConversation: (finding: EngineeringFinding) => void;
+  readonly closeConversation: () => void;
+  readonly sendConversationMessage: (
+    finding: EngineeringFinding,
+    question: string
+  ) => EngineeringConversationMessage | null;
+  readonly refreshConversationContext: (finding: EngineeringFinding) => void;
   readonly requestActionPreview: (
     finding: EngineeringFinding,
     actionId: string
@@ -112,6 +123,11 @@ export function useEngineeringActions(
 
   const [activeSolution, setActiveSolution] =
     useState<EngineeringFindingSolution | null>(null);
+  const [conversationsByFindingId, setConversationsByFindingId] = useState<
+    Readonly<Record<string, EngineeringConversationState>>
+  >({});
+  const [activeConversationFindingId, setActiveConversationFindingId] =
+    useState<string | null>(null);
   const [activeProposal, setActiveProposal] =
     useState<EngineeringActionProposal | null>(null);
   const [lastActionResult, setLastActionResult] =
@@ -120,6 +136,15 @@ export function useEngineeringActions(
   const isActiveProposalStale = Boolean(
     activeProposal && activeProposal.stateFingerprint !== currentFingerprint
   );
+
+  const activeConversation = useMemo<EngineeringConversationState | null>(() => {
+    if (!activeConversationFindingId) return null;
+    const conv = conversationsByFindingId[activeConversationFindingId];
+    if (!conv) return null;
+    const isStale =
+      conv.isStale || conv.contextFingerprint !== currentFingerprint;
+    return isStale === conv.isStale ? conv : { ...conv, isStale: true };
+  }, [activeConversationFindingId, conversationsByFindingId, currentFingerprint]);
 
   const requestSolution = useCallback(
     (finding: EngineeringFinding) => {
@@ -160,6 +185,114 @@ export function useEngineeringActions(
     [allowAutomaticActions, enabled, storePort]
   );
 
+  const openConversation = useCallback(
+    (finding: EngineeringFinding) => {
+      if (!enabled) return;
+      if (activeConversationFindingId === finding.id) {
+        setActiveConversationFindingId(null);
+        return;
+      }
+      setActiveConversationFindingId(finding.id);
+      setConversationsByFindingId((prev) => {
+        if (prev[finding.id]) return prev;
+        const created = defaultEngineeringConversationEngine.createConversation({
+          finding,
+          actionContext: storePort.getContext(),
+          report,
+          allowAutomaticActions,
+        });
+        return {
+          ...prev,
+          [finding.id]: created,
+        };
+      });
+    },
+    [
+      activeConversationFindingId,
+      allowAutomaticActions,
+      enabled,
+      report,
+      storePort,
+    ]
+  );
+
+  const closeConversation = useCallback(() => {
+    setActiveConversationFindingId(null);
+  }, []);
+
+  const sendConversationMessage = useCallback(
+    (finding: EngineeringFinding, question: string) => {
+      if (!enabled) return null;
+      const latestContext = storePort.getContext();
+      const existing =
+        conversationsByFindingId[finding.id] ??
+        defaultEngineeringConversationEngine.createConversation({
+          finding,
+          actionContext: latestContext,
+          report,
+          allowAutomaticActions,
+        });
+
+      const outcome = defaultEngineeringConversationEngine.sendMessage({
+        conversation: existing,
+        question,
+        finding,
+        actionContext: latestContext,
+        report,
+        allowAutomaticActions,
+      });
+
+      setActiveConversationFindingId(finding.id);
+      setConversationsByFindingId((prev) => ({
+        ...prev,
+        [finding.id]: outcome.conversation,
+      }));
+
+      if (outcome.openFixPreviewActionId && allowAutomaticActions) {
+        requestActionPreview(finding, outcome.openFixPreviewActionId);
+      }
+
+      return outcome.assistantMessage;
+    },
+    [
+      allowAutomaticActions,
+      conversationsByFindingId,
+      enabled,
+      report,
+      requestActionPreview,
+      storePort,
+    ]
+  );
+
+  const refreshConversationContext = useCallback(
+    (finding: EngineeringFinding) => {
+      if (!enabled) return;
+      const latestContext = storePort.getContext();
+      setConversationsByFindingId((prev) => {
+        const existing =
+          prev[finding.id] ??
+          defaultEngineeringConversationEngine.createConversation({
+            finding,
+            actionContext: latestContext,
+            report,
+            allowAutomaticActions,
+          });
+        const refreshed = defaultEngineeringConversationEngine.refreshContext({
+          conversation: existing,
+          finding,
+          actionContext: latestContext,
+          report,
+          allowAutomaticActions,
+        });
+        return {
+          ...prev,
+          [finding.id]: refreshed,
+        };
+      });
+    },
+    [allowAutomaticActions, enabled, report, storePort]
+  );
+
   const approveActiveProposal = useCallback(() => {
     if (!enabled || !allowAutomaticActions || !activeProposal) return null;
 
@@ -173,6 +306,7 @@ export function useEngineeringActions(
     if (result.status === "applied") {
       setActiveProposal(null);
       setActiveSolution(null);
+      setActiveConversationFindingId(null);
       onRefreshGuide?.();
     }
     return result;
@@ -195,11 +329,16 @@ export function useEngineeringActions(
   return {
     actionsByFindingId,
     activeSolution,
+    activeConversation,
     activeProposal,
     lastActionResult,
     isActiveProposalStale,
     requestSolution,
     dismissSolution,
+    openConversation,
+    closeConversation,
+    sendConversationMessage,
+    refreshConversationContext,
     requestActionPreview,
     approveActiveProposal,
     cancelActiveProposal,

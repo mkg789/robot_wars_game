@@ -38,12 +38,17 @@ export class MechanicalGuideAdapter implements EngineeringDomainAnalyzerPort {
     const connections = [...input.connections];
     const findings: EngineeringFinding[] = [];
 
-    const assemblyReport = validateRobotAssembly({
-      parts,
-      connections,
-      foundation: input.foundation,
-      drivetrain: input.drivetrain,
-    });
+    const snapshot = input.precomputedSnapshot;
+
+    const assemblyReport =
+      snapshot?.getAssemblyReport() ??
+      validateRobotAssembly({
+        parts,
+        connections,
+        foundation: input.foundation,
+        drivetrain: input.drivetrain,
+        precomputedElectricalReport: null,
+      });
 
     for (const diag of assemblyReport.diagnostics) {
       const verificationStatus: EngineeringVerificationStatus =
@@ -77,12 +82,14 @@ export class MechanicalGuideAdapter implements EngineeringDomainAnalyzerPort {
       (diag) => diag.code === "drivetrain-invalid"
     );
     if (input.drivetrain && !hasAssemblyDrivetrainDiagnostic) {
-      const drivetrainValidation = validateDrivetrain(
-        input.drivetrain,
-        parts,
-        connections,
-        input.foundation
-      );
+      const drivetrainValidation =
+        snapshot?.getDrivetrainValidation() ??
+        validateDrivetrain(
+          input.drivetrain,
+          parts,
+          connections,
+          input.foundation
+        );
       for (let i = 0; i < drivetrainValidation.errors.length; i += 1) {
         const errorMsg = drivetrainValidation.errors[i];
         findings.push({
@@ -103,7 +110,7 @@ export class MechanicalGuideAdapter implements EngineeringDomainAnalyzerPort {
       }
     }
 
-    const massResolution = resolveAssemblyMass(parts);
+    const massResolution = snapshot?.getMassResolution() ?? resolveAssemblyMass(parts);
     for (const invalid of massResolution.invalidComponents) {
       findings.push({
         id: `mech:invalid-mass:${invalid.partId ?? invalid.partName ?? "unknown"}`,
@@ -124,22 +131,24 @@ export class MechanicalGuideAdapter implements EngineeringDomainAnalyzerPort {
       });
     }
 
-    const stabilityProfile = compileRobotStabilityProfile(
-      parts,
-      connections,
-      input.drivetrain
-    );
-    const performanceProfile = compileRobotPerformanceProfile(
-      parts,
-      connections,
-      input.drivetrain,
-      stabilityProfile
-    );
-    const inertiaProfile = compileRobotInertiaProfile(
-      parts,
-      input.drivetrain,
-      stabilityProfile.centerOfMass
-    );
+    const stabilityProfile =
+      snapshot?.getStabilityProfile() ??
+      compileRobotStabilityProfile(parts, connections, input.drivetrain);
+    const performanceProfile =
+      snapshot?.getPerformanceProfile() ??
+      compileRobotPerformanceProfile(
+        parts,
+        connections,
+        input.drivetrain,
+        stabilityProfile
+      );
+    const inertiaProfile =
+      snapshot?.getInertiaProfile() ??
+      compileRobotInertiaProfile(
+        parts,
+        input.drivetrain,
+        stabilityProfile.centerOfMass
+      );
 
     if (parts.length > 0) {
       for (const subsystem of assemblyReport.subsystems) {
@@ -357,6 +366,7 @@ export class MechanicalGuideAdapter implements EngineeringDomainAnalyzerPort {
           foundation: input.foundation,
           drivetrain: input.drivetrain,
           assemblyDiagnostics: assemblyReport.diagnostics,
+          poweredAssemblies: snapshot?.getPoweredWheelAssemblies(),
         }),
         ...evaluateMechanicalPerformanceAdvice({
           parts,
