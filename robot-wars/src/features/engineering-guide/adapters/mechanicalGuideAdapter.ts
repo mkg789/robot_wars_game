@@ -133,7 +133,7 @@ export class MechanicalGuideAdapter implements EngineeringDomainAnalyzerPort {
 
     const stabilityProfile =
       snapshot?.getStabilityProfile() ??
-      compileRobotStabilityProfile(parts, connections, input.drivetrain);
+      compileRobotStabilityProfile(parts, connections, input.drivetrain, input.foundation);
     const performanceProfile =
       snapshot?.getPerformanceProfile() ??
       compileRobotPerformanceProfile(

@@ -14,7 +14,7 @@
  * NOTE: Pure, deterministic utility with zero external dependencies (no React, Three.js, Zustand, or DOM).
  */
 
-export type MassResolutionSource = "massKg" | "legacy-mass" | "none";
+export type MassResolutionSource = "massKg" | "legacy-mass" | "datum-anchor" | "none";
 
 export type MassResolutionFailureReason =
   | "missing"
@@ -27,6 +27,7 @@ export interface MassSource {
   readonly name?: string;
   readonly massKg?: number | null;
   readonly mass?: number | null;
+  readonly isDatumAnchor?: boolean;
 }
 
 export type ComponentMassResolution = {
@@ -80,6 +81,17 @@ function classifyFailureReason(
 export function resolveComponentMass(part: MassSource): ComponentMassResolution {
   const partName = part.name ?? part.id ?? "Unknown Component";
   const partId = part.id;
+
+  if (part.isDatumAnchor) {
+    return {
+      partId,
+      partName,
+      isValid: true,
+      massKg: 0,
+      rawValue: 0,
+      source: "datum-anchor",
+    };
+  }
 
   // 1. Check canonical massKg
   const hasMassKg = part.massKg !== undefined && part.massKg !== null;
@@ -205,4 +217,28 @@ export function resolveAssemblyMass(
     invalidComponents,
     warnings,
   };
+}
+
+/**
+ * Computes combined mass in kg across all physical foundation parts (rails, crossmembers,
+ * base/top plates, flanges, ribs, front cover, or solid/imported chassis) without double-counting
+ * procedural datum-only anchor envelopes.
+ */
+export function resolveFoundationTotalMassKg(
+  parts: readonly (MassSource & { readonly foundationMemberRole?: string })[]
+): number {
+  let sum = 0;
+  for (const part of parts) {
+    const isFoundationPart =
+      part.id === "foundation-chassis" ||
+      part.id === "foundation-top-plate" ||
+      part.id === "foundation-front-cover" ||
+      Boolean(part.foundationMemberRole);
+    if (!isFoundationPart) continue;
+    const res = resolveComponentMass(part);
+    if (res.isValid && res.massKg > 0) {
+      sum += res.massKg;
+    }
+  }
+  return sum;
 }

@@ -10,11 +10,47 @@ export type ProceduralFoundationArchitectureId =
   | "sheet-metal-tray"
   | "hybrid";
 
-export type RailProfileKind =
-  | "square-tube"
-  | "t-slot"
+export type StructuralMaterialId =
+  | "aluminum-6061"
+  | "steel-mild"
+  | "hdpe";
+
+export type StructuralProfileKind =
+  | "solid-rectangular-bar"
+  | "hollow-square-tube"
+  | "hollow-rectangular-tube"
   | "c-channel"
+  | "t-slot"
+  | "flat-plate"
+  // Legacy profile IDs preserved for saved project backwards compatibility:
+  | "square-tube"
   | "flat-bar";
+
+export type RailProfileKind = StructuralProfileKind;
+
+export interface StructuralSectionProperties {
+  readonly materialId: StructuralMaterialId;
+  readonly materialName: string;
+  readonly densityKgM3: number;
+  readonly profile: StructuralProfileKind;
+  readonly canonicalProfile:
+    | "solid-rectangular-bar"
+    | "hollow-square-tube"
+    | "hollow-rectangular-tube"
+    | "c-channel"
+    | "t-slot"
+    | "flat-plate";
+  readonly spanLengthM: number;
+  readonly sectionWidthM: number;
+  readonly sectionHeightM: number;
+  readonly wallThicknessM: number;
+  readonly outerAreaM2: number;
+  readonly innerVoidAreaM2: number;
+  readonly crossSectionAreaM2: number;
+  readonly volumeM3: number;
+  readonly massKg: number;
+  readonly localInertiaKgM2: readonly [number, number, number];
+}
 
 export type CutoutStyle = "none" | "weight-relief" | "center-bay";
 
@@ -61,6 +97,7 @@ export interface SheetMetalFlangeConfig {
 
 export interface ProceduralFoundationConfig {
   readonly architecture: ProceduralFoundationArchitectureId;
+  readonly materialId?: StructuralMaterialId;
   readonly length: number;
   readonly width: number;
   readonly height: number;
@@ -69,6 +106,8 @@ export interface ProceduralFoundationConfig {
   readonly railProfile: RailProfileKind;
   readonly railWidth: number;
   readonly railHeight: number;
+  /** Wall thickness for hollow / channel / extrusion sections in meters */
+  readonly wallThicknessM?: number;
   readonly includeFrontRail: boolean;
   readonly includeRearRail: boolean;
   readonly includeLeftRail: boolean;

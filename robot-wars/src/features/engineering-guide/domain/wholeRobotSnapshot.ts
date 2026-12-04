@@ -112,7 +112,8 @@ export function createLazyWholeRobotSnapshot(
         stabilityProfile = compileRobotStabilityProfile(
           getMutableParts(),
           getMutableConnections(),
-          input.drivetrain
+          input.drivetrain,
+          input.foundation
         );
       }
       return stabilityProfile;

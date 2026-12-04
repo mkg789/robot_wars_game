@@ -303,8 +303,8 @@ export function resolveWheelRadius(
   return resolveWheelDimensions(part).radiusM;
 }
 
-export const DEFAULT_TOP_PLATE_THICKNESS_M = 0.02;
-export const MIN_TOP_PLATE_THICKNESS_M = 0.004;
+export const DEFAULT_TOP_PLATE_THICKNESS_M = 0.002;
+export const MIN_TOP_PLATE_THICKNESS_M = 0.001;
 export const MAX_TOP_PLATE_THICKNESS_M = 0.12;
 export const TOP_PLATE_STANDOFF_GAP_M = 0.03;
 
@@ -358,11 +358,37 @@ export function getFoundationTopSurfaceOffsetFromChassisTopM(
     : 0;
 }
 
+export const DEFAULT_FOUNDATION_RIDE_HEIGHT_M = 0;
+export const MIN_FOUNDATION_RIDE_HEIGHT_M = 0;
+export const MAX_FOUNDATION_RIDE_HEIGHT_M = 0.6;
+
+/** Clamps configured chassis vertical ride-height / ground clearance offset in meters. */
+export function clampFoundationRideHeightM(rideHeightM?: number): number {
+  if (typeof rideHeightM !== "number" || !Number.isFinite(rideHeightM) || rideHeightM <= 0) {
+    return DEFAULT_FOUNDATION_RIDE_HEIGHT_M;
+  }
+  return Math.max(
+    MIN_FOUNDATION_RIDE_HEIGHT_M,
+    Math.min(MAX_FOUNDATION_RIDE_HEIGHT_M, rideHeightM)
+  );
+}
+
+/** Resolves effective chassis vertical ride height above Y = 0 in meters. */
+export function resolveFoundationRideHeightM(
+  foundation?: Pick<FoundationConfig, "rideHeightM"> | null
+): number {
+  return clampFoundationRideHeightM(foundation?.rideHeightM);
+}
+
 /** World Y elevation of the active foundation mounting deck surface. */
 export function getFoundationTopSurfaceWorldY(
-  foundation: Pick<FoundationConfig, "height" | "includeTopPlate" | "topPlateThickness">
+  foundation: Pick<
+    FoundationConfig,
+    "height" | "rideHeightM" | "includeTopPlate" | "topPlateThickness"
+  >
 ): number {
   return (
+    resolveFoundationRideHeightM(foundation) +
     foundation.height +
     getFoundationTopSurfaceOffsetFromChassisTopM(foundation)
   );

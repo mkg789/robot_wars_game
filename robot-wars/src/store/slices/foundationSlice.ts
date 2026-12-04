@@ -31,9 +31,15 @@ import type {
   StoreSet,
 } from "../robotStore.types";
 import {
+  DEFAULT_FOUNDATION_RIDE_HEIGHT_M,
   DEFAULT_TOP_PLATE_THICKNESS_M,
+  clampFoundationRideHeightM,
   clampTopPlateThicknessM,
 } from "../../features/robot-builder/logic/geometryAdapters";
+import {
+  DEFAULT_STRUCTURAL_MATERIAL_ID,
+  clampWallThicknessM,
+} from "../../features/robot-builder/logic/structuralMaterialsProfiles";
 import {
   createEmptyDrivetrain,
   createFoundationPartsAndConnections,
@@ -50,16 +56,24 @@ export function createFoundationSlice(
   return {
     startNewBuild: () => {
       const model = foundationModels[1];
+      const procedural = createDefaultProceduralFoundationConfig("perimeter-frame", {
+        length: model.length,
+        width: model.width,
+        height: model.height,
+      });
       const foundation: FoundationConfig = {
         modelId: model.id,
         length: model.length,
         width: model.width,
         height: model.height,
+        rideHeightM: DEFAULT_FOUNDATION_RIDE_HEIGHT_M,
+        materialId: procedural.materialId ?? DEFAULT_STRUCTURAL_MATERIAL_ID,
         includeTopPlate: true,
         topPlateThickness: DEFAULT_TOP_PLATE_THICKNESS_M,
         includeFrontCover: false,
         confirmed: false,
         mode: "procedural",
+        procedural,
       };
       const builtFoundation = createFoundationPartsAndConnections(foundation);
 
@@ -105,17 +119,53 @@ export function createFoundationSlice(
       if (!model) return;
 
       set((state) => {
+        const currentProc = state.foundation?.procedural;
+        const baseProc = currentProc
+          ? {
+              ...currentProc,
+              length: model.length,
+              width: model.width,
+              height: model.height,
+              railHeight: Math.min(model.height, currentProc.railHeight),
+              crossmemberHeight: Math.min(model.height, currentProc.crossmemberHeight),
+              flanges: {
+                ...currentProc.flanges,
+                heightM: Math.min(model.height, currentProc.flanges.heightM),
+              },
+              mountingPattern: {
+                ...currentProc.mountingPattern,
+                origin: [
+                  currentProc.mountingPattern.origin[0],
+                  model.height * 0.5,
+                  currentProc.mountingPattern.origin[2],
+                ] as [number, number, number],
+                boundsLengthM: Math.max(0.1, model.length * 0.85),
+                boundsWidthM: Math.max(0.1, model.width * 0.85),
+              },
+            }
+          : createDefaultProceduralFoundationConfig("perimeter-frame", {
+              length: model.length,
+              width: model.width,
+              height: model.height,
+            });
         const foundation: FoundationConfig = {
           modelId,
           length: model.length,
           width: model.width,
           height: model.height,
+          rideHeightM:
+            state.foundation?.rideHeightM ?? DEFAULT_FOUNDATION_RIDE_HEIGHT_M,
+          materialId:
+            baseProc.materialId ??
+            state.foundation?.materialId ??
+            DEFAULT_STRUCTURAL_MATERIAL_ID,
           includeTopPlate: state.foundation?.includeTopPlate ?? true,
           topPlateThickness:
             state.foundation?.topPlateThickness ?? DEFAULT_TOP_PLATE_THICKNESS_M,
           includeFrontCover: state.foundation?.includeFrontCover ?? false,
           confirmed: false,
           mode: "procedural",
+          procedural: baseProc,
         };
         const builtFoundation = createFoundationPartsAndConnections(foundation);
         return finalizeFoundationRebuild(
@@ -202,10 +252,21 @@ export function createFoundationSlice(
           ...(options.topPlateThickness !== undefined
             ? { topPlateThickness: clampTopPlateThicknessM(options.topPlateThickness) }
             : {}),
+          ...(options.rideHeightM !== undefined
+            ? { rideHeightM: clampFoundationRideHeightM(options.rideHeightM) }
+            : {}),
         };
+        const nextProcedural =
+          state.foundation.procedural && nextOptions.materialId !== undefined
+            ? {
+                ...state.foundation.procedural,
+                materialId: nextOptions.materialId,
+              }
+            : state.foundation.procedural;
         const foundation: FoundationConfig = {
           ...state.foundation,
           ...nextOptions,
+          ...(nextProcedural ? { procedural: nextProcedural } : {}),
           confirmed: false,
         };
         const builtFoundation = createFoundationPartsAndConnections(foundation);
@@ -242,6 +303,15 @@ export function createFoundationSlice(
           ...baseProc,
           ...patch,
           architecture: baseArch,
+          materialId:
+            patch.materialId ??
+            baseProc.materialId ??
+            current?.materialId ??
+            DEFAULT_STRUCTURAL_MATERIAL_ID,
+          wallThicknessM:
+            patch.wallThicknessM !== undefined
+              ? clampWallThicknessM(patch.wallThicknessM)
+              : baseProc.wallThicknessM,
           length: nextLength,
           width: nextWidth,
           height: nextHeight,
@@ -267,6 +337,9 @@ export function createFoundationSlice(
           length: nextLength,
           width: nextWidth,
           height: nextHeight,
+          rideHeightM:
+            current?.rideHeightM ?? DEFAULT_FOUNDATION_RIDE_HEIGHT_M,
+          materialId: nextProcedural.materialId,
           includeTopPlate:
             baseArch === "flat-plate" || baseArch === "sheet-metal-tray" || baseArch === "hybrid"
               ? false

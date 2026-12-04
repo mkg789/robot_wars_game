@@ -9,10 +9,15 @@
 
 import type {
   DrivetrainConfiguration,
+  FoundationConfig,
   RobotConnection,
   RobotPart,
 } from "../types/robot.types";
-import { resolveWheelDimensions } from "./geometryAdapters";
+import {
+  getPartBoundingExtents,
+  resolveFoundationRideHeightM,
+  resolveWheelDimensions,
+} from "./geometryAdapters";
 import { resolveComponentMass } from "./massResolvers";
 import { STANDARD_GRAVITY_MPS2 } from "./robotConstants";
 
@@ -155,15 +160,208 @@ export type StaticStabilityProfile = {
   rightStabilityMarginM?: number;
   /** Minimum perpendicular distance from projected CoM to any polygon edge in meters (m) */
   minimumStabilityMarginM?: number;
+  /** Physical wheel-contact and lowest-chassis ground clearance analysis */
+  groundClearance: GroundClearanceAnalysis;
   validity: CalculationValidity;
   assumptions: string[];
   warnings: string[];
 };
 
+export type GroundClearanceStatus = "clear" | "tight" | "penetrating" | "no-wheels";
+
+export interface GroundClearanceAnalysis {
+  /** World Y coordinate of the active floor / wheel-contact ground plane in meters */
+  readonly groundPlaneY: number;
+  readonly groundReference: "wheel-contact" | "floor-origin";
+  /** Lowest wheel tread contact Y in world coordinates (null if no valid wheels) */
+  readonly wheelGroundContactY: number | null;
+  readonly hasWheelGroundContact: boolean;
+  /** Lowest physical chassis / foundation structural point in world Y */
+  readonly lowestChassisPointY: number | null;
+  readonly lowestChassisPartId?: string;
+  readonly lowestChassisPartName?: string;
+  /** Lowest non-wheel robot part point in world Y */
+  readonly lowestRobotPartY: number | null;
+  /** Lowest chassis point minus ground plane Y (negative indicates ground penetration) */
+  readonly chassisGroundClearanceM: number | null;
+  /** Minimum clearance across all non-wheel robot components relative to ground plane */
+  readonly minPartGroundClearanceM: number | null;
+  readonly configuredRideHeightM: number;
+  readonly isPenetratingGround: boolean;
+  readonly groundPenetrationM: number;
+  readonly status: GroundClearanceStatus;
+  readonly warnings: readonly string[];
+}
+
 export type RobotStabilityProfile = StaticStabilityProfile;
 
 /** Minimum margin in meters to be classified as fully stable (below this is marginal) */
 export const MARGINAL_STABILITY_THRESHOLD_M = 0.05; // 50 mm
+
+function computePartWorldMinY(part: RobotPart): number {
+  const extents = getPartBoundingExtents(part);
+  const [hx, hy, hz] = [extents[0] * 0.5, extents[1] * 0.5, extents[2] * 0.5];
+  const [rx, ry, rz] = part.rotation ?? [0, 0, 0];
+  if (rx === 0 && ry === 0 && rz === 0) {
+    return (part.position?.[1] ?? 0) - hy;
+  }
+  const cx = Math.cos(rx), sx = Math.sin(rx);
+  const cy = Math.cos(ry), sy = Math.sin(ry);
+  const cz = Math.cos(rz), sz = Math.sin(rz);
+  const ae = cx * cz, af = cx * sz, be = sx * cz, bf = sx * sz;
+  // Middle row of R = Rx * Ry * Rz maps local [x, y, z] onto world Y
+  const r10 = af + be * sy;
+  const r11 = ae - bf * sy;
+  const r12 = -sx * cy;
+  const worldHy = Math.abs(r10) * hx + Math.abs(r11) * hy + Math.abs(r12) * hz;
+  return (part.position?.[1] ?? 0) - worldHy;
+}
+
+function computeWheelBottomY(wheel: RobotPart, radiusM: number, widthM: number): number {
+  const [rx, ry, rz] = wheel.rotation ?? [0, 0, 0];
+  if (rx === 0 && ry === 0 && rz === 0) {
+    return (wheel.position?.[1] ?? 0) - radiusM;
+  }
+  const axis = wheel.geometry?.shape === "cylinder" ? wheel.geometry.axis : "x";
+  const cx = Math.cos(rx), sx = Math.sin(rx);
+  const cy = Math.cos(ry), sy = Math.sin(ry);
+  const cz = Math.cos(rz), sz = Math.sin(rz);
+  const ae = cx * cz, af = cx * sz, be = sx * cz, bf = sx * sz;
+  const r10 = af + be * sy;
+  const r11 = ae - bf * sy;
+  const r12 = -sx * cy;
+  const axisWeight = axis === "x" ? r10 : axis === "y" ? r11 : r12;
+  const radialProjY = Math.sqrt(Math.max(0, 1 - axisWeight * axisWeight));
+  const halfExtentY = radiusM * radialProjY + (widthM * 0.5) * Math.abs(axisWeight);
+  return (wheel.position?.[1] ?? 0) - halfExtentY;
+}
+
+/**
+ * Evaluates wheel-ground contact, ground plane datum, chassis-ground clearance,
+ * and chassis/component ground penetration independently of fixed clearance presets.
+ */
+export function analyzeRobotGroundClearance(
+  parts: readonly RobotPart[],
+  foundation?: FoundationConfig | null
+): GroundClearanceAnalysis {
+  const warnings: string[] = [];
+  const configuredRideHeightM = resolveFoundationRideHeightM(foundation);
+  const wheels = parts.filter((p) => p.type === "Wheel");
+
+  let wheelGroundContactY: number | null = null;
+  for (const wheel of wheels) {
+    const dim = resolveWheelDimensions(wheel);
+    if (dim.isValid && dim.radiusM > 0) {
+      const bottomY = computeWheelBottomY(wheel, dim.radiusM, dim.widthM ?? 0.05);
+      if (wheelGroundContactY === null || bottomY < wheelGroundContactY) {
+        wheelGroundContactY = bottomY;
+      }
+    }
+  }
+
+  const hasWheelGroundContact = wheelGroundContactY !== null;
+  const groundPlaneY = hasWheelGroundContact ? wheelGroundContactY! : 0;
+  const groundReference = hasWheelGroundContact ? "wheel-contact" : "floor-origin";
+
+  const hasPhysicalFoundationMembers = parts.some((p) => Boolean(p.foundationMemberRole));
+  let lowestChassisPointY: number | null = null;
+  let lowestChassisPartId: string | undefined;
+  let lowestChassisPartName: string | undefined;
+  let lowestRobotPartY: number | null = null;
+
+  for (const part of parts) {
+    if (part.type === "Wheel") continue;
+    const isDatumChassis =
+      part.id === "foundation-chassis" &&
+      (Boolean(part.isDatumAnchor) || hasPhysicalFoundationMembers);
+    if (isDatumChassis) continue;
+
+    const minY = computePartWorldMinY(part);
+    if (lowestRobotPartY === null || minY < lowestRobotPartY) {
+      lowestRobotPartY = minY;
+    }
+
+    const isChassisStructural =
+      part.id === "foundation-chassis" ||
+      part.id === "foundation-top-plate" ||
+      part.id === "foundation-front-cover" ||
+      Boolean(part.foundationMemberRole) ||
+      (part.engineeringSpec?.category === "structural" &&
+        part.engineeringSpec.role === "chassis-frame");
+    if (isChassisStructural) {
+      if (lowestChassisPointY === null || minY < lowestChassisPointY) {
+        lowestChassisPointY = minY;
+        lowestChassisPartId = part.id;
+        lowestChassisPartName = part.name;
+      }
+    }
+  }
+
+  const chassisGroundClearanceM =
+    lowestChassisPointY !== null ? lowestChassisPointY - groundPlaneY : null;
+  const minPartGroundClearanceM =
+    lowestRobotPartY !== null ? lowestRobotPartY - groundPlaneY : null;
+
+  const penetrationTolM = 0.005;
+  const chassisPenetrationM =
+    chassisGroundClearanceM !== null && chassisGroundClearanceM < -penetrationTolM
+      ? -chassisGroundClearanceM
+      : 0;
+  const partPenetrationM =
+    minPartGroundClearanceM !== null && minPartGroundClearanceM < -penetrationTolM
+      ? -minPartGroundClearanceM
+      : 0;
+  const groundPenetrationM = Math.max(chassisPenetrationM, partPenetrationM);
+  const isPenetratingGround = groundPenetrationM > 0;
+
+  let status: GroundClearanceStatus;
+  if (isPenetratingGround) {
+    status = "penetrating";
+    if (chassisPenetrationM > 0) {
+      warnings.push(
+        `Chassis lowest point (${lowestChassisPartName ?? "foundation"}) penetrates the ground plane by ${(chassisPenetrationM * 100).toFixed(1)} cm.`
+      );
+    } else {
+      warnings.push(
+        `Underside robot component extends ${(partPenetrationM * 100).toFixed(1)} cm below the ground plane.`
+      );
+    }
+  } else if (!hasWheelGroundContact) {
+    status = "no-wheels";
+  } else if (
+    (chassisGroundClearanceM !== null && chassisGroundClearanceM < 0.015) ||
+    (minPartGroundClearanceM !== null && minPartGroundClearanceM < 0.015)
+  ) {
+    status = "tight";
+    const tightValM = Math.min(
+      chassisGroundClearanceM ?? Infinity,
+      minPartGroundClearanceM ?? Infinity
+    );
+    warnings.push(
+      `Low ground clearance (${(tightValM * 100).toFixed(1)} cm); minor floor irregularities may cause chassis contact.`
+    );
+  } else {
+    status = "clear";
+  }
+
+  return {
+    groundPlaneY,
+    groundReference,
+    wheelGroundContactY,
+    hasWheelGroundContact,
+    lowestChassisPointY,
+    lowestChassisPartId,
+    lowestChassisPartName,
+    lowestRobotPartY,
+    chassisGroundClearanceM,
+    minPartGroundClearanceM,
+    configuredRideHeightM,
+    isPenetratingGround,
+    groundPenetrationM,
+    status,
+    warnings,
+  };
+}
 
 /**
  * Derives the ground datum Y coordinate from mounted wheels or chassis geometry.
@@ -276,6 +474,9 @@ export function calculateCenterOfMass(
       warnings.push(
         `Part "${part.name}" (${part.id}) has invalid or non-positive mass (${massRes.rawValue}); excluded from moments.`
       );
+      continue;
+    }
+    if (massRes.source === "datum-anchor" || massRes.massKg <= 0) {
       continue;
     }
 
@@ -974,15 +1175,21 @@ export function calculateStaticTippingAngles(
 export function compileRobotStabilityProfile(
   parts: RobotPart[],
   connections: RobotConnection[],
-  drivetrain?: DrivetrainConfiguration | null
+  drivetrain?: DrivetrainConfiguration | null,
+  foundation?: FoundationConfig | null
 ): RobotStabilityProfile {
   const assumptions: string[] = [];
   const warnings: string[] = [];
 
-  // 1. Center of Mass
+  // 1. Center of Mass & Ground Clearance
+  const groundClearance = analyzeRobotGroundClearance(parts, foundation);
   const groundDatumResult = calculateGroundDatum(parts);
   const com = calculateCenterOfMass(parts, groundDatumResult.groundDatumY);
-  warnings.push(...groundDatumResult.warnings, ...com.warnings);
+  warnings.push(
+    ...groundDatumResult.warnings,
+    ...groundClearance.warnings,
+    ...com.warnings
+  );
 
   // Guard against missing assembly
   if (parts.length === 0 || com.totalMassKg <= 0) {
@@ -990,6 +1197,7 @@ export function compileRobotStabilityProfile(
       isStaticallyStable: false,
       stabilityStatus: "unsupported",
       centerOfMass: com,
+      groundClearance,
       wheelLoadDistribution: {
         totalMassKg: 0,
         totalNormalForceN: 0,
@@ -1109,6 +1317,7 @@ export function compileRobotStabilityProfile(
     leftStabilityMarginM: margins.leftMarginM,
     rightStabilityMarginM: margins.rightMarginM,
     minimumStabilityMarginM: margins.minMarginM,
+    groundClearance,
     validity: overallValidity,
     assumptions,
     warnings: Array.from(new Set(warnings)),

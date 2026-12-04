@@ -145,7 +145,14 @@ export type RobotStore = {
   ) => void;
   setFoundationOptions: (
     options: Partial<
-      Pick<FoundationConfig, "includeTopPlate" | "includeFrontCover" | "topPlateThickness">
+      Pick<
+        FoundationConfig,
+        | "includeTopPlate"
+        | "includeFrontCover"
+        | "topPlateThickness"
+        | "rideHeightM"
+        | "materialId"
+      >
     >
   ) => void;
   configureProceduralFoundation: (

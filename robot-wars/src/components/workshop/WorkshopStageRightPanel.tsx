@@ -13,8 +13,19 @@ import {
   formatMass,
 } from "../../features/robot-builder/logic/formatters";
 import { resolvePartMountingInterfaces } from "../../features/robot-builder/logic/mountingInterfaces";
-import { resolveTopPlateThicknessM } from "../../features/robot-builder/logic/geometryAdapters";
+import {
+  resolveFoundationRideHeightM,
+  resolveTopPlateThicknessM,
+} from "../../features/robot-builder/logic/geometryAdapters";
+import { resolveFoundationTotalMassKg } from "../../features/robot-builder/logic/massResolvers";
 import { PROCEDURAL_ARCHITECTURES } from "../../features/robot-builder/logic/proceduralFoundation";
+import {
+  clampWallThicknessM,
+  normalizeStructuralProfileId,
+  profileUsesWallThickness,
+  RAIL_PROFILE_OPTION_LABELS,
+  resolveStructuralMaterial,
+} from "../../features/robot-builder/logic/structuralMaterialsProfiles";
 import type { RobotInertiaProfile } from "../../features/robot-builder/logic/robotInertia";
 import type { RobotPerformanceProfile } from "../../features/robot-builder/logic/robotKinematics";
 import type { RobotStabilityProfile } from "../../features/robot-builder/logic/robotStability";
@@ -90,7 +101,14 @@ export interface WorkshopStageRightPanelProps {
   ) => void;
   readonly onSetFoundationOptions: (
     options: Partial<
-      Pick<FoundationConfig, "includeTopPlate" | "includeFrontCover" | "topPlateThickness">
+      Pick<
+        FoundationConfig,
+        | "includeTopPlate"
+        | "includeFrontCover"
+        | "topPlateThickness"
+        | "rideHeightM"
+        | "materialId"
+      >
     >
   ) => void;
   readonly onConfirmFoundation: () => void;
@@ -574,6 +592,15 @@ export function WorkshopStageRightPanel({
                 onValidChange={(height) => onUpdateFoundationDimensions({ height })}
               />
             </div>
+            <div className="property-row">
+              <span>Ride Height (m)</span>
+              <NumericInput
+                value={resolveFoundationRideHeightM(foundation)}
+                min={0}
+                step={0.01}
+                onValidChange={(rideHeightM) => onSetFoundationOptions({ rideHeightM })}
+              />
+            </div>
 
             {foundation.procedural && (
               <div className="workshop-mount-target">
@@ -616,6 +643,21 @@ export function WorkshopStageRightPanel({
                         }
                       />
                     </div>
+                    {profileUsesWallThickness(foundation.procedural.railProfile) && (
+                      <div className="property-row">
+                        <span>Wall Thickness (m)</span>
+                        <NumericInput
+                          value={clampWallThicknessM(
+                            foundation.procedural.wallThicknessM
+                          )}
+                          min={0.001}
+                          step={0.001}
+                          onValidChange={(wallThicknessM) =>
+                            onConfigureProceduralFoundation({ wallThicknessM })
+                          }
+                        />
+                      </div>
+                    )}
                     <label className="foundation-option">
                       <input
                         type="checkbox"
@@ -691,6 +733,69 @@ export function WorkshopStageRightPanel({
             </label>
           </>
         )}
+
+        {(() => {
+          const activeMaterial = resolveStructuralMaterial(
+            foundation.procedural?.materialId ?? foundation.materialId
+          );
+          const foundationMassKg = resolveFoundationTotalMassKg(parts);
+          const robotMassKg = stabilityProfile.centerOfMass.totalMassKg;
+          const primarySection = parts.find((p) => Boolean(p.structuralSection))
+            ?.structuralSection;
+          const clearance = stabilityProfile.groundClearance;
+          const canonicalProfile = foundation.procedural
+            ? normalizeStructuralProfileId(foundation.procedural.railProfile)
+            : null;
+          return (
+            <div className="workshop-mount-target">
+              <div className="section-label">FOUNDATION ENGINEERING SUMMARY</div>
+              <div className="property-row">
+                <span>Material</span>
+                <span>
+                  {activeMaterial.shortName} ({activeMaterial.densityKgM3} kg/m³)
+                </span>
+              </div>
+              {canonicalProfile && (
+                <div className="property-row">
+                  <span>Section Profile</span>
+                  <span>{RAIL_PROFILE_OPTION_LABELS[canonicalProfile]}</span>
+                </div>
+              )}
+              {primarySection && (
+                <>
+                  <div className="property-row">
+                    <span>Section Area</span>
+                    <span>{(primarySection.crossSectionAreaM2 * 1e4).toFixed(2)} cm²</span>
+                  </div>
+                  <div className="property-row">
+                    <span>Member Mass (sample)</span>
+                    <span>{formatMass(primarySection.massKg)}</span>
+                  </div>
+                </>
+              )}
+              <div className="property-row">
+                <span>Total Foundation Mass</span>
+                <span>{formatMass(foundationMassKg)}</span>
+              </div>
+              <div className="property-row">
+                <span>Total Robot Mass</span>
+                <span>{formatMass(robotMassKg)}</span>
+              </div>
+              <div className="property-row">
+                <span>Ground Clearance</span>
+                <span>
+                  {clearance.chassisGroundClearanceM !== null
+                    ? clearance.isPenetratingGround
+                      ? `Penetrating (${(clearance.groundPenetrationM * 100).toFixed(1)} cm)`
+                      : `${(clearance.chassisGroundClearanceM * 100).toFixed(1)} cm (${
+                          clearance.hasWheelGroundContact ? "wheel datum" : "floor datum"
+                        })`
+                    : "Unavailable"}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
 
         {foundation.confirmed ? (
           <div className="foundation-confirmed">

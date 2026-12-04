@@ -16,9 +16,14 @@ import type {
 import { buildCustomCollisionConfig, resolveImportedEngineeringProperties } from "./customCollision";
 import { retainValidDrivetrainAssignments } from "./drivetrain";
 import {
+  clampFoundationRideHeightM,
   clampTopPlateThicknessM,
   getPartBoxExtents,
 } from "./geometryAdapters";
+import {
+  DEFAULT_STRUCTURAL_MATERIAL_ID,
+  DEFAULT_WALL_THICKNESS_M,
+} from "./structuralMaterialsProfiles";
 import {
   evaluateComponentAttachmentCompatibility,
   evaluateComponentReplacementImpact,
@@ -216,18 +221,43 @@ export function sanitizeAssemblyGraph(
       nextFoundation.topPlateThickness === undefined && topPlatePart
         ? clampTopPlateThicknessM(getPartBoxExtents(topPlatePart)[1])
         : nextFoundation.topPlateThickness;
+    const nextRideHeightM =
+      nextFoundation.rideHeightM !== undefined
+        ? clampFoundationRideHeightM(nextFoundation.rideHeightM)
+        : nextFoundation.rideHeightM;
+    const nextMaterialId =
+      nextFoundation.materialId ??
+      nextFoundation.procedural?.materialId ??
+      DEFAULT_STRUCTURAL_MATERIAL_ID;
+    const nextProcedural = nextFoundation.procedural
+      ? {
+          ...nextFoundation.procedural,
+          materialId: nextFoundation.procedural.materialId ?? nextMaterialId,
+          wallThicknessM:
+            nextFoundation.procedural.wallThicknessM ?? DEFAULT_WALL_THICKNESS_M,
+        }
+      : undefined;
     if (
       nextFoundation.includeTopPlate !== hasTopPlate ||
       nextFoundation.includeFrontCover !== hasFrontCover ||
-      inferredTopPlateThickness !== nextFoundation.topPlateThickness
+      inferredTopPlateThickness !== nextFoundation.topPlateThickness ||
+      nextRideHeightM !== nextFoundation.rideHeightM ||
+      nextMaterialId !== nextFoundation.materialId ||
+      (nextProcedural &&
+        (nextProcedural.materialId !== nextFoundation.procedural?.materialId ||
+          nextProcedural.wallThicknessM !==
+            nextFoundation.procedural?.wallThicknessM))
     ) {
       nextFoundation = {
         ...nextFoundation,
         includeTopPlate: hasTopPlate,
         includeFrontCover: hasFrontCover,
+        materialId: nextMaterialId,
+        ...(nextRideHeightM !== undefined ? { rideHeightM: nextRideHeightM } : {}),
         ...(inferredTopPlateThickness !== undefined
           ? { topPlateThickness: inferredTopPlateThickness }
           : {}),
+        ...(nextProcedural ? { procedural: nextProcedural } : {}),
       };
     }
   }

@@ -266,16 +266,28 @@ export function calculateLocalComponentInertia(part: RobotPart): {
     };
   }
 
+  if (part.isDatumAnchor || massRes.source === "datum-anchor") {
+    return {
+      tensor: createZeroInertiaMatrix(),
+      isApproximated: false,
+      warnings,
+    };
+  }
+
   const m = massRes.massKg;
 
-  // 0. Explicit user or calculated STL principal inertia tuple when specified
+  // 0. Explicit user, calculated STL, or analytical structural-section principal inertia tuple
   const customInertia =
-    part.customInertiaKgM2 ?? part.importedEngineering?.inertiaKgM2;
+    part.customInertiaKgM2 ??
+    part.structuralSection?.localInertiaKgM2 ??
+    part.importedEngineering?.inertiaKgM2;
   if (
     customInertia &&
     customInertia.every((val) => typeof val === "number" && Number.isFinite(val) && val > 0)
   ) {
-    const isMeasured = part.importedEngineering?.inertiaMode === "user";
+    const isMeasured =
+      part.importedEngineering?.inertiaMode === "user" ||
+      Boolean(part.structuralSection);
     return {
       tensor: [
         [customInertia[0], 0, 0],
@@ -449,6 +461,9 @@ export function compileRobotInertiaProfile(
     if (!massRes.isValid) {
       hasInvalidPart = true;
       warnings.push(`Component "${part.name}" (${part.id}) has invalid mass (${massRes.rawValue}); excluded from inertia tensor.`);
+      continue;
+    }
+    if (massRes.source === "datum-anchor" || massRes.massKg <= 0) {
       continue;
     }
     const rawMass = massRes.massKg;

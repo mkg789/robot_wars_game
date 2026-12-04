@@ -239,7 +239,8 @@ export function compileSimulationConfig(
     compileRobotStabilityProfile(
       parts as RobotPart[],
       connections as RobotConnection[],
-      drivetrain
+      drivetrain,
+      foundation
     );
 
   const centerOfMass = {

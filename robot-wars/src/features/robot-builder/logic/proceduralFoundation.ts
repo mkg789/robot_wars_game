@@ -1,5 +1,15 @@
 import { createDefaultMountingPattern } from "./mountingPatterns";
 import { getFoundationMountingInterfaces } from "./mountingInterfaces";
+import { resolveFoundationRideHeightM } from "./geometryAdapters";
+import {
+  calculateStructuralSectionProperties,
+  clampWallThicknessM,
+  DEFAULT_STRUCTURAL_MATERIAL_ID,
+  DEFAULT_WALL_THICKNESS_M,
+  normalizeStructuralProfileId,
+  RAIL_PROFILE_OPTION_LABELS,
+  resolveStructuralMaterial,
+} from "./structuralMaterialsProfiles";
 import type {
   AttachmentInterface,
   FoundationConfig,
@@ -82,18 +92,7 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
   },
 ];
 
-export const RAIL_PROFILE_LABELS: Readonly<Record<RailProfileKind, string>> = {
-  "square-tube": "Square Box Tube",
-  "t-slot": "T-Slot Extrusion",
-  "c-channel": "Perforated C-Channel",
-  "flat-bar": "Heavy Flat Bar",
-};
-
-const ALUMINUM_EFFECTIVE_DENSITY_KG_M3 = 1450; // Hollow/slotted structural member effective bulk estimate
-
-function estimateMemberMassKg(l: number, h: number, w: number, floor = 0.08): number {
-  return Number(Math.max(floor, l * h * w * ALUMINUM_EFFECTIVE_DENSITY_KG_M3).toFixed(3));
-}
+export const RAIL_PROFILE_LABELS = RAIL_PROFILE_OPTION_LABELS;
 
 export function createDefaultProceduralFoundationConfig(
   architecture: ProceduralFoundationArchitectureId = "perimeter-frame",
@@ -113,26 +112,28 @@ export function createDefaultProceduralFoundationConfig(
       : architecture === "patterned-frame"
         ? "c-channel"
         : architecture === "flat-plate"
-          ? "flat-bar"
-          : "square-tube";
+          ? "solid-rectangular-bar"
+          : "hollow-square-tube";
 
   return {
     architecture,
+    materialId: DEFAULT_STRUCTURAL_MATERIAL_ID,
     length,
     width,
     height,
     thickness,
     railProfile,
-    railWidth: architecture === "flat-plate" ? 0.05 : 0.08,
-    railHeight: Math.min(height, architecture === "flat-plate" ? 0.05 : 0.09),
+    railWidth: architecture === "flat-plate" ? 0.02 : 0.018,
+    railHeight: Math.min(height, architecture === "flat-plate" ? 0.02 : 0.018),
+    wallThicknessM: DEFAULT_WALL_THICKNESS_M,
     includeFrontRail: architecture !== "flat-plate" && architecture !== "sheet-metal-tray",
     includeRearRail: architecture !== "flat-plate" && architecture !== "sheet-metal-tray",
     includeLeftRail: architecture !== "sheet-metal-tray",
     includeRightRail: architecture !== "sheet-metal-tray",
     crossmemberCount:
       architecture === "flat-plate" || architecture === "sheet-metal-tray" ? 0 : 2,
-    crossmemberWidth: 0.07,
-    crossmemberHeight: Math.min(height, 0.075),
+    crossmemberWidth: 0.016,
+    crossmemberHeight: Math.min(height, 0.018),
     flanges: {
       front: architecture === "sheet-metal-tray",
       rear: architecture === "sheet-metal-tray",
@@ -191,6 +192,15 @@ export function validateProceduralFoundationConfig(
   }
 
   if (
+    cfg.wallThicknessM !== undefined &&
+    (!Number.isFinite(cfg.wallThicknessM) ||
+      cfg.wallThicknessM <= 0 ||
+      cfg.wallThicknessM > 0.05)
+  ) {
+    errors.push("Structural wall thickness must be positive and at most 0.05 m.");
+  }
+
+  if (
     cfg.architecture === "perimeter-frame" ||
     cfg.architecture === "t-slot-frame" ||
     cfg.architecture === "patterned-frame" ||
@@ -244,14 +254,16 @@ export interface ProceduralMemberGenerationResult {
 }
 
 function makeMemberVisualShape(profile: RailProfileKind): StructuralVisualShape {
-  switch (profile) {
+  switch (normalizeStructuralProfileId(profile)) {
     case "t-slot":
       return "structural-rail";
     case "c-channel":
       return "adjustable-bar";
-    case "square-tube":
+    case "hollow-square-tube":
+    case "hollow-rectangular-tube":
       return "box-beam";
-    case "flat-bar":
+    case "solid-rectangular-bar":
+    case "flat-plate":
     default:
       return "flat-plate";
   }
@@ -278,7 +290,13 @@ export function generateProceduralFoundationAssembly(
   const height = foundation.height;
   const halfL = length * 0.5;
   const halfW = width * 0.5;
-  const rootY = height * 0.5;
+  const rideHeightM = resolveFoundationRideHeightM(foundation);
+  const rootY = rideHeightM + height * 0.5;
+  const material = resolveStructuralMaterial(
+    cfg.materialId ?? foundation.materialId
+  );
+  const canonicalRailProfile = normalizeStructuralProfileId(cfg.railProfile);
+  const wallThicknessM = clampWallThicknessM(cfg.wallThicknessM);
 
   const memberParts: RobotPart[] = [];
   const memberConnections: RobotConnection[] = [];
@@ -295,9 +313,20 @@ export function generateProceduralFoundationAssembly(
     mountPointId: string;
     rotation?: [number, number, number];
     category?: RobotPart["structuralCategory"];
+    extrusionAxis?: "x" | "y" | "z";
+    sectionProfile?: RailProfileKind;
+    cutoutAreaFactor?: number;
   }) => {
     const connId = `conn-${params.id}`;
-    const massKg = estimateMemberMassKg(...params.size);
+    const section = calculateStructuralSectionProperties({
+      size: params.size,
+      extrusionAxis: params.extrusionAxis ?? "x",
+      materialId: material.id,
+      profile: params.sectionProfile ?? canonicalRailProfile,
+      wallThicknessM,
+      cutoutAreaFactor: params.cutoutAreaFactor,
+    });
+    const massKg = Number(section.massKg.toFixed(4));
     const rot: [number, number, number] = params.rotation ?? [0, 0, 0];
     memberParts.push({
       id: params.id,
@@ -314,6 +343,8 @@ export function generateProceduralFoundationAssembly(
       structuralCategory: params.category ?? "rail",
       foundationMemberRole: params.role,
       foundationMemberEditable: true,
+      structuralSection: section,
+      customInertiaKgM2: [...section.localInertiaKgM2],
       geometry: {
         shape: "box",
         length: params.size[0],
@@ -323,12 +354,28 @@ export function generateProceduralFoundationAssembly(
       engineeringSpec: {
         category: "structural",
         role: params.role === "plate" ? "armor-plate" : "chassis-frame",
+        ...(params.role === "plate" ? { plateThicknessM: params.size[1] } : {}),
+        material: {
+          material: material.engineeringMaterialType,
+          densityKgM3: material.densityKgM3,
+          yieldStrengthPa: material.yieldStrengthPa,
+          provenance: {
+            method: "estimated",
+            basis: `${material.name} (${material.densityKgM3} kg/m³) · ${section.canonicalProfile}`,
+          },
+        },
         generalProvenance: {
           method: "estimated",
-          basis: `Procedural ${cfg.architecture} member generated from canonical foundation parameters`,
+          basis: `Procedural ${cfg.architecture} (${material.name}, ${section.canonicalProfile}, cross-section ${(section.crossSectionAreaM2 * 1e4).toFixed(2)} cm²)`,
         },
       },
     });
+    const childMountPointId =
+      params.type === "Armor Plate"
+        ? "mount-bottom"
+        : params.category === "bracket"
+          ? "bracket-base"
+          : "rail-bottom";
     memberConnections.push({
       id: connId,
       sourceId: "foundation-chassis",
@@ -336,20 +383,24 @@ export function generateProceduralFoundationAssembly(
       parentId: "foundation-chassis",
       childId: params.id,
       parentMountPointId: params.mountPointId,
-      childMountPointId: "rail-bottom",
+      childMountPointId,
       relativePosition: params.relPos,
       relativeRotation: rot,
       type: "Mechanical",
     });
   };
 
-  const railShape = makeMemberVisualShape(cfg.railProfile);
+  const railShape = makeMemberVisualShape(canonicalRailProfile);
   const railColor =
-    cfg.railProfile === "t-slot"
-      ? "#94a3b8"
-      : cfg.railProfile === "c-channel"
+    material.id === "hdpe"
+      ? "#334155"
+      : material.id === "steel-mild"
         ? "#64748b"
-        : "#475569";
+        : canonicalRailProfile === "t-slot"
+          ? "#94a3b8"
+          : canonicalRailProfile === "c-channel"
+            ? "#64748b"
+            : "#475569";
 
   const railH = Math.min(height, cfg.railHeight);
   const railW = cfg.railWidth;
@@ -368,6 +419,8 @@ export function generateProceduralFoundationAssembly(
         size: [length, railH, railW],
         mountPointId: "foundation-left-rail",
         category: "rail",
+        extrusionAxis: "x",
+        sectionProfile: canonicalRailProfile,
       });
     }
     if (cfg.includeRightRail) {
@@ -381,6 +434,8 @@ export function generateProceduralFoundationAssembly(
         size: [length, railH, railW],
         mountPointId: "foundation-right-rail",
         category: "rail",
+        extrusionAxis: "x",
+        sectionProfile: canonicalRailProfile,
       });
     }
 
@@ -394,8 +449,10 @@ export function generateProceduralFoundationAssembly(
         color: railColor,
         relPos: [halfL - railW * 0.5, railRelY, 0],
         size: [railW, railH, endRailSpanZ],
-        mountPointId: "foundation-front-face",
+        mountPointId: "foundation-top-front",
         category: "crossbar",
+        extrusionAxis: "z",
+        sectionProfile: canonicalRailProfile,
       });
     }
     if (cfg.includeRearRail) {
@@ -407,8 +464,10 @@ export function generateProceduralFoundationAssembly(
         color: railColor,
         relPos: [-(halfL - railW * 0.5), railRelY, 0],
         size: [railW, railH, endRailSpanZ],
-        mountPointId: "foundation-rear-face",
+        mountPointId: "foundation-top-rear",
         category: "crossbar",
+        extrusionAxis: "z",
+        sectionProfile: canonicalRailProfile,
       });
     }
   }
@@ -432,6 +491,8 @@ export function generateProceduralFoundationAssembly(
       size: [cfg.crossmemberWidth, crossH, crossSpanZ],
       mountPointId: "foundation-top-center",
       category: "crossbar",
+      extrusionAxis: "z",
+      sectionProfile: canonicalRailProfile,
     });
   }
 
@@ -446,6 +507,12 @@ export function generateProceduralFoundationAssembly(
       cfg.architecture === "hybrid"
         ? railRelY + railH * 0.5 + plateH * 0.5
         : -height * 0.5 + plateH * 0.5;
+    const plateCutoutFactor =
+      cfg.cutoutStyle === "weight-relief"
+        ? 0.78
+        : cfg.cutoutStyle === "center-bay"
+          ? 0.72
+          : 1;
     pushMember({
       id: "foundation-member-base-plate",
       name:
@@ -466,6 +533,9 @@ export function generateProceduralFoundationAssembly(
       ],
       mountPointId: "foundation-top-center",
       category: "plate",
+      extrusionAxis: "y",
+      sectionProfile: "flat-plate",
+      cutoutAreaFactor: plateCutoutFactor,
     });
   }
 
@@ -486,8 +556,10 @@ export function generateProceduralFoundationAssembly(
         color: "#6b7280",
         relPos: [0, fRelY, halfW - ft * 0.5],
         size: [length, fH, ft],
-        mountPointId: "foundation-left-rail",
+        mountPointId: "foundation-top-center",
         category: "plate",
+        extrusionAxis: "x",
+        sectionProfile: "flat-plate",
       });
     }
     if (cfg.flanges.right) {
@@ -500,8 +572,10 @@ export function generateProceduralFoundationAssembly(
         color: "#6b7280",
         relPos: [0, fRelY, -(halfW - ft * 0.5)],
         size: [length, fH, ft],
-        mountPointId: "foundation-right-rail",
+        mountPointId: "foundation-top-center",
         category: "plate",
+        extrusionAxis: "x",
+        sectionProfile: "flat-plate",
       });
     }
     if (cfg.flanges.front) {
@@ -514,8 +588,10 @@ export function generateProceduralFoundationAssembly(
         color: "#6b7280",
         relPos: [halfL - ft * 0.5, fRelY, 0],
         size: [ft, fH, Math.max(0.1, width - ft * 2)],
-        mountPointId: "foundation-front-face",
+        mountPointId: "foundation-top-front",
         category: "plate",
+        extrusionAxis: "z",
+        sectionProfile: "flat-plate",
       });
     }
     if (cfg.flanges.rear) {
@@ -528,8 +604,10 @@ export function generateProceduralFoundationAssembly(
         color: "#6b7280",
         relPos: [-(halfL - ft * 0.5), fRelY, 0],
         size: [ft, fH, Math.max(0.1, width - ft * 2)],
-        mountPointId: "foundation-rear-face",
+        mountPointId: "foundation-top-rear",
         category: "plate",
+        extrusionAxis: "z",
+        sectionProfile: "flat-plate",
       });
     }
   }
@@ -556,6 +634,8 @@ export function generateProceduralFoundationAssembly(
         size: bSize,
         mountPointId: "foundation-top-center",
         category: "bracket",
+        extrusionAxis: "y",
+        sectionProfile: "flat-plate",
       });
     }
   }
@@ -574,6 +654,8 @@ export function generateProceduralFoundationAssembly(
       size: jpSize,
       mountPointId: "foundation-top-front",
       category: "plate",
+      extrusionAxis: "y",
+      sectionProfile: "flat-plate",
     });
     pushMember({
       id: "foundation-member-join-rear",
@@ -586,13 +668,20 @@ export function generateProceduralFoundationAssembly(
       size: jpSize,
       mountPointId: "foundation-top-rear",
       category: "plate",
+      extrusionAxis: "y",
+      sectionProfile: "flat-plate",
     });
   }
 
   // Optional longitudinal reinforcement ribs (flat-plate & hybrid)
   if (cfg.includeReinforcementRibs && (cfg.architecture === "flat-plate" || cfg.architecture === "hybrid")) {
     const ribSize: [number, number, number] = [length * 0.78, 0.045, 0.035];
-    const ribY = -height * 0.5 + cfg.thickness + ribSize[1] * 0.5;
+    const plateH = Math.min(height, cfg.thickness);
+    const deckTopRelY =
+      cfg.architecture === "hybrid"
+        ? railRelY + railH * 0.5 + plateH
+        : -height * 0.5 + plateH;
+    const ribY = deckTopRelY + ribSize[1] * 0.5;
     [-1, 1].forEach((side) => {
       pushMember({
         id: `foundation-member-rib-${side > 0 ? "left" : "right"}`,
@@ -604,14 +693,15 @@ export function generateProceduralFoundationAssembly(
         size: ribSize,
         mountPointId: "foundation-top-center",
         category: "beam",
+        extrusionAxis: "x",
+        sectionProfile: "solid-rectangular-bar",
       });
     });
   }
 
   const archMeta = PROCEDURAL_ARCHITECTURES.find((a) => a.id === cfg.architecture);
-  // Root chassis holds core hardware/gusset allowance (avoiding double counting individual members)
-  const rootCoreMassKg = 0.25;
 
+  // Root datum anchor carries 0 kg when physical memberParts account for all frame mass (avoids double-counting).
   const rootPart: RobotPart = {
     id: "foundation-chassis",
     name: archMeta?.name ?? "Procedural Chassis",
@@ -620,8 +710,9 @@ export function generateProceduralFoundationAssembly(
     rotation: [0, 0, 0],
     size: [length, height, width],
     color: "#334155",
-    mass: rootCoreMassKg,
-    massKg: rootCoreMassKg,
+    mass: 0,
+    massKg: 0,
+    isDatumAnchor: true,
     foundationModelId: foundation.modelId,
     mountingPatterns: cfg.mountingPattern ? [cfg.mountingPattern] : undefined,
     geometry: {
@@ -633,9 +724,14 @@ export function generateProceduralFoundationAssembly(
     engineeringSpec: {
       category: "structural",
       role: "chassis-frame",
+      material: {
+        material: material.engineeringMaterialType,
+        densityKgM3: material.densityKgM3,
+        yieldStrengthPa: material.yieldStrengthPa,
+      },
       generalProvenance: {
         method: "estimated",
-        basis: `Procedural ${cfg.architecture} frame anchor envelope (${length.toFixed(2)} × ${width.toFixed(2)} m)`,
+        basis: `Procedural ${cfg.architecture} datum anchor (${length.toFixed(2)} × ${width.toFixed(2)} m, ${material.name})`,
       },
     },
   };

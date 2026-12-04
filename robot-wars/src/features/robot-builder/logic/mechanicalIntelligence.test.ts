@@ -342,11 +342,17 @@ describe("Phase 4.8: Mechanical Intelligence & Compatibility", () => {
       noFalseOverlapReport.warnings.some((d) => d.code === "component-overlap")
     ).toBe(false);
 
-    // Genuine intersection directly penetrating chassis core
+    // Genuine intersection directly penetrating physical chassis rail (not hollow frame datum void)
+    const leftRail = state.parts.find(
+      (p) => p.id === "foundation-member-left-rail"
+    );
+    const collidePos: [number, number, number] = leftRail
+      ? [leftRail.position[0], leftRail.position[1], leftRail.position[2] - 0.05]
+      : [0, 0.18, 0];
     const collidingBeam = makeBoxPart({
       id: "collide-beam",
       name: "Colliding Beam",
-      position: [0, 0.18, 0],
+      position: collidePos,
       size: [0.5, 0.15, 0.3],
       geometry: { shape: "box", length: 0.5, height: 0.15, width: 0.3 },
     });

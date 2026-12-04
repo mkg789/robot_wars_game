@@ -23,6 +23,8 @@ import type {
   ImportedMeshTransform,
   MountingPatternConfig,
   ProceduralFoundationConfig,
+  StructuralMaterialId,
+  StructuralSectionProperties,
 } from "./foundation.types";
 import type { ElectricalComponentSpec } from "../../electrical/types/electrical.types";
 
@@ -116,6 +118,10 @@ export type RobotPart = {
   structuralVisualShape?: StructuralVisualShape;
   foundationMemberRole?: FoundationMemberRole;
   foundationMemberEditable?: boolean;
+  /** True when this chassis node acts as an assembly datum envelope rather than solid mass (e.g. procedural frame root). */
+  isDatumAnchor?: boolean;
+  /** Analytical cross-sectional material & profile mass/inertia metadata when generated parametrically. */
+  structuralSection?: StructuralSectionProperties;
   mountingPatterns?: MountingPatternConfig[];
   customMountingInterfaces?: AttachmentInterface[];
   meshAssetId?: string;
@@ -183,6 +189,9 @@ export type FoundationConfig = {
   length: number;
   width: number;
   height: number;
+  /** Configured vertical ride-height / ground clearance offset of chassis bottom above Y = 0 in meters */
+  rideHeightM?: number;
+  materialId?: StructuralMaterialId;
   includeTopPlate: boolean;
   topPlateThickness?: number;
   includeFrontCover: boolean;

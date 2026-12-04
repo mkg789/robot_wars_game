@@ -1,3 +1,4 @@
+import { resolveFoundationRideHeightM } from "./geometryAdapters";
 import type {
   FoundationConfig,
   MotorMountZone,
@@ -9,9 +10,12 @@ export function generateMotorMountZones(
 ): MotorMountZone[] {
   const halfLength = foundation.length / 2;
   const halfWidth = foundation.width / 2;
+  const rideHeightM = resolveFoundationRideHeightM(foundation);
   // Mount motors along the lower-mid side chassis frame so motor gearboxes sit flush
   // at side-rail axle height without intersecting the top deck plate or floating high above ground.
-  const y = Math.min(foundation.height * 0.56, Math.max(0.14, foundation.height * 0.54));
+  const y =
+    rideHeightM +
+    Math.min(foundation.height * 0.56, Math.max(0.14, foundation.height * 0.54));
   const xInset = Math.min(halfLength - 0.28, halfLength * 0.55);
   const zInset = Math.max(
     0.18,
@@ -64,10 +68,11 @@ export function isMountZoneInsideFoundation(
   zone: MotorMountZone,
   foundation: FoundationConfig
 ): boolean {
+  const rideHeightM = resolveFoundationRideHeightM(foundation);
   return (
     Math.abs(zone.position[0]) <= foundation.length / 2 &&
     Math.abs(zone.position[2]) <= foundation.width / 2 &&
-    zone.position[1] >= 0 &&
-    zone.position[1] <= foundation.height + 1
+    zone.position[1] >= rideHeightM &&
+    zone.position[1] <= rideHeightM + foundation.height + 1
   );
 }

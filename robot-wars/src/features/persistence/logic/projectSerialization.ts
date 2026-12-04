@@ -277,6 +277,10 @@ function validateFoundationPayload(
     warnings.push("Invalid 'build.foundation.topPlateThickness'; ignored.");
     delete sanitizedFoundation.topPlateThickness;
   }
+  if (raw.rideHeightM !== undefined && !isNonNegativeFinite(raw.rideHeightM)) {
+    warnings.push("Invalid 'build.foundation.rideHeightM'; ignored.");
+    delete sanitizedFoundation.rideHeightM;
+  }
   return sanitizedFoundation;
 }
 

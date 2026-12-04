@@ -30,6 +30,10 @@ import {
   generateProceduralFoundationAssembly,
 } from "../features/robot-builder/logic/proceduralFoundation";
 import {
+  calculateStructuralSectionProperties,
+  resolveStructuralMaterial,
+} from "../features/robot-builder/logic/structuralMaterialsProfiles";
+import {
   computeLocalStlExtents,
   computeTransformedStlExtents,
 } from "../features/robot-builder/logic/stlParser";
@@ -43,6 +47,7 @@ import {
   getFoundationFrontCoverSize,
   getFoundationTopPlateRelativePosition,
   getFoundationTopPlateSize,
+  resolveFoundationRideHeightM,
   toBoundingBoxExtents,
 } from "../features/robot-builder/logic/geometryAdapters";
 export {
@@ -116,12 +121,23 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
 } {
   const parts: RobotPart[] = [];
   const connections: RobotConnection[] = [];
-  const chassisCenterY = config.height * 0.5;
+  const chassisCenterY = resolveFoundationRideHeightM(config) + config.height * 0.5;
+  const material = resolveStructuralMaterial(
+    config.procedural?.materialId ?? config.materialId
+  );
 
   if (config.includeTopPlate) {
     const topPlateSize = getFoundationTopPlateSize(config);
     const topPlateRelPos = getFoundationTopPlateRelativePosition(config);
-    const topPlateMass = config.length * config.width * 0.18;
+    const section = calculateStructuralSectionProperties({
+      size: topPlateSize,
+      extrusionAxis: "y",
+      materialId: material.id,
+      profile: "flat-plate",
+      // Perforated / slotted weight-relieved electronics mounting grid (~12% fill factor)
+      cutoutAreaFactor: 0.12,
+    });
+    const topPlateMass = Number(section.massKg.toFixed(4));
     const connId = "conn-foundation-top-plate";
     parts.push({
       id: "foundation-top-plate",
@@ -133,6 +149,8 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
       color: "#64748b",
       mass: topPlateMass,
       parentAttachmentId: connId,
+      structuralSection: section,
+      customInertiaKgM2: [...section.localInertiaKgM2],
       geometry: {
         shape: "box",
         length: topPlateSize[0],
@@ -140,6 +158,20 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
         width: topPlateSize[2],
       },
       massKg: topPlateMass,
+      engineeringSpec: {
+        category: "structural",
+        role: "armor-plate",
+        plateThicknessM: topPlateSize[1],
+        material: {
+          material: material.engineeringMaterialType,
+          densityKgM3: material.densityKgM3,
+          yieldStrengthPa: material.yieldStrengthPa,
+        },
+        generalProvenance: {
+          method: "estimated",
+          basis: `Top structural deck plate (${material.name}, thickness ${(topPlateSize[1] * 1000).toFixed(1)} mm)`,
+        },
+      },
     });
     connections.push({
       id: connId,
@@ -158,7 +190,13 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
   if (config.includeFrontCover) {
     const frontCoverSize = getFoundationFrontCoverSize(config);
     const frontCoverRelPos = getFoundationFrontCoverRelativePosition(config);
-    const frontCoverMass = config.width * config.height * 0.12;
+    const section = calculateStructuralSectionProperties({
+      size: frontCoverSize,
+      extrusionAxis: "z",
+      materialId: material.id,
+      profile: "flat-plate",
+    });
+    const frontCoverMass = Number(section.massKg.toFixed(4));
     const connId = "conn-foundation-front-cover";
     parts.push({
       id: "foundation-front-cover",
@@ -174,6 +212,8 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
       color: "#f59e0b",
       mass: frontCoverMass,
       parentAttachmentId: connId,
+      structuralSection: section,
+      customInertiaKgM2: [...section.localInertiaKgM2],
       geometry: {
         shape: "box",
         length: frontCoverSize[0],
@@ -181,6 +221,20 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
         width: frontCoverSize[2],
       },
       massKg: frontCoverMass,
+      engineeringSpec: {
+        category: "structural",
+        role: "protective-bumper",
+        plateThicknessM: frontCoverSize[0],
+        material: {
+          material: material.engineeringMaterialType,
+          densityKgM3: material.densityKgM3,
+          yieldStrengthPa: material.yieldStrengthPa,
+        },
+        generalProvenance: {
+          method: "estimated",
+          basis: `Front protective bumper cover (${material.name})`,
+        },
+      },
     });
     connections.push({
       id: connId,
@@ -285,16 +339,29 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
 
 export function createFoundationParts(config: FoundationConfig): RobotPart[] {
   const model = foundationModels.find((m) => m.id === config.modelId);
-  const chassisMass = Math.max(0.5, config.length * config.width * config.height * 3);
+  const material = resolveStructuralMaterial(
+    config.procedural?.materialId ?? config.materialId
+  );
+  const rideHeightM = resolveFoundationRideHeightM(config);
+  const section = calculateStructuralSectionProperties({
+    size: [config.length, config.height, config.width],
+    extrusionAxis: "x",
+    materialId: material.id,
+    profile: "hollow-rectangular-tube",
+    wallThicknessM: 0.004,
+  });
+  const chassisMass = Number(section.massKg.toFixed(4));
   const chassis: RobotPart = {
     id: "foundation-chassis",
     name: model?.name ?? "Robot Foundation",
     type: "Structural Block",
-    position: [0, config.height * 0.5, 0],
+    position: [0, rideHeightM + config.height * 0.5, 0],
     rotation: [0, 0, 0],
     size: [config.length, config.height, config.width],
     color: "#475569",
     mass: chassisMass,
+    structuralSection: section,
+    customInertiaKgM2: [...section.localInertiaKgM2],
     geometry: {
       shape: "box",
       length: config.length,
@@ -303,9 +370,16 @@ export function createFoundationParts(config: FoundationConfig): RobotPart[] {
     },
     massKg: chassisMass,
     foundationModelId: config.modelId,
-    engineeringSpec: model?.engineeringSpec
-      ? structuredClone(model.engineeringSpec)
-      : undefined,
+    engineeringSpec: {
+      ...(model?.engineeringSpec
+        ? structuredClone(model.engineeringSpec)
+        : { category: "structural" as const, role: "chassis-frame" as const }),
+      material: {
+        material: material.engineeringMaterialType,
+        densityKgM3: material.densityKgM3,
+        yieldStrengthPa: material.yieldStrengthPa,
+      },
+    },
   };
 
   return [chassis, ...createFoundationOverlayPartsAndConnections(config).parts];

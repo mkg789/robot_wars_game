@@ -1420,7 +1420,8 @@ export function evaluateLiveComponentPlacement(params: {
       inZonePocket &&
       (other.id === "foundation-chassis" ||
         other.foundationMemberRole === "rail" ||
-        other.foundationMemberRole === "flange");
+        other.foundationMemberRole === "flange" ||
+        other.foundationMemberRole === "crossmember");
     if (isProceduralPocketMember) {
       continue;
     }

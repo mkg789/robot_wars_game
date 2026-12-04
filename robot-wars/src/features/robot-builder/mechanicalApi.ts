@@ -98,9 +98,12 @@ export {
   type PoweredWheelAssembly,
 } from "./logic/drivetrain";
 export {
+  analyzeRobotGroundClearance,
   compileRobotStabilityProfile,
   type CalculationValidity,
   type CenterOfMass,
+  type GroundClearanceAnalysis,
+  type GroundClearanceStatus,
   type PerWheelLoad,
   type RobotStabilityProfile,
   type StabilityStatus,
@@ -127,6 +130,7 @@ export {
 export {
   resolveAssemblyMass,
   resolveComponentMass,
+  resolveFoundationTotalMassKg,
   type AssemblyMassResolution,
   type ComponentMassResolution,
   type MassResolutionFailureReason,
@@ -141,7 +145,25 @@ export {
   resolveStructuralEngineeringSpec,
   resolveWheelEngineeringSpec,
 } from "./logic/engineeringAdapters";
-export { createDefaultProceduralFoundationConfig } from "./logic/proceduralFoundation";
+export {
+  createDefaultProceduralFoundationConfig,
+  generateProceduralFoundationAssembly,
+} from "./logic/proceduralFoundation";
+export {
+  calculateStructuralSectionProperties,
+  clampWallThicknessM,
+  DEFAULT_STRUCTURAL_MATERIAL_ID,
+  DEFAULT_WALL_THICKNESS_M,
+  normalizeStructuralProfileId,
+  profileUsesWallThickness,
+  RAIL_PROFILE_OPTION_LABELS,
+  resolveStructuralMaterial,
+  STRUCTURAL_MATERIAL_PRESETS,
+  STRUCTURAL_PROFILE_DEFINITIONS,
+  type CanonicalStructuralProfileId,
+  type StructuralMaterialDefinition,
+  type StructuralProfileDefinition,
+} from "./logic/structuralMaterialsProfiles";
 export {
   computeLocalStlExtents,
   computeTransformedStlExtents,

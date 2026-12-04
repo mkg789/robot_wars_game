@@ -5,6 +5,11 @@ import {
   PROCEDURAL_ARCHITECTURES,
   RAIL_PROFILE_LABELS,
 } from "../../features/robot-builder/logic/proceduralFoundation";
+import {
+  DEFAULT_STRUCTURAL_MATERIAL_ID,
+  normalizeStructuralProfileId,
+  STRUCTURAL_MATERIAL_PRESETS,
+} from "../../features/robot-builder/logic/structuralMaterialsProfiles";
 import { handleTabListKeyDown } from "../../features/robot-builder/logic/uiAccessibility";
 import type {
   FoundationConfig,
@@ -13,6 +18,7 @@ import type {
   ProceduralFoundationArchitectureId,
   ProceduralFoundationConfig,
   RailProfileKind,
+  StructuralMaterialId,
 } from "../../features/robot-builder/types/robot.types";
 import StlImportPanel from "./StlImportPanel";
 
@@ -112,6 +118,28 @@ export default function FoundationStagePanel({
           {foundation?.procedural && (
             <div className="workshop-mount-target">
               <div className="section-label">STRUCTURAL PARAMETERS</div>
+              <label className="sim-select-field">
+                <span>Structural Material</span>
+                <select
+                  aria-label="Structural material"
+                  value={
+                    foundation.procedural.materialId ??
+                    foundation.materialId ??
+                    DEFAULT_STRUCTURAL_MATERIAL_ID
+                  }
+                  onChange={(e) =>
+                    onConfigureProcedural({
+                      materialId: e.target.value as StructuralMaterialId,
+                    })
+                  }
+                >
+                  {STRUCTURAL_MATERIAL_PRESETS.map((mat) => (
+                    <option key={mat.id} value={mat.id}>
+                      {mat.name} · {mat.densityKgM3} kg/m³
+                    </option>
+                  ))}
+                </select>
+              </label>
               {(foundation.procedural.architecture === "perimeter-frame" ||
                 foundation.procedural.architecture === "t-slot-frame" ||
                 foundation.procedural.architecture === "patterned-frame" ||
@@ -121,7 +149,7 @@ export default function FoundationStagePanel({
                     <span>Rail Profile</span>
                     <select
                       aria-label="Rail profile"
-                      value={foundation.procedural.railProfile}
+                      value={normalizeStructuralProfileId(foundation.procedural.railProfile)}
                       onChange={(e) =>
                         onConfigureProcedural({
                           railProfile: e.target.value as RailProfileKind,

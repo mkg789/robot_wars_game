@@ -6,7 +6,10 @@ import {
 } from "./drivetrain";
 import { getPartBoundingExtents, getPartCylinderDimensions } from "./geometryAdapters";
 import { getMeshAssetRecord } from "./meshAssetRegistry";
-import { calculateGroundDatum } from "./robotStability";
+import {
+  analyzeRobotGroundClearance,
+  type GroundClearanceAnalysis,
+} from "./robotStability";
 import {
   evaluateComponentAttachmentCompatibility,
   evaluateMotorMountCompatibility,
@@ -102,6 +105,7 @@ export interface AssemblyValidationReport {
   readonly diagnosticsByPartId: Readonly<Record<string, readonly AssemblyDiagnostic[]>>;
   readonly subsystems: readonly SubsystemHealthSummary[];
   readonly electricalReport?: ElectricalValidationReport;
+  readonly groundClearance?: GroundClearanceAnalysis;
   readonly assemblyBounds: {
     readonly minX: number;
     readonly maxX: number;
@@ -237,39 +241,90 @@ function computeRotatedWorldAabb(part: RobotPart): WorldAabb {
   };
 }
 
-function isIntentionalContactPair(
+function isFoundationSubPart(part: RobotPart): boolean {
+  return (
+    part.id === "foundation-chassis" ||
+    part.id === "foundation-top-plate" ||
+    part.id === "foundation-front-cover" ||
+    Boolean(part.foundationMemberRole) ||
+    part.id.startsWith("foundation-member-")
+  );
+}
+
+/**
+ * Computes maximum permissible geometric OBB overlap depth (in meters) between two parts.
+ * Avoids blanket structural exemptions so deep interpenetration is diagnosed while
+ * legitimate joint/interface seating and open procedural datum envelopes pass cleanly.
+ */
+function getAllowedContactOverlapM(
   a: RobotPart,
   b: RobotPart,
-  connections: readonly RobotConnection[]
-): boolean {
-  const isDirectParentChild = connections.some((c) => {
+  connections: readonly RobotConnection[],
+  baseThresholdM: number
+): number {
+  // Open procedural envelope datum ("foundation-chassis" with isDatumAnchor) is non-solid
+  // reference geometry; collisions are evaluated against the real physical foundation members.
+  if (
+    (a.id === "foundation-chassis" && a.isDatumAnchor) ||
+    (b.id === "foundation-chassis" && b.isDatumAnchor)
+  ) {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  const directConn = connections.find((c) => {
     const p = c.parentId ?? c.sourceId;
     const ch = c.childId ?? c.targetId;
     return (p === a.id && ch === b.id) || (p === b.id && ch === a.id);
   });
-  if (isDirectParentChild) return true;
 
-  const isFoundationSubPart = (id: string) =>
-    id === "foundation-chassis" ||
-    id === "foundation-top-plate" ||
-    id === "foundation-front-cover" ||
-    id.startsWith("foundation-member-");
-  if (isFoundationSubPart(a.id) && isFoundationSubPart(b.id)) return true;
-
-  if (
-    a.id === "foundation-top-plate" ||
-    b.id === "foundation-top-plate" ||
-    a.id === "foundation-member-base-plate" ||
-    b.id === "foundation-member-base-plate"
-  ) {
-    const other =
-      a.id === "foundation-top-plate" || a.id === "foundation-member-base-plate"
-        ? b
-        : a;
-    if (other.type === "Battery" || other.type === "Controller") return true;
+  if (directConn) {
+    const childId = directConn.childId ?? directConn.targetId;
+    const childPart = childId === a.id ? a : b;
+    const parentId = directConn.parentId ?? directConn.sourceId;
+    const parentPart = parentId === a.id ? a : b;
+    if (
+      childPart.type === "Motor" &&
+      childPart.mountingZoneId &&
+      parentId === "foundation-chassis" &&
+      (directConn.parentMountPointId === "foundation-zone" ||
+        directConn.parentMountPointId === "foundation-chassis") &&
+      (Math.abs(childPart.position[2]) >= (parentPart.size?.[2] ?? 0) * 0.3 ||
+        Math.abs(childPart.position[0]) >= (parentPart.size?.[0] ?? 0) * 0.3)
+    ) {
+      return 0.16;
+    }
+    return Math.max(baseThresholdM, 0.028);
   }
 
-  return false;
+  // Zoned side motors pocketed alongside procedural side rails / tray flanges / crossmember bays
+  const checkZonedMotorVsPocketMember = (m: RobotPart, member: RobotPart) =>
+    m.type === "Motor" &&
+    Boolean(m.mountingZoneId) &&
+    (member.foundationMemberRole === "rail" ||
+      member.foundationMemberRole === "flange" ||
+      (member.foundationMemberRole === "crossmember" &&
+        Math.abs(m.position[2]) >= Math.max(0.25, (member.size?.[2] ?? 0) * 0.35)));
+  if (checkZonedMotorVsPocketMember(a, b) || checkZonedMotorVsPocketMember(b, a)) {
+    return 0.075;
+  }
+
+  // Sibling physical foundation parts only allow small flush/corner-gusset seam overlap,
+  // never blanket deep penetration.
+  if (isFoundationSubPart(a) && isFoundationSubPart(b)) {
+    return Math.min(baseThresholdM, 0.022);
+  }
+
+  // Battery/Controller seated on a top plate or base pan allow minor flush contact tolerance only.
+  const isDeckSurface = (p: RobotPart) =>
+    p.id === "foundation-top-plate" || p.id === "foundation-member-base-plate";
+  if (
+    (isDeckSurface(a) && (b.type === "Battery" || b.type === "Controller")) ||
+    (isDeckSurface(b) && (a.type === "Battery" || a.type === "Controller"))
+  ) {
+    return Math.min(baseThresholdM, 0.015);
+  }
+
+  return baseThresholdM;
 }
 
 function summarizeSubsystem(
@@ -329,7 +384,7 @@ export function validateRobotAssembly(params: {
   const diagnostics: AssemblyDiagnostic[] = [];
   const emittedMotorMountChecks = new Set<string>();
   const partMap = new Map(parts.map((part) => [part.id, part]));
-  const groundDatum = calculateGroundDatum([...parts]);
+  const groundClearance = analyzeRobotGroundClearance(parts, foundation);
 
   const pushDiagnostic = (diag: AssemblyDiagnostic) => {
     diagnostics.push(diag);
@@ -487,9 +542,11 @@ export function validateRobotAssembly(params: {
   for (const part of parts) {
     const extents = getPartBoundingExtents(part);
     const hasUnknownMass = part.importedEngineering?.massMode === "unknown";
+    const isDatum = Boolean(part.isDatumAnchor);
     const hasInvalidExtents = extents.some((val) => !Number.isFinite(val) || val <= 0);
     const hasInvalidMass =
       !hasUnknownMass &&
+      !isDatum &&
       (!Number.isFinite(part.massKg ?? part.mass) || (part.massKg ?? part.mass) <= 0);
 
     if (hasInvalidExtents || hasInvalidMass) {
@@ -667,26 +724,38 @@ export function validateRobotAssembly(params: {
     maxZ = Math.max(maxZ, aabb.maxZ);
 
     const effectiveFloorY =
-      groundDatum.validity === "valid"
-        ? Math.min(0, groundDatum.groundDatumY)
+      groundClearance.hasWheelGroundContact &&
+      groundClearance.wheelGroundContactY !== null
+        ? Math.min(0, groundClearance.wheelGroundContactY)
         : 0;
     const groundThresholdY = effectiveFloorY - 0.005;
 
-    if (aabb.minY < groundThresholdY) {
+    if (!part.isDatumAnchor && part.type !== "Wheel" && aabb.minY < groundThresholdY) {
       const penetrationM = Math.max(0, effectiveFloorY - aabb.minY);
+      const isFoundationOrChassis =
+        part.id === "foundation-chassis" ||
+        part.id === "foundation-top-plate" ||
+        part.id === "foundation-front-cover" ||
+        Boolean(part.foundationMemberRole);
       pushDiagnostic({
         id: `below-ground-${part.id}`,
         severity: "warning",
         code: "below-ground",
         partId: part.id,
-        subsystem: "structural",
+        subsystem: isFoundationOrChassis ? "foundation" : "structural",
         title: "Below ground clearance",
-        message: `${part.name} extends ${(penetrationM * 100).toFixed(1)} cm below ground clearance plane (Y = ${effectiveFloorY.toFixed(3)} m).`,
+        message: `${part.name} extends ${(penetrationM * 100).toFixed(1)} cm below ${
+          groundClearance.hasWheelGroundContact
+            ? "wheel ground contact plane"
+            : "ground clearance plane"
+        } (Y = ${effectiveFloorY.toFixed(3)} m).`,
         reason:
-          "Component bounding box extends below the floor/ground clearance plane.",
+          groundClearance.hasWheelGroundContact
+            ? "Component or chassis underside lies below the lowest supporting wheel tread contact plane."
+            : "Component bounding box extends below the floor/ground clearance plane.",
         conditionEvaluated: `Rotated world AABB minY < ground clearance threshold (${groundThresholdY.toFixed(3)} m).`,
         correctiveAction:
-          "Raise component/chassis mounting height, shorten underside protrusions, or fit larger-diameter wheels.",
+          "Raise component/chassis ride height, shorten underside protrusions, or fit larger-diameter wheels.",
       });
     }
 
@@ -1169,10 +1238,16 @@ export function validateRobotAssembly(params: {
     const a = parts[i];
     for (let j = i + 1; j < parts.length; j++) {
       const b = parts[j];
-      if (isIntentionalContactPair(a, b, connections)) continue;
+      const allowedOverlapM = getAllowedContactOverlapM(
+        a,
+        b,
+        connections,
+        overlapThresholdM
+      );
+      if (!Number.isFinite(allowedOverlapM)) continue;
 
       const depth = computeObbOverlapDepth3D(a, b);
-      if (depth > overlapThresholdM) {
+      if (depth > allowedOverlapM) {
         pushDiagnostic({
           id: `overlap-${a.id}-${b.id}`,
           severity: "warning",
@@ -1183,7 +1258,7 @@ export function validateRobotAssembly(params: {
           title: "3D geometric interference",
           message: `${a.name} overlaps ${b.name} by ~${(depth * 100).toFixed(1)} cm.`,
           reason: "15-axis 3D Oriented Bounding Box SAT detected physical envelope penetration.",
-          conditionEvaluated: "computeObbOverlapDepth3D > 2.5 cm",
+          conditionEvaluated: `computeObbOverlapDepth3D > ${(allowedOverlapM * 100).toFixed(1)} cm`,
           correctiveAction: "Adjust part Position, Rotation, or Scale in Inspector to separate geometries.",
         });
       } else if (a.type === "Wheel" && b.type === "Wheel") {
@@ -1321,6 +1396,7 @@ export function validateRobotAssembly(params: {
     diagnosticsByPartId: byPart,
     subsystems,
     electricalReport,
+    groundClearance,
     assemblyBounds: parts.length
       ? { minX, maxX, minY, maxY, minZ, maxZ }
       : { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 },

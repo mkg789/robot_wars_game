@@ -251,8 +251,8 @@ export function useWorkshopDerivedState({
   );
 
   const stabilityProfile = useMemo(
-    () => compileRobotStabilityProfile(parts, connections, drivetrain),
-    [parts, connections, drivetrain]
+    () => compileRobotStabilityProfile(parts, connections, drivetrain, foundation),
+    [parts, connections, drivetrain, foundation]
   );
 
   const performanceProfile = useMemo(

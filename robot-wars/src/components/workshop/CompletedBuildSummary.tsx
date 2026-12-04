@@ -248,6 +248,16 @@ export function CompletedBuildSummary({
           <span>Height above ground</span>
           <span>{formatLength(stabilityProfile.centerOfMass.heightAboveGroundM, "m")}</span>
         </div>
+        <div className="property-row">
+          <span>Chassis ground clearance</span>
+          <span>
+            {stabilityProfile.groundClearance.chassisGroundClearanceM !== null
+              ? stabilityProfile.groundClearance.isPenetratingGround
+                ? `Penetrating (-${formatLength(stabilityProfile.groundClearance.groundPenetrationM, "m")})`
+                : formatLength(stabilityProfile.groundClearance.chassisGroundClearanceM, "m")
+              : "Unavailable"}
+          </span>
+        </div>
 
         <div style={{ marginTop: "8px", marginBottom: "4px", fontSize: "11px", fontWeight: 600, color: "#94a3b8" }}>
           MASS &amp; WHEEL LOAD DISTRIBUTION
