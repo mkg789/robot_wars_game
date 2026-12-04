@@ -317,6 +317,7 @@ export default function RobotObject({
   const allowGizmo = shouldAllowPartGizmo({
     partId: part.id,
     partType: part.type,
+    part,
     selected,
     transformMode,
     attached,

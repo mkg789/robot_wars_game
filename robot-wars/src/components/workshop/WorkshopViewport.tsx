@@ -3,6 +3,7 @@ import { Canvas } from "@react-three/fiber";
 import type { MountCandidate } from "../../features/robot-builder/logic/mounting";
 import {
   evaluateLiveComponentPlacement,
+  isScalableComponent,
   resolveComponentPlacementProfile,
 } from "../../features/robot-builder/logic/componentPlacement3D";
 import {
@@ -76,6 +77,7 @@ export function WorkshopViewport({
   const suppressMissUntilRef = useRef(0);
   const [isManipulating, setIsManipulating] = useState(false);
   const [isHoveringControl, setIsHoveringControl] = useState(false);
+  const [activeSurfaceId, setActiveSurfaceId] = useState<string | undefined>();
   const [blockedNotice, setBlockedNotice] = useState<{
     partId: string | null;
     reason: string;
@@ -106,8 +108,9 @@ export function WorkshopViewport({
       parts,
       connections,
       foundation,
+      activeSurfaceId,
     });
-  }, [selectedPart, parts, connections, foundation]);
+  }, [selectedPart, parts, connections, foundation, activeSurfaceId]);
 
   const activeModeLabel = (() => {
     if (transformMode === "select") return "Select Only";
@@ -138,8 +141,11 @@ export function WorkshopViewport({
   })();
 
   const canResetSelected = Boolean(
-    selectedPart && selectedPart.id !== "foundation-chassis" && onResetTransform
+    selectedPart &&
+      resolveComponentPlacementProfile(selectedPart, connections).isMovable &&
+      onResetTransform
   );
+  const canScaleSelected = Boolean(isScalableComponent(selectedPart));
 
   return (
     <main
@@ -177,6 +183,8 @@ export function WorkshopViewport({
           }}
           onManipulationActiveChange={setIsManipulating}
           onHoverInteractiveChange={setIsHoveringControl}
+          onActiveSurfaceChange={setActiveSurfaceId}
+          liveEvaluation={componentLiveEval}
           onPlacementBlocked={(reason) =>
             setBlockedNotice(
               reason ? { partId: selectedId, reason } : null
@@ -206,6 +214,15 @@ export function WorkshopViewport({
                   : componentLiveEval.status === "warning"
                     ? "WARNING"
                     : "INVALID"}
+              </span>
+              <span
+                className={`placement-attachment-badge state-${componentLiveEval.attachmentState}`}
+              >
+                {componentLiveEval.attachmentState === "mounted"
+                  ? "MOUNTED"
+                  : componentLiveEval.attachmentState === "floating"
+                    ? "FLOATING"
+                    : "UNATTACHED"}
               </span>
               <span className="placement-coords">
                 {selectedPart.name}: X {selectedPart.position[0].toFixed(2)}m · Y{" "}
@@ -277,7 +294,9 @@ export function WorkshopViewport({
             [
               { id: "iso", label: "Iso" },
               { id: "top", label: "Top" },
+              { id: "bottom", label: "Bottom" },
               { id: "front", label: "Front" },
+              { id: "rear", label: "Rear" },
               { id: "side", label: "Side" },
             ] as readonly { id: CameraViewPreset; label: string }[]
           ).map((preset) => (
@@ -369,10 +388,17 @@ export function WorkshopViewport({
         </button>
         <button
           type="button"
-          aria-pressed={transformMode === "scale"}
-          className={transformMode === "scale" ? "tool-active" : ""}
+          disabled={!canScaleSelected}
+          aria-pressed={transformMode === "scale" && canScaleSelected}
+          className={
+            transformMode === "scale" && canScaleSelected ? "tool-active" : ""
+          }
           onClick={() => onSetTransformMode("scale")}
-          title="Scale resizable structural parts"
+          title={
+            canScaleSelected
+              ? "Scale resizable structural parts"
+              : "Fixed-specification catalogue components and primary plates cannot be resized"
+          }
         >
           Scale
         </button>

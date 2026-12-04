@@ -465,12 +465,6 @@ export function validateRobotAssembly(params: {
     if (partId === "foundation-chassis") {
       return partMap.has("foundation-chassis");
     }
-    if (partId === "foundation-top-plate") {
-      return Boolean(foundation?.includeTopPlate) && partMap.has("foundation-chassis");
-    }
-    if (partId === "foundation-front-cover") {
-      return Boolean(foundation?.includeFrontCover) && partMap.has("foundation-chassis");
-    }
     let current = partId;
     const visited = new Set<string>();
     while (current) {

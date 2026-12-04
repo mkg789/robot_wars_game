@@ -2,6 +2,7 @@ import type {
   ControllerDefinition,
   FoundationConfig,
 } from "../types/robot.types";
+import { getFoundationTopSurfaceWorldY } from "./geometryAdapters";
 
 export type ControllerMountTransform = {
   position: [number, number, number];
@@ -12,8 +13,7 @@ export function getControllerMountingTransform(
   controller: ControllerDefinition,
   foundation: FoundationConfig
 ): ControllerMountTransform {
-  const foundationTop = foundation.height +
-    (foundation.includeTopPlate ? 0.15 : 0);
+  const foundationTop = getFoundationTopSurfaceWorldY(foundation);
   const centerY = foundationTop + controller.dimensions.height * 0.5;
   const offsetZ = Math.min(0.25, foundation.width * 0.2);
 

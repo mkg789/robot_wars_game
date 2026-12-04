@@ -1111,7 +1111,11 @@ describe("robot assembly store", () => {
       .parts.find((part) => part.type === "Wheel");
     expect(detachedWheel).toBeDefined();
     expect(detachedWheel?.parentAttachmentId).toBeUndefined();
-    expect(useRobotStore.getState().connections).toHaveLength(0);
+    expect(
+      useRobotStore
+        .getState()
+        .connections.filter((c) => !c.id.startsWith("conn-foundation-"))
+    ).toHaveLength(0);
   });
 
   it("keeps wheel configuration when navigating to and from the completion stage", () => {

@@ -1,5 +1,6 @@
 import { Euler, Quaternion, Vector3 } from "three";
 import {
+  getFoundationTopSurfaceOffsetFromChassisTopM,
   getPartBoundingExtents,
   getPartBoxExtents,
 } from "./geometryAdapters";
@@ -159,9 +160,8 @@ export function getFoundationMountingInterfaces(
   const halfL = foundation.length * 0.5;
   const halfH = foundation.height * 0.5;
   const halfW = foundation.width * 0.5;
-  const topSurfaceLocalY = foundation.includeTopPlate
-    ? halfH + 0.15
-    : halfH;
+  const topSurfaceLocalY =
+    halfH + getFoundationTopSurfaceOffsetFromChassisTopM(foundation);
 
   return [
     {

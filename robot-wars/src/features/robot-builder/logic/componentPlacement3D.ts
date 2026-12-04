@@ -7,7 +7,11 @@ import type {
   RobotPart,
 } from "../types/robot.types";
 import { computeObbOverlapDepth3D } from "./assemblyValidation";
-import { getPartBoxExtents } from "./geometryAdapters";
+import {
+  getFoundationTopSurfaceOffsetFromChassisTopM,
+  getFoundationTopSurfaceWorldY,
+  getPartBoxExtents,
+} from "./geometryAdapters";
 import {
   evaluateComponentAttachmentCompatibility,
   evaluateMotorMountCompatibility,
@@ -52,6 +56,12 @@ export interface ComponentDragSession {
   readonly planeAnchor: readonly [number, number, number];
   readonly pointerOffset: readonly [number, number, number];
   readonly activeSurfaceId?: string;
+  readonly initialSurfaceId?: string;
+  readonly grabSurfaceTangentOffset: readonly [number, number, number];
+  readonly grabPerpDelta: number;
+  readonly lastFallbackNormal?: readonly [number, number, number];
+  readonly lastFallbackHitPoint?: readonly [number, number, number];
+  readonly lastFallbackOffset?: readonly [number, number, number];
 }
 
 export type MotorDragSession = ComponentDragSession;
@@ -65,15 +75,23 @@ export interface ComponentPlacementProfile {
 }
 
 export type LivePlacementStatus = "valid" | "warning" | "error";
+export type ComponentAttachmentState = "mounted" | "unattached" | "floating";
 
 export interface LivePlacementEvaluation {
   readonly status: LivePlacementStatus;
+  readonly attachmentState: ComponentAttachmentState;
+  readonly statusLabel: string;
   readonly hardBlocked: boolean;
   readonly hardBlockReason?: string;
   readonly colorHex: string;
   readonly summary: string;
   readonly issues: readonly string[];
   readonly activeSurfaceId?: string;
+  readonly nearestSurfaceId?: string;
+  readonly surfaceGapM?: number;
+  readonly mountPointWorld?: readonly [number, number, number];
+  readonly nearestSupportPointWorld?: readonly [number, number, number];
+  readonly parentMountLabel?: string;
   readonly collidingPartIds: readonly string[];
 }
 
@@ -82,6 +100,7 @@ const INTERFACE_SNAP_THRESHOLD_M = 0.045;
 
 const ALL_SURFACE_IDS = [
   "surface-top",
+  "surface-deck",
   "surface-bottom",
   "surface-left",
   "surface-right",
@@ -91,6 +110,7 @@ const ALL_SURFACE_IDS = [
 
 const ELECTRONICS_DECK_SURFACES = [
   "surface-top",
+  "surface-deck",
   "surface-bottom",
 ] as const;
 
@@ -110,8 +130,59 @@ const PERIMETER_SURFACE_IDS = [
 
 const TOP_BOTTOM_SURFACES = [
   "surface-top",
+  "surface-deck",
   "surface-bottom",
 ] as const;
+
+/**
+ * Returns whether a component has editable free-form dimensions (`Scale` gizmo allowed).
+ * Fixed-catalogue electronics, motors, wheels, and primary foundation plates remain locked.
+ */
+export function isScalableComponent(part: RobotPart | null | undefined): boolean {
+  if (!part) return false;
+  if (
+    part.id.startsWith("foundation-") ||
+    Boolean(part.foundationMemberRole) ||
+    part.type === "Battery" ||
+    part.type === "Controller" ||
+    part.type === "Motor" ||
+    part.type === "Wheel" ||
+    Boolean(part.electricalCatalogueId)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Maps an interactive chassis surface ID back to a parent mounting interface ID
+ * when dragging a mechanically attached component across chassis faces.
+ */
+export function resolveParentInterfaceIdForSurface(params: {
+  readonly parentPart: RobotPart;
+  readonly activeSurfaceId?: string;
+  readonly foundation: FoundationConfig | null;
+}): string | undefined {
+  const { parentPart, activeSurfaceId, foundation } = params;
+  if (!activeSurfaceId) return undefined;
+  const candidateId =
+    activeSurfaceId === "surface-top" || activeSurfaceId === "surface-deck"
+      ? "foundation-top-center"
+      : activeSurfaceId === "surface-bottom"
+        ? "foundation-bottom-center"
+        : activeSurfaceId === "surface-left"
+          ? "foundation-left-rail"
+          : activeSurfaceId === "surface-right"
+            ? "foundation-right-rail"
+            : activeSurfaceId === "surface-front"
+              ? "foundation-front-face"
+              : activeSurfaceId === "surface-rear"
+                ? "foundation-rear-face"
+                : undefined;
+  if (!candidateId) return undefined;
+  const ifaces = resolvePartMountingInterfaces(parentPart, foundation);
+  return ifaces.find((i) => i.id === candidateId)?.id;
+}
 
 /**
  * Classifies movability and compatible chassis mounting surfaces for any catalogue
@@ -240,7 +311,10 @@ export function resolveChassisMountingSurfaces(
   const halfL = foundation.length * 0.5;
   const halfH = foundation.height * 0.5;
   const halfW = foundation.width * 0.5;
-  const topY = foundation.includeTopPlate ? halfH + 0.15 : halfH;
+  const topY =
+    halfH + getFoundationTopSurfaceOffsetFromChassisTopM(foundation);
+  const topHalfU = foundation.includeTopPlate ? halfL * 0.82 : halfL;
+  const topHalfV = foundation.includeTopPlate ? halfW * 0.78 : halfW;
 
   const localFaces: Array<{
     id: string;
@@ -256,14 +330,29 @@ export function resolveChassisMountingSurfaces(
     {
       id: "surface-top",
       interfaceId: "foundation-top-center",
-      label: "Top Mounting Plate",
+      label: foundation.includeTopPlate ? "Top Mounting Plate" : "Chassis Top Deck",
       origin: [0, topY, 0],
       normal: [0, 1, 0],
       u: [1, 0, 0],
       v: [0, 0, 1],
-      halfU: halfL,
-      halfV: halfW,
+      halfU: topHalfU,
+      halfV: topHalfV,
     },
+    ...(foundation.includeTopPlate
+      ? [
+          {
+            id: "surface-deck",
+            interfaceId: "foundation-top-center",
+            label: "Lower Perimeter Deck",
+            origin: [0, halfH, 0] as [number, number, number],
+            normal: [0, 1, 0] as [number, number, number],
+            u: [1, 0, 0] as [number, number, number],
+            v: [0, 0, 1] as [number, number, number],
+            halfU: halfL,
+            halfV: halfW,
+          },
+        ]
+      : []),
     {
       id: "surface-bottom",
       interfaceId: "foundation-bottom-center",
@@ -345,11 +434,22 @@ export function resolveChassisMountingSurfaces(
   });
 }
 
+/**
+ * Resolves effective housing half-extents [hx, hy, hz] used for surface contact standoff
+ * and surface-gap checks, matching the component's canonical OBB collision extents 1:1.
+ */
+export function getEffectiveContactHalfExtents(
+  part: RobotPart
+): [number, number, number] {
+  const extents = getPartBoxExtents(part);
+  return [extents[0] * 0.5, extents[1] * 0.5, extents[2] * 0.5];
+}
+
 function getPartSurfaceStandOff(
   part: RobotPart,
   surfaceNormal: readonly [number, number, number]
 ): number {
-  const extents = getPartBoxExtents(part);
+  const [hx, hy, hz] = getEffectiveContactHalfExtents(part);
   const qRot = new Quaternion().setFromEuler(
     new Euler(...(part.rotation ?? [0, 0, 0]), "XYZ")
   );
@@ -357,9 +457,9 @@ function getPartSurfaceStandOff(
     .clone()
     .applyQuaternion(qRot.invert());
   return (
-    Math.abs(localNormal.x) * (extents[0] * 0.5) +
-    Math.abs(localNormal.y) * (extents[1] * 0.5) +
-    Math.abs(localNormal.z) * (extents[2] * 0.5)
+    Math.abs(localNormal.x) * hx +
+    Math.abs(localNormal.y) * hy +
+    Math.abs(localNormal.z) * hz
   );
 }
 
@@ -524,6 +624,7 @@ function findBestCursorSurfaceHit(
     hitPoint: Vector3;
     distance: number;
   } | null = null;
+  const hasLowerDeck = surfaces.some((s) => s.id === "surface-deck");
 
   for (const surface of surfaces) {
     const normal = new Vector3(...surface.normal);
@@ -540,10 +641,11 @@ function findBestCursorSurfaceHit(
     const rel = hit.clone().sub(new Vector3(...surface.center));
     const uCoord = rel.dot(new Vector3(...surface.tangentU));
     const vCoord = rel.dot(new Vector3(...surface.tangentV));
+    const pad = surface.id === "surface-top" && hasLowerDeck ? 0.0 : edgePaddingM;
 
     if (
-      Math.abs(uCoord) <= surface.halfSpanU + edgePaddingM &&
-      Math.abs(vCoord) <= surface.halfSpanV + edgePaddingM
+      Math.abs(uCoord) <= surface.halfSpanU + pad &&
+      Math.abs(vCoord) <= surface.halfSpanV + pad
     ) {
       if (!best || distance < best.distance) {
         best = { surface, hitPoint: hit, distance };
@@ -555,8 +657,8 @@ function findBestCursorSurfaceHit(
 }
 
 /**
- * Starts a cursor drag session for any movable component, locking in an initial fallback
- * drag plane perpendicular to the camera or constrained axis so fast drags stay smooth.
+ * Starts a cursor drag session for any movable component, preserving cursor grab offset
+ * on the component so large plates, bumpers, and recessed motors drag continuously without jumping.
  */
 export function beginComponentDragSession(params: {
   readonly part: RobotPart;
@@ -581,13 +683,41 @@ export function beginComponentDragSession(params: {
     new Vector3(...rayOrigin),
     new Vector3(...rayDirection).normalize()
   );
+  const partPosVec = new Vector3(...part.position);
+  const extents = getPartBoxExtents(part);
+  const maxHalfRadius = Math.hypot(extents[0], extents[1], extents[2]) * 0.5;
 
   let planeNormalVec: Vector3;
+  let initialSurfaceId: string | undefined;
+  let grabSurfaceTangentOffset: [number, number, number] = [0, 0, 0];
+  let grabPerpDelta = 0;
+
   if (moveAxis === "free") {
     const surfaces = resolveChassisMountingSurfaces(foundation, chassisPart);
     const matching = findBestCursorSurfaceHit(ray, surfaces);
     if (matching) {
       planeNormalVec = new Vector3(...matching.surface.normal);
+      const isDirectPartGrab =
+        ray.distanceToPoint(partPosVec) <= maxHalfRadius + 0.08;
+      if (isDirectPartGrab) {
+        initialSurfaceId = matching.surface.id;
+        const rel = partPosVec.clone().sub(matching.hitPoint);
+        const perp = rel.dot(planeNormalVec);
+        const tangentDelta = rel.clone().addScaledVector(planeNormalVec, -perp);
+        grabSurfaceTangentOffset = [
+          tangentDelta.x,
+          tangentDelta.y,
+          tangentDelta.z,
+        ];
+        const standOff = getPartSurfaceStandOff(part, matching.surface.normal);
+        if (
+          part.type === "Motor" &&
+          part.mountingZoneId &&
+          Math.abs(perp - standOff) > 0.015
+        ) {
+          grabPerpDelta = perp - standOff;
+        }
+      }
     } else {
       planeNormalVec = new Vector3(...cameraDirection).negate().normalize();
     }
@@ -595,7 +725,7 @@ export function beginComponentDragSession(params: {
     planeNormalVec = computeAxisConstraintPlaneNormal(moveAxis, cameraDirection);
   }
 
-  const planeAnchorVec = new Vector3(...part.position);
+  const planeAnchorVec = partPosVec.clone();
   const dragPlane = new Plane().setFromNormalAndCoplanarPoint(
     planeNormalVec,
     planeAnchorVec
@@ -615,12 +745,20 @@ export function beginComponentDragSession(params: {
     planeNormal: [planeNormalVec.x, planeNormalVec.y, planeNormalVec.z],
     planeAnchor: [planeAnchorVec.x, planeAnchorVec.y, planeAnchorVec.z],
     pointerOffset: [offset.x, offset.y, offset.z],
+    initialSurfaceId,
+    grabSurfaceTangentOffset,
+    grabPerpDelta,
+    lastFallbackNormal: [planeNormalVec.x, planeNormalVec.y, planeNormalVec.z],
+    lastFallbackHitPoint: intersected
+      ? [hit.x, hit.y, hit.z]
+      : [...part.position],
+    lastFallbackOffset: [offset.x, offset.y, offset.z],
   };
 }
 
 /**
  * Projects a 3D pointer ray into an exact world position for any dragged component,
- * supporting camera-aware chassis surface projection, X/Y/Z axis locking, and optional snapping.
+ * preserving grab offsets and maintaining C0 continuity across surface <-> free-space boundaries.
  */
 export function projectCursorToComponentPosition(params: {
   readonly session: ComponentDragSession;
@@ -635,6 +773,7 @@ export function projectCursorToComponentPosition(params: {
   readonly position: [number, number, number];
   readonly activeSurfaceId?: string;
   readonly snappedTargetId?: string;
+  readonly nextSession: ComponentDragSession;
 } {
   const {
     session,
@@ -664,6 +803,7 @@ export function projectCursorToComponentPosition(params: {
       return {
         position: [...part.position],
         activeSurfaceId: session.activeSurfaceId,
+        nextSession: session,
       };
     }
 
@@ -675,7 +815,13 @@ export function projectCursorToComponentPosition(params: {
 
     const nextPos: [number, number, number] = [...session.baselinePosition];
     nextPos[axisIndex] = snappedCoord;
-    return { position: nextPos };
+    return {
+      position: nextPos,
+      nextSession: {
+        ...session,
+        activeSurfaceId: undefined,
+      },
+    };
   }
 
   // 2. Free Drag mode: project onto the visible chassis surface facing the camera
@@ -683,16 +829,28 @@ export function projectCursorToComponentPosition(params: {
   const surfaceHit = findBestCursorSurfaceHit(ray, surfaces);
   let targetPos: Vector3;
   let activeSurfaceId: string | undefined;
+  let nextFallbackNormal = session.lastFallbackNormal ?? session.planeNormal;
+  let nextFallbackHitPoint = session.lastFallbackHitPoint ?? session.planeAnchor;
+  let nextFallbackOffset = session.lastFallbackOffset ?? session.pointerOffset;
 
   if (surfaceHit) {
     activeSurfaceId = surfaceHit.surface.id;
+    const isInitialSurface = surfaceHit.surface.id === session.initialSurfaceId;
     const standOff = getPartSurfaceStandOff(part, surfaceHit.surface.normal);
+    const effectiveStandOff = isInitialSurface
+      ? standOff + session.grabPerpDelta
+      : standOff;
     const normalVec = new Vector3(...surfaceHit.surface.normal);
+    const tangentOffsetVec = isInitialSurface
+      ? new Vector3(...session.grabSurfaceTangentOffset)
+      : new Vector3(0, 0, 0);
+    const rawPoint = surfaceHit.hitPoint.clone().add(tangentOffsetVec);
+
     if (snapEnabled) {
       const centerVec = new Vector3(...surfaceHit.surface.center);
       const uVec = new Vector3(...surfaceHit.surface.tangentU);
       const vVec = new Vector3(...surfaceHit.surface.tangentV);
-      const rel = surfaceHit.hitPoint.clone().sub(centerVec);
+      const rel = rawPoint.clone().sub(centerVec);
       const snappedU =
         Math.round(rel.dot(uVec) / DEFAULT_SNAP_GRID_M) * DEFAULT_SNAP_GRID_M;
       const snappedV =
@@ -701,25 +859,37 @@ export function projectCursorToComponentPosition(params: {
         .clone()
         .addScaledVector(uVec, snappedU)
         .addScaledVector(vVec, snappedV)
-        .addScaledVector(normalVec, standOff);
+        .addScaledVector(normalVec, effectiveStandOff);
     } else {
-      targetPos = surfaceHit.hitPoint
-        .clone()
-        .addScaledVector(normalVec, standOff);
+      targetPos = rawPoint.addScaledVector(normalVec, effectiveStandOff);
     }
+
+    // Update fallback anchor right at the surface boundary for seamless off-chassis exit
+    nextFallbackNormal = surfaceHit.surface.normal;
+    nextFallbackHitPoint = [
+      surfaceHit.hitPoint.x,
+      surfaceHit.hitPoint.y,
+      surfaceHit.hitPoint.z,
+    ];
+    nextFallbackOffset = [
+      targetPos.x - surfaceHit.hitPoint.x,
+      targetPos.y - surfaceHit.hitPoint.y,
+      targetPos.z - surfaceHit.hitPoint.z,
+    ];
   } else {
     const fallbackPlane = new Plane().setFromNormalAndCoplanarPoint(
-      new Vector3(...session.planeNormal),
-      new Vector3(...session.planeAnchor)
+      new Vector3(...nextFallbackNormal),
+      new Vector3(...nextFallbackHitPoint)
     );
     const hit = new Vector3();
     if (!ray.intersectPlane(fallbackPlane, hit)) {
       return {
         position: [...part.position],
         activeSurfaceId: session.activeSurfaceId,
+        nextSession: session,
       };
     }
-    targetPos = hit.add(new Vector3(...session.pointerOffset));
+    targetPos = hit.add(new Vector3(...nextFallbackOffset));
     if (snapEnabled) {
       targetPos.set(
         Math.round(targetPos.x / DEFAULT_SNAP_GRID_M) * DEFAULT_SNAP_GRID_M,
@@ -728,6 +898,14 @@ export function projectCursorToComponentPosition(params: {
       );
     }
   }
+
+  const nextSession: ComponentDragSession = {
+    ...session,
+    activeSurfaceId,
+    lastFallbackNormal: nextFallbackNormal,
+    lastFallbackHitPoint: nextFallbackHitPoint,
+    lastFallbackOffset: nextFallbackOffset,
+  };
 
   // 3. Optional magnetic snap to mounting holes, zones, or compatible interfaces
   if (snapEnabled) {
@@ -747,6 +925,10 @@ export function projectCursorToComponentPosition(params: {
         position: [...nearestTarget.target.position],
         activeSurfaceId: nearestTarget.target.surfaceId,
         snappedTargetId: nearestTarget.target.id,
+        nextSession: {
+          ...nextSession,
+          activeSurfaceId: nearestTarget.target.surfaceId,
+        },
       };
     }
   }
@@ -754,6 +936,7 @@ export function projectCursorToComponentPosition(params: {
   return {
     position: [targetPos.x, targetPos.y, targetPos.z],
     activeSurfaceId,
+    nextSession,
   };
 }
 
@@ -819,10 +1002,19 @@ export function applyRingRotationDelta(params: {
   const effectiveDelta = snapEnabled
     ? Math.round(deltaAngleRad / snapStepRad) * snapStepRad
     : deltaAngleRad;
-  const idx = axis === "x" ? 0 : axis === "y" ? 1 : 2;
-  const next: [number, number, number] = [...baseRotation];
-  next[idx] = next[idx] + effectiveDelta;
-  return next;
+  const axisVec =
+    axis === "x"
+      ? new Vector3(1, 0, 0)
+      : axis === "y"
+        ? new Vector3(0, 1, 0)
+        : new Vector3(0, 0, 1);
+  const qBase = new Quaternion().setFromEuler(
+    new Euler(baseRotation[0], baseRotation[1], baseRotation[2], "XYZ")
+  );
+  const qDelta = new Quaternion().setFromAxisAngle(axisVec, effectiveDelta);
+  const qNext = qDelta.multiply(qBase);
+  const nextEuler = new Euler().setFromQuaternion(qNext, "XYZ");
+  return [nextEuler.x, nextEuler.y, nextEuler.z];
 }
 
 /**
@@ -897,9 +1089,7 @@ export function resolveResetPartTransform(params: {
   }
 
   const topDeckY = foundation
-    ? foundation.includeTopPlate
-      ? foundation.height + 0.15
-      : foundation.height
+    ? getFoundationTopSurfaceWorldY(foundation)
     : 0.25;
   const fallbackY = topDeckY + getPartBoxExtents(part)[1] * 0.5;
   const fallbackRot: [number, number, number] =
@@ -910,10 +1100,168 @@ export function resolveResetPartTransform(params: {
   };
 }
 
+function evaluateSideRailMotorPocket(params: {
+  readonly part: RobotPart;
+  readonly parentPart: RobotPart | undefined;
+  readonly parentConn: RobotConnection | undefined;
+  readonly foundation: FoundationConfig | null;
+  readonly chassisPart: RobotPart | undefined;
+  readonly activeSurfaceId?: string;
+}): boolean {
+  const {
+    part,
+    parentPart,
+    parentConn,
+    foundation,
+    chassisPart,
+    activeSurfaceId,
+  } = params;
+  if (
+    part.type !== "Motor" ||
+    !foundation ||
+    parentPart?.id !== "foundation-chassis" ||
+    !parentConn
+  ) {
+    return false;
+  }
+
+  const mountPointId = parentConn.parentMountPointId;
+  const isSideMountRole =
+    mountPointId === "foundation-zone" ||
+    mountPointId === "foundation-left-rail" ||
+    mountPointId === "foundation-right-rail" ||
+    activeSurfaceId === "surface-left" ||
+    activeSurfaceId === "surface-right" ||
+    Boolean(part.mountingZoneId);
+  if (!isSideMountRole) return false;
+
+  const qChassis = new Quaternion().setFromEuler(
+    new Euler(...(chassisPart?.rotation ?? [0, 0, 0]), "XYZ")
+  );
+  const chassisCenter = new Vector3(
+    ...(chassisPart?.position ?? [0, foundation.height * 0.5, 0])
+  );
+  const localPos = new Vector3(...part.position)
+    .sub(chassisCenter)
+    .applyQuaternion(qChassis.clone().invert());
+
+  // Output shaft (+X local) must face laterally outward away from chassis centerline
+  const shaftWorld = new Vector3(1, 0, 0).applyEuler(
+    new Euler(...(part.rotation ?? [0, 0, 0]), "XYZ")
+  );
+  const shaftInChassis = shaftWorld.applyQuaternion(qChassis.clone().invert());
+  if (Math.abs(shaftInChassis.z) < 0.7 || localPos.z * shaftInChassis.z <= 0.01) {
+    return false;
+  }
+
+  const halfL = foundation.length * 0.5;
+  const halfW = foundation.width * 0.5;
+  const halfH = foundation.height * 0.5;
+  const [hx, hy] = getEffectiveContactHalfExtents(part);
+
+  // Must stay strictly in outer side-rail mounting bay (never pushed into core electronics interior)
+  const minPocketZ = Math.max(0.16, halfW - 0.18);
+  const maxPocketZ = halfW + hx + 0.04;
+  const withinRailZ =
+    Math.abs(localPos.z) >= minPocketZ && Math.abs(localPos.z) <= maxPocketZ;
+  const withinRailX = Math.abs(localPos.x) <= halfL + 0.05;
+  const withinRailY =
+    localPos.y + hy >= -halfH - 0.01 && localPos.y - hy <= halfH + 0.06;
+
+  return withinRailZ && withinRailX && withinRailY;
+}
+
+function measureSupportingSurfaceGap(params: {
+  readonly part: RobotPart;
+  readonly parts: readonly RobotPart[];
+  readonly foundation: FoundationConfig | null;
+  readonly chassisPart: RobotPart | undefined;
+  readonly parentPart: RobotPart | undefined;
+  readonly parentConn: RobotConnection | undefined;
+}): {
+  readonly gapM: number | null;
+  readonly nearestSurface?: MountingSurfacePlane;
+  readonly supportPointWorld?: readonly [number, number, number];
+} {
+  const { part, foundation, chassisPart, parentPart } = params;
+  const surfaces = resolveChassisMountingSurfaces(foundation, chassisPart);
+  const partExtents = getEffectiveContactHalfExtents(part);
+  const maxHalfRadius = Math.max(partExtents[0], partExtents[1], partExtents[2]);
+
+  let best: {
+    gapM: number;
+    surface?: MountingSurfacePlane;
+    supportPointWorld: [number, number, number];
+  } | null = null;
+
+  const partPos = new Vector3(...part.position);
+  for (const surface of surfaces) {
+    const center = new Vector3(...surface.center);
+    const normal = new Vector3(...surface.normal).normalize();
+    const uVec = new Vector3(...surface.tangentU).normalize();
+    const vVec = new Vector3(...surface.tangentV).normalize();
+    const rel = partPos.clone().sub(center);
+    const uCoord = rel.dot(uVec);
+    const vCoord = rel.dot(vVec);
+    // Component footprint must overlap or abut the chassis surface face
+    if (
+      Math.abs(uCoord) > surface.halfSpanU + maxHalfRadius + 0.04 ||
+      Math.abs(vCoord) > surface.halfSpanV + maxHalfRadius + 0.04
+    ) {
+      continue;
+    }
+
+    const signedNormalDist = rel.dot(normal);
+    if (signedNormalDist < -maxHalfRadius) continue;
+
+    const standOff = getPartSurfaceStandOff(part, surface.normal);
+    const gap = Math.max(0, signedNormalDist - standOff);
+    const clampedU = Math.max(-surface.halfSpanU, Math.min(surface.halfSpanU, uCoord));
+    const clampedV = Math.max(-surface.halfSpanV, Math.min(surface.halfSpanV, vCoord));
+    const projPoint = center
+      .clone()
+      .addScaledVector(uVec, clampedU)
+      .addScaledVector(vVec, clampedV);
+
+    if (!best || gap < best.gapM) {
+      best = {
+        gapM: gap,
+        surface,
+        supportPointWorld: [projPoint.x, projPoint.y, projPoint.z],
+      };
+    }
+  }
+
+  // Also check gap against a non-chassis parent component (e.g. bracket / structural beam)
+  if (parentPart && parentPart.id !== "foundation-chassis") {
+    const pExt = getPartBoxExtents(parentPart);
+    const cExt = getEffectiveContactHalfExtents(part);
+    const dx = Math.max(0, Math.abs(part.position[0] - parentPart.position[0]) - (pExt[0] * 0.5 + cExt[0]));
+    const dy = Math.max(0, Math.abs(part.position[1] - parentPart.position[1]) - (pExt[1] * 0.5 + cExt[1]));
+    const dz = Math.max(0, Math.abs(part.position[2] - parentPart.position[2]) - (pExt[2] * 0.5 + cExt[2]));
+    const parentGap = Math.hypot(dx, dy, dz);
+    if (!best || parentGap < best.gapM) {
+      best = {
+        gapM: parentGap,
+        supportPointWorld: [...parentPart.position],
+      };
+    }
+  }
+
+  if (!best) {
+    return { gapM: null };
+  }
+  return {
+    gapM: best.gapM,
+    nearestSurface: best.surface,
+    supportPointWorld: best.supportPointWorld,
+  };
+}
+
 /**
  * Evaluates real-time placement validity (green/yellow/red + hard-constraint blocking flag)
- * for any movable component at its current cursor transform using existing compatibility,
- * OBB collision, ground clearance, and component surface role checks.
+ * for any movable component, separating collision/ground safety from mechanical attachment
+ * and surface-contact checks.
  */
 export function evaluateLiveComponentPlacement(params: {
   readonly part: RobotPart;
@@ -930,6 +1278,7 @@ export function evaluateLiveComponentPlacement(params: {
   let hardBlocked = false;
   let hardBlockReason: string | undefined;
 
+  const chassisPart = parts.find((p) => p.id === "foundation-chassis");
   const profile = resolveComponentPlacementProfile(part, connections);
   if (
     activeSurfaceId &&
@@ -948,6 +1297,15 @@ export function evaluateLiveComponentPlacement(params: {
   const parentPart = parentConn
     ? parts.find((p) => p.id === (parentConn.parentId ?? parentConn.sourceId))
     : undefined;
+
+  const inSideRailPocket = evaluateSideRailMotorPocket({
+    part,
+    parentPart,
+    parentConn,
+    foundation,
+    chassisPart,
+    activeSurfaceId,
+  });
 
   if (parentPart && parentConn) {
     const pIfaces = resolvePartMountingInterfaces(parentPart, foundation);
@@ -991,6 +1349,7 @@ export function evaluateLiveComponentPlacement(params: {
       foundation,
     });
     for (const check of mountEval.checks) {
+      if (check.id === "motor-unmounted") continue;
       if (check.status === "error") {
         hasError = true;
         issues.push(check.message);
@@ -1020,7 +1379,7 @@ export function evaluateLiveComponentPlacement(params: {
     groundDatum.validity === "valid"
       ? Math.min(0, groundDatum.groundDatumY)
       : 0;
-  const partHalfH = getPartBoxExtents(part)[1] * 0.5;
+  const partHalfH = getEffectiveContactHalfExtents(part)[1];
   if (part.position[1] - partHalfH < floorY - 0.008) {
     const msg = `${part.name} extends below ground plane (Y = ${floorY.toFixed(2)} m). Raise Y or mount higher.`;
     hasError = true;
@@ -1046,17 +1405,23 @@ export function evaluateLiveComponentPlacement(params: {
         )
       : undefined;
   const inZonePocket =
-    matchingMountZone !== undefined &&
-    Math.hypot(
-      part.position[0] - matchingMountZone.position[0],
-      part.position[1] - matchingMountZone.position[1],
-      part.position[2] - matchingMountZone.position[2]
-    ) <= 0.05;
+    inSideRailPocket ||
+    (matchingMountZone !== undefined &&
+      Math.hypot(
+        part.position[0] - matchingMountZone.position[0],
+        part.position[1] - matchingMountZone.position[1],
+        part.position[2] - matchingMountZone.position[2]
+      ) <= 0.05);
 
   for (const other of parts) {
     if (other.id === part.id || attachedWheelIds.has(other.id)) continue;
     const isParent = other.id === parentPart?.id;
-    if (isParent && other.id === "foundation-chassis" && inZonePocket) {
+    const isProceduralPocketMember =
+      inZonePocket &&
+      (other.id === "foundation-chassis" ||
+        other.foundationMemberRole === "rail" ||
+        other.foundationMemberRole === "flange");
+    if (isProceduralPocketMember) {
       continue;
     }
     const overlap = computeObbOverlapDepth3D(part, other);
@@ -1071,38 +1436,117 @@ export function evaluateLiveComponentPlacement(params: {
     }
   }
 
+  // Separate mechanical contact & attachment state evaluation
+  const supportCheck = measureSupportingSurfaceGap({
+    part,
+    parts,
+    foundation,
+    chassisPart,
+    parentPart,
+    parentConn,
+  });
+  const surfaceGapM = inSideRailPocket ? 0 : supportCheck.gapM;
+  const isFloating =
+    !inSideRailPocket && (surfaceGapM === null || surfaceGapM > 0.028);
+  const hasParentConn = Boolean(parentPart && parentConn);
+
+  const attachmentState: ComponentAttachmentState = isFloating
+    ? "floating"
+    : hasParentConn
+      ? "mounted"
+      : "unattached";
+
+  const nearestSupportPointWorld: readonly [number, number, number] | undefined =
+    inSideRailPocket && foundation
+      ? [
+          part.position[0],
+          part.position[1],
+          Math.sign(part.position[2] || 1) * foundation.width * 0.5,
+        ]
+      : supportCheck.supportPointWorld;
+
+  const parentMountLabel =
+    hasParentConn && parentConn
+      ? parentConn.parentMountPointId === "foundation-zone"
+        ? `Side Rail Pocket (${part.mountingZoneId ?? "zone"})`
+        : parentConn.parentMountPointId
+      : undefined;
+
+  if (!hasError && isFloating) {
+    hasWarning = true;
+    const gapMsg =
+      surfaceGapM !== null
+        ? `${part.name} is floating ${(surfaceGapM * 100).toFixed(1)} cm above ${supportCheck.nearestSurface?.label ?? "nearest mounting surface"} (not seated).`
+        : `${part.name} is floating outside chassis mounting surfaces and is unattached.`;
+    issues.unshift(gapMsg);
+  } else if (!hasError && !hasParentConn) {
+    hasWarning = true;
+    issues.unshift(
+      `${part.name} sits on ${supportCheck.nearestSurface?.label ?? "mounting surface"} (collision-free), but is not mechanically attached to a parent component.`
+    );
+  }
+
   if (hasError) {
     return {
       status: "error",
+      attachmentState,
+      statusLabel: "INVALID",
       hardBlocked,
       hardBlockReason,
       colorHex: "#ef4444",
       summary: issues[0] ?? "Invalid component placement.",
       issues,
       activeSurfaceId,
+      nearestSurfaceId: supportCheck.nearestSurface?.id,
+      surfaceGapM: surfaceGapM ?? undefined,
+      mountPointWorld: nearestSupportPointWorld,
+      nearestSupportPointWorld,
+      parentMountLabel,
       collidingPartIds,
     };
   }
   if (hasWarning) {
     return {
       status: "warning",
+      attachmentState,
+      statusLabel:
+        attachmentState === "floating"
+          ? "FLOATING"
+          : attachmentState === "unattached"
+            ? "UNATTACHED"
+            : "WARNING",
       hardBlocked: false,
       colorHex: "#f59e0b",
       summary: issues[0] ?? "Placement valid with engineering advisories.",
       issues,
       activeSurfaceId,
+      nearestSurfaceId: supportCheck.nearestSurface?.id,
+      surfaceGapM: surfaceGapM ?? undefined,
+      mountPointWorld: nearestSupportPointWorld,
+      nearestSupportPointWorld,
+      parentMountLabel,
       collidingPartIds: [],
     };
   }
   return {
     status: "valid",
+    attachmentState: "mounted",
+    statusLabel: "VALID",
     hardBlocked: false,
     colorHex: "#22c55e",
-    summary: activeSurfaceId
-      ? `Valid placement on ${activeSurfaceId.replace("surface-", "")} mounting surface.`
-      : "Valid component placement.",
+    summary:
+      inSideRailPocket && parentPart
+        ? `Mounted to ${parentPart.name} (${parentMountLabel ?? "side rail"}).`
+        : parentPart
+          ? `Mounted to ${parentPart.name}${supportCheck.nearestSurface ? ` on ${supportCheck.nearestSurface.label}` : ""}.`
+          : "Valid mounted placement.",
     issues: [],
     activeSurfaceId,
+    nearestSurfaceId: supportCheck.nearestSurface?.id,
+    surfaceGapM: surfaceGapM ?? 0,
+    mountPointWorld: nearestSupportPointWorld,
+    nearestSupportPointWorld,
+    parentMountLabel,
     collidingPartIds: [],
   };
 }

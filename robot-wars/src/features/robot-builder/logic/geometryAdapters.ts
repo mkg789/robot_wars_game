@@ -18,6 +18,7 @@ import type {
   CartesianBoundingTuple,
   ComponentGeometry,
 } from "../types/dimensions.types";
+import type { FoundationConfig } from "../types/robot.types";
 
 /**
  * Converts canonical component geometry into Cartesian bounding extents [X, Y, Z] in meters.
@@ -300,5 +301,84 @@ export function resolveWheelRadius(
   part: PartDimensionalSource & { readonly id?: string; readonly name?: string }
 ): number {
   return resolveWheelDimensions(part).radiusM;
+}
+
+export const DEFAULT_TOP_PLATE_THICKNESS_M = 0.02;
+export const MIN_TOP_PLATE_THICKNESS_M = 0.004;
+export const MAX_TOP_PLATE_THICKNESS_M = 0.12;
+export const TOP_PLATE_STANDOFF_GAP_M = 0.03;
+
+/** Clamps a user-supplied top-plate thickness in meters to valid physical bounds. */
+export function clampTopPlateThicknessM(thicknessM?: number): number {
+  if (typeof thicknessM !== "number" || !Number.isFinite(thicknessM) || thicknessM <= 0) {
+    return DEFAULT_TOP_PLATE_THICKNESS_M;
+  }
+  return Math.max(
+    MIN_TOP_PLATE_THICKNESS_M,
+    Math.min(MAX_TOP_PLATE_THICKNESS_M, thicknessM)
+  );
+}
+
+/** Resolves effective top-plate thickness in meters independently of overall chassis height. */
+export function resolveTopPlateThicknessM(
+  foundation?: Pick<FoundationConfig, "topPlateThickness"> | null
+): number {
+  return clampTopPlateThicknessM(foundation?.topPlateThickness);
+}
+
+/** Canonical [length, thickness, width] dimensions for foundation-top-plate. */
+export function getFoundationTopPlateSize(
+  foundation: Pick<FoundationConfig, "length" | "width" | "topPlateThickness">
+): [number, number, number] {
+  return [
+    foundation.length * 0.82,
+    resolveTopPlateThicknessM(foundation),
+    foundation.width * 0.78,
+  ];
+}
+
+/** Local position of foundation-top-plate relative to foundation-chassis center. */
+export function getFoundationTopPlateRelativePosition(
+  foundation: Pick<FoundationConfig, "height" | "topPlateThickness">
+): [number, number, number] {
+  const thickness = resolveTopPlateThicknessM(foundation);
+  return [
+    0,
+    foundation.height * 0.5 + TOP_PLATE_STANDOFF_GAP_M + thickness * 0.5,
+    0,
+  ];
+}
+
+/** Vertical distance from chassis top surface to the active upper mounting deck surface. */
+export function getFoundationTopSurfaceOffsetFromChassisTopM(
+  foundation: Pick<FoundationConfig, "includeTopPlate" | "topPlateThickness">
+): number {
+  return foundation.includeTopPlate
+    ? TOP_PLATE_STANDOFF_GAP_M + resolveTopPlateThicknessM(foundation)
+    : 0;
+}
+
+/** World Y elevation of the active foundation mounting deck surface. */
+export function getFoundationTopSurfaceWorldY(
+  foundation: Pick<FoundationConfig, "height" | "includeTopPlate" | "topPlateThickness">
+): number {
+  return (
+    foundation.height +
+    getFoundationTopSurfaceOffsetFromChassisTopM(foundation)
+  );
+}
+
+/** Canonical [length, height, width] dimensions for foundation-front-cover. */
+export function getFoundationFrontCoverSize(
+  foundation: Pick<FoundationConfig, "width" | "height">
+): [number, number, number] {
+  return [0.12, foundation.height * 0.55, foundation.width * 0.9];
+}
+
+/** Local position of foundation-front-cover relative to foundation-chassis center. */
+export function getFoundationFrontCoverRelativePosition(
+  foundation: Pick<FoundationConfig, "length">
+): [number, number, number] {
+  return [foundation.length * 0.5 + 0.06, 0, 0];
 }
 

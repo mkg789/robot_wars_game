@@ -202,10 +202,12 @@ export function evaluateComponentAttachmentCompatibility(params: {
 
   const childFootprintMax = Math.max(childExtents[0], childExtents[2]);
   const childFootprintMin = Math.min(childExtents[0], childExtents[2]);
+  const allowedMax = Math.max(maxAllowedLength, maxAllowedWidth);
+  const allowedMin = Math.min(maxAllowedLength, maxAllowedWidth);
 
   if (
-    childFootprintMax > maxAllowedLength * 1.25 ||
-    childFootprintMin > maxAllowedWidth * 1.25
+    childFootprintMax > allowedMax * 1.25 ||
+    childFootprintMin > allowedMin * 1.25
   ) {
     const assumption =
       "Evaluated using nominal component bounding envelopes because exact fastener span patterns are unavailable.";

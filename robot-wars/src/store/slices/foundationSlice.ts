@@ -31,8 +31,11 @@ import type {
   StoreSet,
 } from "../robotStore.types";
 import {
+  DEFAULT_TOP_PLATE_THICKNESS_M,
+  clampTopPlateThicknessM,
+} from "../../features/robot-builder/logic/geometryAdapters";
+import {
   createEmptyDrivetrain,
-  createFoundationParts,
   createFoundationPartsAndConnections,
   finalizeFoundationRebuild,
   syncAssemblyTransforms,
@@ -53,10 +56,12 @@ export function createFoundationSlice(
         width: model.width,
         height: model.height,
         includeTopPlate: true,
+        topPlateThickness: DEFAULT_TOP_PLATE_THICKNESS_M,
         includeFrontCover: false,
         confirmed: false,
         mode: "procedural",
       };
+      const builtFoundation = createFoundationPartsAndConnections(foundation);
 
       trackedRawSet((state) => ({
         projectName: "Untitled Robot",
@@ -68,8 +73,8 @@ export function createFoundationSlice(
         lastReplacementWarning: null,
         foundation,
         foundationId: "foundation-chassis",
-        parts: createFoundationParts(foundation),
-        connections: [],
+        parts: builtFoundation.parts,
+        connections: builtFoundation.connections,
         electricalConnections: [],
         hiddenPartIds: [],
         selectedId: "foundation-chassis",
@@ -106,15 +111,18 @@ export function createFoundationSlice(
           width: model.width,
           height: model.height,
           includeTopPlate: state.foundation?.includeTopPlate ?? true,
+          topPlateThickness:
+            state.foundation?.topPlateThickness ?? DEFAULT_TOP_PLATE_THICKNESS_M,
           includeFrontCover: state.foundation?.includeFrontCover ?? false,
           confirmed: false,
           mode: "procedural",
         };
+        const builtFoundation = createFoundationPartsAndConnections(foundation);
         return finalizeFoundationRebuild(
           state,
           foundation,
-          createFoundationParts(foundation),
-          []
+          builtFoundation.parts,
+          builtFoundation.connections
         );
       });
     },
@@ -189,9 +197,15 @@ export function createFoundationSlice(
       set((state) => {
         if (!state.foundation) return state;
 
+        const nextOptions = {
+          ...options,
+          ...(options.topPlateThickness !== undefined
+            ? { topPlateThickness: clampTopPlateThicknessM(options.topPlateThickness) }
+            : {}),
+        };
         const foundation: FoundationConfig = {
           ...state.foundation,
-          ...options,
+          ...nextOptions,
           confirmed: false,
         };
         const builtFoundation = createFoundationPartsAndConnections(foundation);
@@ -257,6 +271,8 @@ export function createFoundationSlice(
             baseArch === "flat-plate" || baseArch === "sheet-metal-tray" || baseArch === "hybrid"
               ? false
               : (current?.includeTopPlate ?? false),
+          topPlateThickness:
+            current?.topPlateThickness ?? DEFAULT_TOP_PLATE_THICKNESS_M,
           includeFrontCover: current?.includeFrontCover ?? false,
           confirmed: false,
           mode: "procedural",

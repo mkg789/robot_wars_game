@@ -11,6 +11,10 @@ import {
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
 } from "../../features/robot-builder/logic/mountingInterfaces";
+import {
+  isScalableComponent,
+  resolveResetPartTransform,
+} from "../../features/robot-builder/logic/componentPlacement3D";
 import { IMPORTED_MATERIAL_PRESETS } from "../../features/robot-builder/logic/customCollision";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import ElectricalInspectorSection from "./ElectricalInspectorSection";
@@ -305,12 +309,7 @@ export default function PartInspectorPanel({
   const isLockedDriveComponent =
     Boolean(activeConnection) && part.type === "Wheel";
   const canEditTransform = !isFoundationRoot && !isLockedDriveComponent;
-  const canEditDimensions =
-    !part.id.startsWith("foundation-") &&
-    part.type !== "Battery" &&
-    part.type !== "Controller" &&
-    part.type !== "Motor" &&
-    part.type !== "Wheel";
+  const canEditDimensions = isScalableComponent(part);
   const canDuplicate = canEditDimensions;
 
   const toRadTuple = (deg: [number, number, number]): [number, number, number] => [
@@ -409,10 +408,16 @@ export default function PartInspectorPanel({
   };
 
   const handleResetPosition = () => {
+    const resetTarget = resolveResetPartTransform({
+      part,
+      connections,
+      parts,
+      foundation,
+    });
     const resetPos: [number, number, number] = [
-      0,
-      roundTo(draftSize[1] * 0.5 + (foundation?.height ?? 0.35), 3),
-      0,
+      roundTo(resetTarget.position[0], 3),
+      roundTo(resetTarget.position[1], 3),
+      roundTo(resetTarget.position[2], 3),
     ];
     setDraftPos(resetPos);
     triggerPreview(resetPos, draftRotDeg, draftSize);

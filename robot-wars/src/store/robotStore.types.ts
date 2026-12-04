@@ -95,7 +95,8 @@ export type RobotStore = {
     id: string,
     position: [number, number, number],
     rotation: [number, number, number],
-    size?: [number, number, number]
+    size?: [number, number, number],
+    options?: { readonly activeSurfaceId?: string }
   ) => void;
   previewPartTransform: (
     id: string,
@@ -144,7 +145,7 @@ export type RobotStore = {
   ) => void;
   setFoundationOptions: (
     options: Partial<
-      Pick<FoundationConfig, "includeTopPlate" | "includeFrontCover">
+      Pick<FoundationConfig, "includeTopPlate" | "includeFrontCover" | "topPlateThickness">
     >
   ) => void;
   configureProceduralFoundation: (

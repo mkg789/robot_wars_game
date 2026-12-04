@@ -329,6 +329,7 @@ test.describe("Robot Wars End-to-End Critical Workflows", () => {
     await expect(freeDragBtn).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".viewport-mode-pill")).toContainText("Free Drag");
     await expect(page.locator(".viewport-placement-feedback")).toBeVisible();
+    await expect(page.locator(".placement-attachment-badge")).toContainText("MOUNTED");
 
     // Switch to Top camera view & Focus Component so Battery sits dead-center under canvas cursor
     await page.getByRole("button", { name: "Top", exact: true }).click();
@@ -350,12 +351,21 @@ test.describe("Robot Wars End-to-End Critical Workflows", () => {
       await page.mouse.up();
     }
 
+    // Fixed-specification Battery cannot be scaled in 3D toolbar; Bottom & Rear views switch cleanly
+    await expect(page.getByRole("button", { name: "Scale", exact: true })).toBeDisabled();
+
     // Battery follows mouse drag along deck surface and persists at dropped position without snapping back
     const coordsAfterDrag = await coordsLocator.innerText();
     expect(coordsAfterDrag).not.toEqual(coordsBeforeDrag);
 
-    // Also switch remaining camera views (Front, Side, Iso) without errors
-    for (const preset of ["Front", "Side", "Iso"]) {
+    // Selecting fixed Top Structural Plate locks Reset Transform safely
+    await page.getByRole("button", { name: "Select Top Structural Plate" }).click();
+    await expect(
+      page.getByRole("button", { name: "Reset Transform", exact: true })
+    ).toBeDisabled();
+
+    // Switch remaining camera views (Bottom, Front, Rear, Side, Iso) without errors
+    for (const preset of ["Bottom", "Front", "Rear", "Side", "Iso"]) {
       await page.getByRole("button", { name: preset, exact: true }).click();
     }
 

@@ -2,6 +2,7 @@ import type {
   BatteryDefinition,
   FoundationConfig,
 } from "../types/robot.types";
+import { getFoundationTopSurfaceWorldY } from "./geometryAdapters";
 
 export type BatteryMountTransform = {
   position: [number, number, number];
@@ -12,8 +13,7 @@ export function getBatteryMountingTransform(
   battery: BatteryDefinition,
   foundation: FoundationConfig
 ): BatteryMountTransform {
-  const foundationTop = foundation.height +
-    (foundation.includeTopPlate ? 0.15 : 0);
+  const foundationTop = getFoundationTopSurfaceWorldY(foundation);
   const centerY = foundationTop + battery.dimensions.height * 0.5;
 
   return {

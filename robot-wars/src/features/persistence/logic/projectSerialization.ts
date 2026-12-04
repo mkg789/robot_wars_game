@@ -272,7 +272,12 @@ function validateFoundationPayload(
       return null;
     }
   }
-  return structuredClone(raw) as unknown as FoundationConfig;
+  const sanitizedFoundation = structuredClone(raw) as unknown as FoundationConfig;
+  if (raw.topPlateThickness !== undefined && !isPositiveFinite(raw.topPlateThickness)) {
+    warnings.push("Invalid 'build.foundation.topPlateThickness'; ignored.");
+    delete sanitizedFoundation.topPlateThickness;
+  }
+  return sanitizedFoundation;
 }
 
 function validatePartRecord(raw: unknown): raw is RobotPart {

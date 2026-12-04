@@ -11,7 +11,10 @@ import {
   resolveChassisMountingSurfaces,
   resolveResetPartTransform,
 } from "./motorPlacement3D";
-import { getPartBoxExtents } from "./geometryAdapters";
+import {
+  getFoundationTopSurfaceWorldY,
+  getPartBoxExtents,
+} from "./geometryAdapters";
 
 describe("3D Mouse-Driven Motor Placement", () => {
   beforeEach(() => {
@@ -48,7 +51,11 @@ describe("3D Mouse-Driven Motor Placement", () => {
 
     // Top deck ray from camera looking down-forward onto (x=0.237, z=0.143)
     const topOrigin: [number, number, number] = [0.237, 2.5, 1.0];
-    const topTarget = new Vector3(0.237, foundation.height + 0.15, 0.143);
+    const topTarget = new Vector3(
+      0.237,
+      getFoundationTopSurfaceWorldY(foundation),
+      0.143
+    );
     const topDir = topTarget.clone().sub(new Vector3(...topOrigin)).normalize();
     const topSession = beginMotorDragSession({
       motor,

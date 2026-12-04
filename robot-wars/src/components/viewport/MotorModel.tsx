@@ -144,7 +144,7 @@ export default function MotorModel({
         />
       </mesh>
 
-      {/* Chassis mounting clamp collar around motor-gearbox junction */}
+      {/* Chassis mounting clamp collar + flat mounting foot reaching -height * 0.5 */}
       <mesh
         position={[-length * 0.02, 0, 0]}
         rotation={[0, 0, Math.PI / 2]}
@@ -160,6 +160,30 @@ export default function MotorModel({
           {...materialProps}
         />
       </mesh>
+      <RoundedBox
+        args={[
+          length * 0.34,
+          Math.max(0.014, height * 0.5 - gearboxRadius * 0.85),
+          gearboxRadius * 2.04,
+        ]}
+        position={[
+          length * 0.02,
+          -height * 0.5 +
+            Math.max(0.014, height * 0.5 - gearboxRadius * 0.85) * 0.5,
+          0,
+        ]}
+        radius={0.005}
+        smoothness={2}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial
+          color="#334155"
+          metalness={0.82}
+          roughness={0.34}
+          {...materialProps}
+        />
+      </RoundedBox>
 
       {/* Gearbox rear collar */}
       <mesh

@@ -37,14 +37,17 @@ function isQuotaError(err: unknown): boolean {
 export function shouldPersistProjectAutosave(state: {
   readonly foundation: FoundationConfig | null;
   readonly parts: readonly RobotPart[];
-  readonly connections: readonly unknown[];
+  readonly connections: readonly { readonly id?: string }[];
   readonly electricalConnections: readonly ElectricalConnection[];
   readonly historyPast: readonly unknown[];
 }): boolean {
   if (!state.foundation) return false;
   if (state.foundation.confirmed) return true;
   if (state.historyPast.length > 0) return true;
-  if (state.connections.length > 0 || state.electricalConnections.length > 0) {
+  const hasUserConnection = state.connections.some(
+    (c) => !(typeof c.id === "string" && c.id.startsWith("conn-foundation-"))
+  );
+  if (hasUserConnection || state.electricalConnections.length > 0) {
     return true;
   }
   return state.parts.some(

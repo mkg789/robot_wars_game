@@ -46,6 +46,7 @@ import {
   projectCursorToComponentPosition,
   resolveComponentPlacementProfile,
   type ComponentDragSession,
+  type LivePlacementEvaluation,
 } from "../../features/robot-builder/logic/componentPlacement3D";
 import { cmToMeters } from "../../features/robot-builder/logic/units";
 import { getPartCylinderDimensions } from "../../features/robot-builder/logic/geometryAdapters";
@@ -56,6 +57,8 @@ import {
 } from "../../features/robot-builder/logic/viewportFocus";
 import WheelModel from "./WheelModel";
 import MotorModel from "./MotorModel";
+
+const NO_RAYCAST = () => {};
 
 type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
 
@@ -72,6 +75,8 @@ type RobotSceneProps = {
   onManipulationActiveChange?: (active: boolean) => void;
   onHoverInteractiveChange?: (hovering: boolean) => void;
   onPlacementBlocked?: (reason: string | null) => void;
+  onActiveSurfaceChange?: (surfaceId: string | undefined) => void;
+  liveEvaluation?: LivePlacementEvaluation | null;
   cameraFocusRequest: CameraFocusRequest;
 };
 
@@ -159,6 +164,19 @@ function CameraFocus({
   return null;
 }
 
+function UndersideFloorObserver({
+  onFloorVisibleChange,
+}: {
+  onFloorVisibleChange: (visible: boolean) => void;
+}) {
+  const { camera } = useThree();
+  useFrame(() => {
+    const visible = camera.position.y >= -0.01;
+    onFloorVisibleChange(visible);
+  });
+  return null;
+}
+
 export default function RobotScene({
   parts,
   selectedId,
@@ -172,9 +190,12 @@ export default function RobotScene({
   onManipulationActiveChange,
   onHoverInteractiveChange,
   onPlacementBlocked,
+  onActiveSurfaceChange,
+  liveEvaluation,
   cameraFocusRequest,
 }: RobotSceneProps) {
   const [orbitEnabled, setOrbitEnabled] = useState(true);
+  const [showFloorPlane, setShowFloorPlane] = useState(true);
   const [activeSurfaceId, setActiveSurfaceId] = useState<string | undefined>();
   const [snappedTargetId, setSnappedTargetId] = useState<string | undefined>();
   const [activeRotationAxis, setActiveRotationAxis] = useState<
@@ -250,8 +271,9 @@ export default function RobotScene({
     [parts]
   );
   const livePlacementEvaluation = useMemo(
-    () =>
-      selectedMovablePart
+    () => {
+      if (liveEvaluation !== undefined) return liveEvaluation;
+      return selectedMovablePart
         ? evaluateLiveComponentPlacement({
             part: selectedMovablePart,
             parts,
@@ -259,9 +281,70 @@ export default function RobotScene({
             foundation,
             activeSurfaceId,
           })
-        : null,
-    [selectedMovablePart, parts, connections, foundation, activeSurfaceId]
+        : null;
+    },
+    [
+      liveEvaluation,
+      selectedMovablePart,
+      parts,
+      connections,
+      foundation,
+      activeSurfaceId,
+    ]
   );
+
+  const updateSurfaceId = (nextSurfaceId: string | undefined) => {
+    setActiveSurfaceId(nextSurfaceId);
+    onActiveSurfaceChange?.(nextSurfaceId);
+  };
+
+  const commitOrRevertTransform = (params: {
+    readonly part: RobotPart;
+    readonly nextPos: [number, number, number];
+    readonly nextRot: [number, number, number];
+    readonly baselinePos: readonly [number, number, number];
+    readonly baselineRot: readonly [number, number, number];
+    readonly surfaceId?: string;
+    readonly checkWheelCandidate?: boolean;
+  }) => {
+    const {
+      part,
+      nextPos,
+      nextRot,
+      baselinePos,
+      baselineRot,
+      surfaceId,
+      checkWheelCandidate = false,
+    } = params;
+    const latestState = useRobotStore.getState();
+    const latestPart = latestState.parts.find((p) => p.id === part.id);
+    if (!latestPart) return;
+
+    const finalEval = evaluateLiveComponentPlacement({
+      part: latestPart,
+      parts: latestState.parts,
+      connections: latestState.connections,
+      foundation: latestState.foundation,
+      activeSurfaceId: surfaceId,
+    });
+
+    if (!canCommitComponentPlacement(finalEval)) {
+      previewPartTransform(part.id, [...baselinePos], [...baselineRot]);
+      onPlacementBlocked?.(finalEval.hardBlockReason ?? finalEval.summary);
+      return;
+    }
+
+    updatePartTransform(
+      part.id,
+      nextPos,
+      nextRot,
+      undefined,
+      surfaceId ? { activeSurfaceId: surfaceId } : undefined
+    );
+    if (checkWheelCandidate && part.type === "Wheel") {
+      handleWheelTransformEnd(part.id, nextPos);
+    }
+  };
 
   const computePointerRay = (clientX: number, clientY: number) => {
     const rect = gl.domElement.getBoundingClientRect();
@@ -324,7 +407,7 @@ export default function RobotScene({
       window.removeEventListener("keydown", onKeyDown);
       setIsDirectDragging(false);
       setSnappedTargetId(undefined);
-      setActiveSurfaceId(undefined);
+      updateSurfaceId(undefined);
       setOrbitEnabled(true);
     };
 
@@ -349,11 +432,8 @@ export default function RobotScene({
         chassisPart: liveChassis,
         snapEnabled: storeState.placementSnapEnabled,
       });
-      session = {
-        ...session,
-        activeSurfaceId: projected.activeSurfaceId,
-      };
-      setActiveSurfaceId(projected.activeSurfaceId);
+      session = projected.nextSession;
+      updateSurfaceId(projected.activeSurfaceId);
       setSnappedTargetId(projected.snappedTargetId);
       previewPartTransform(
         part.id,
@@ -367,36 +447,19 @@ export default function RobotScene({
       cleanup();
       triggerChassisClickCooldown();
       onInteractionFinished?.();
-      const latestState = useRobotStore.getState();
-      const latestPart = latestState.parts.find((p) => p.id === part.id);
+      const latestPart = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === part.id);
       if (!latestPart) return;
-
-      const finalEval = evaluateLiveComponentPlacement({
+      commitOrRevertTransform({
         part: latestPart,
-        parts: latestState.parts,
-        connections: latestState.connections,
-        foundation: latestState.foundation,
-        activeSurfaceId: lastSurfaceId,
+        nextPos: [...latestPart.position],
+        nextRot: [...session.baselineRotation],
+        baselinePos: session.baselinePosition,
+        baselineRot: session.baselineRotation,
+        surfaceId: lastSurfaceId,
+        checkWheelCandidate: true,
       });
-
-      if (!canCommitComponentPlacement(finalEval)) {
-        previewPartTransform(
-          part.id,
-          [...session.baselinePosition],
-          [...session.baselineRotation]
-        );
-        onPlacementBlocked?.(finalEval.hardBlockReason ?? finalEval.summary);
-        return;
-      }
-
-      updatePartTransform(
-        part.id,
-        [...latestPart.position],
-        [...session.baselineRotation]
-      );
-      if (part.type === "Wheel") {
-        handleWheelTransformEnd(part.id, [...latestPart.position]);
-      }
     };
 
     const onKeyDown = (keyEvt: KeyboardEvent) => {
@@ -489,13 +552,14 @@ export default function RobotScene({
       const latestPart = useRobotStore
         .getState()
         .parts.find((p) => p.id === targetPartId);
-      if (latestPart) {
-        updatePartTransform(
-          targetPartId,
-          [...basePos],
-          [...(latestPart.rotation ?? baseRot)]
-        );
-      }
+      if (!latestPart) return;
+      commitOrRevertTransform({
+        part: latestPart,
+        nextPos: [...basePos],
+        nextRot: [...(latestPart.rotation ?? baseRot)],
+        baselinePos: basePos,
+        baselineRot: baseRot,
+      });
     };
 
     const onKeyDown = (keyEvt: KeyboardEvent) => {
@@ -842,40 +906,49 @@ export default function RobotScene({
           </group>
         )}
 
-      <mesh
-        position={[0, -0.025, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[100, 100]} />
-        <meshStandardMaterial
-          color="#0b1118"
-          metalness={0.08}
-          roughness={0.9}
-        />
-      </mesh>
-      <ContactShadows
-        position={[0, -0.014, 0]}
-        opacity={0.28}
-        scale={groundScale * 3}
-        blur={2.2}
-        far={3}
-        resolution={256}
+      <UndersideFloorObserver
+        onFloorVisibleChange={(nextVisible) =>
+          setShowFloorPlane((prev) => (prev === nextVisible ? prev : nextVisible))
+        }
       />
 
-      <Grid
-        position={[0, -0.008, 0]}
-        args={[40, 40]}
-        cellSize={1}
-        cellThickness={0.45}
-        cellColor="#34404d"
-        sectionSize={4}
-        sectionThickness={0.9}
-        sectionColor="#536273"
-        fadeDistance={28}
-        fadeStrength={0.85}
-        infiniteGrid
-      />
+      <group visible={showFloorPlane}>
+        <mesh
+          position={[0, -0.025, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          receiveShadow
+          raycast={NO_RAYCAST}
+        >
+          <planeGeometry args={[100, 100]} />
+          <meshStandardMaterial
+            color="#0b1118"
+            metalness={0.08}
+            roughness={0.9}
+          />
+        </mesh>
+        <ContactShadows
+          position={[0, -0.014, 0]}
+          opacity={0.28}
+          scale={groundScale * 3}
+          blur={2.2}
+          far={3}
+          resolution={256}
+        />
+
+        <Grid
+          position={[0, -0.008, 0]}
+          args={[40, 40]}
+          cellSize={1}
+          cellThickness={0.45}
+          cellColor="#34404d"
+          sectionSize={4}
+          sectionThickness={0.9}
+          sectionColor="#536273"
+          fadeDistance={28}
+          fadeStrength={0.85}
+          infiniteGrid
+        />
+      </group>
 
       <CameraFocus
         request={cameraFocusRequest}
@@ -890,8 +963,8 @@ export default function RobotScene({
         dampingFactor={0.075}
         minDistance={0.35}
         maxDistance={Math.max(20, cameraFocusRequest.radius * 10)}
-        minPolarAngle={0.12}
-        maxPolarAngle={Math.PI * 0.48}
+        minPolarAngle={0.05}
+        maxPolarAngle={Math.PI - 0.08}
         zoomSpeed={0.85}
       />
 

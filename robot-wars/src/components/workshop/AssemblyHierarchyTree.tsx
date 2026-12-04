@@ -87,8 +87,6 @@ export function AssemblyHierarchyTree({
       const inRight = drivetrain.right.some((a) => a?.wheelId === part.id);
       roleBadge = inLeft ? "L-Wheel" : inRight ? "R-Wheel" : hasShaftLink ? "Shaft" : "Free";
     } else if (
-      part.id !== "foundation-top-plate" &&
-      part.id !== "foundation-front-cover" &&
       !connections.some((c) => (c.childId ?? c.targetId) === part.id)
     ) {
       roleBadge = "Unattached";

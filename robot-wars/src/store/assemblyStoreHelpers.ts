@@ -20,10 +20,8 @@ import { generateMotorMountZones } from "../features/robot-builder/logic/mountin
 import { getBatteryMountingTransform } from "../features/robot-builder/logic/batteryMounting";
 import { getControllerMountingTransform } from "../features/robot-builder/logic/controllerMounting";
 import {
-  computeAttachedChildTransform,
   computeRelativeEulerRotation,
-  getFoundationMountingInterfaces,
-  resolvePartMountingInterfaces,
+  computeRelativeTransformBetweenParts,
 } from "../features/robot-builder/logic/mountingInterfaces";
 import {
   getDrivetrainSlotCount,
@@ -40,7 +38,13 @@ import {
   sanitizeAssemblyGraph,
   syncAssemblyTransforms,
 } from "../features/robot-builder/logic/assemblyGraphSanitizer";
-import { toBoundingBoxExtents } from "../features/robot-builder/logic/geometryAdapters";
+import {
+  getFoundationFrontCoverRelativePosition,
+  getFoundationFrontCoverSize,
+  getFoundationTopPlateRelativePosition,
+  getFoundationTopPlateSize,
+  toBoundingBoxExtents,
+} from "../features/robot-builder/logic/geometryAdapters";
 export {
   collectSnapshotMeshAssetIds,
   sanitizeAssemblyGraph,
@@ -104,6 +108,95 @@ export function hasCircularAttachment(
   }
 
   return false;
+}
+
+function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
+  parts: RobotPart[];
+  connections: RobotConnection[];
+} {
+  const parts: RobotPart[] = [];
+  const connections: RobotConnection[] = [];
+  const chassisCenterY = config.height * 0.5;
+
+  if (config.includeTopPlate) {
+    const topPlateSize = getFoundationTopPlateSize(config);
+    const topPlateRelPos = getFoundationTopPlateRelativePosition(config);
+    const topPlateMass = config.length * config.width * 0.18;
+    const connId = "conn-foundation-top-plate";
+    parts.push({
+      id: "foundation-top-plate",
+      name: "Top Structural Plate",
+      type: "Armor Plate",
+      position: [topPlateRelPos[0], chassisCenterY + topPlateRelPos[1], topPlateRelPos[2]],
+      rotation: [0, 0, 0],
+      size: topPlateSize,
+      color: "#64748b",
+      mass: topPlateMass,
+      parentAttachmentId: connId,
+      geometry: {
+        shape: "box",
+        length: topPlateSize[0],
+        height: topPlateSize[1],
+        width: topPlateSize[2],
+      },
+      massKg: topPlateMass,
+    });
+    connections.push({
+      id: connId,
+      sourceId: "foundation-chassis",
+      targetId: "foundation-top-plate",
+      parentId: "foundation-chassis",
+      childId: "foundation-top-plate",
+      parentMountPointId: "foundation-top-center",
+      childMountPointId: "mount-bottom",
+      relativePosition: topPlateRelPos,
+      relativeRotation: [0, 0, 0],
+      type: "Mechanical",
+    });
+  }
+
+  if (config.includeFrontCover) {
+    const frontCoverSize = getFoundationFrontCoverSize(config);
+    const frontCoverRelPos = getFoundationFrontCoverRelativePosition(config);
+    const frontCoverMass = config.width * config.height * 0.12;
+    const connId = "conn-foundation-front-cover";
+    parts.push({
+      id: "foundation-front-cover",
+      name: "Front Protective Cover",
+      type: "Front Bumper",
+      position: [
+        frontCoverRelPos[0],
+        chassisCenterY + frontCoverRelPos[1],
+        frontCoverRelPos[2],
+      ],
+      rotation: [0, 0, 0],
+      size: frontCoverSize,
+      color: "#f59e0b",
+      mass: frontCoverMass,
+      parentAttachmentId: connId,
+      geometry: {
+        shape: "box",
+        length: frontCoverSize[0],
+        height: frontCoverSize[1],
+        width: frontCoverSize[2],
+      },
+      massKg: frontCoverMass,
+    });
+    connections.push({
+      id: connId,
+      sourceId: "foundation-chassis",
+      targetId: "foundation-front-cover",
+      parentId: "foundation-chassis",
+      childId: "foundation-front-cover",
+      parentMountPointId: "foundation-front-face",
+      childMountPointId: "bumper-rear-mount",
+      relativePosition: frontCoverRelPos,
+      relativeRotation: [0, 0, 0],
+      type: "Mechanical",
+    });
+  }
+
+  return { parts, connections };
 }
 
 export function createFoundationPartsAndConnections(config: FoundationConfig): {
@@ -178,55 +271,16 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
 
   if (config.mode === "procedural" && config.procedural) {
     const generated = generateProceduralFoundationAssembly(config);
-    const parts: RobotPart[] = [generated.rootPart, ...generated.memberParts];
-    const connections: RobotConnection[] = [...generated.memberConnections];
-
-    if (config.includeTopPlate) {
-      const topPlateMass = config.length * config.width * 0.18;
-      parts.push({
-        id: "foundation-top-plate",
-        name: "Top Structural Plate",
-        type: "Armor Plate",
-        position: [0, config.height + 0.09, 0],
-        rotation: [0, 0, 0],
-        size: [config.length * 0.82, 0.12, config.width * 0.78],
-        color: "#64748b",
-        mass: topPlateMass,
-        geometry: {
-          shape: "box",
-          length: config.length * 0.82,
-          height: 0.12,
-          width: config.width * 0.78,
-        },
-        massKg: topPlateMass,
-      });
-    }
-
-    if (config.includeFrontCover) {
-      const frontCoverMass = config.width * config.height * 0.12;
-      parts.push({
-        id: "foundation-front-cover",
-        name: "Front Protective Cover",
-        type: "Front Bumper",
-        position: [config.length * 0.5 + 0.06, config.height * 0.5, 0],
-        rotation: [0, 0, 0],
-        size: [0.12, config.height * 0.55, config.width * 0.9],
-        color: "#f59e0b",
-        mass: frontCoverMass,
-        geometry: {
-          shape: "box",
-          length: 0.12,
-          height: config.height * 0.55,
-          width: config.width * 0.9,
-        },
-        massKg: frontCoverMass,
-      });
-    }
-
-    return { parts, connections };
+    const overlay = createFoundationOverlayPartsAndConnections(config);
+    return {
+      parts: [generated.rootPart, ...generated.memberParts, ...overlay.parts],
+      connections: [...generated.memberConnections, ...overlay.connections],
+    };
   }
 
-  return { parts: createFoundationParts(config), connections: [] };
+  const parts = createFoundationParts(config);
+  const overlay = createFoundationOverlayPartsAndConnections(config);
+  return { parts, connections: overlay.connections };
 }
 
 export function createFoundationParts(config: FoundationConfig): RobotPart[] {
@@ -254,51 +308,7 @@ export function createFoundationParts(config: FoundationConfig): RobotPart[] {
       : undefined,
   };
 
-  const parts: RobotPart[] = [chassis];
-
-  if (config.includeTopPlate) {
-    const topPlateMass = config.length * config.width * 0.18;
-    parts.push({
-      id: "foundation-top-plate",
-      name: "Top Structural Plate",
-      type: "Armor Plate",
-      position: [0, config.height + 0.09, 0],
-      rotation: [0, 0, 0],
-      size: [config.length * 0.82, 0.12, config.width * 0.78],
-      color: "#64748b",
-      mass: topPlateMass,
-      geometry: {
-        shape: "box",
-        length: config.length * 0.82,
-        height: 0.12,
-        width: config.width * 0.78,
-      },
-      massKg: topPlateMass,
-    });
-  }
-
-  if (config.includeFrontCover) {
-    const frontCoverMass = config.width * config.height * 0.12;
-    parts.push({
-      id: "foundation-front-cover",
-      name: "Front Protective Cover",
-      type: "Front Bumper",
-      position: [config.length * 0.5 + 0.06, config.height * 0.5, 0],
-      rotation: [0, 0, 0],
-      size: [0.12, config.height * 0.55, config.width * 0.9],
-      color: "#f59e0b",
-      mass: frontCoverMass,
-      geometry: {
-        shape: "box",
-        length: 0.12,
-        height: config.height * 0.55,
-        width: config.width * 0.9,
-      },
-      massKg: frontCoverMass,
-    });
-  }
-
-  return parts;
+  return [chassis, ...createFoundationOverlayPartsAndConnections(config).parts];
 }
 
 export function syncGeometryFromSize(
@@ -521,6 +531,44 @@ export function createControllerPart(
   };
 }
 
+function isParametricElectronicDefaultMount(
+  part: RobotPart,
+  connection: RobotConnection | undefined,
+  foundation: FoundationConfig | null
+): boolean {
+  if (!foundation || !connection) return false;
+  const parentId = connection.parentId ?? connection.sourceId;
+  if (
+    connection.type !== "Mechanical" ||
+    parentId !== "foundation-chassis" ||
+    connection.parentMountPointId !== "foundation-chassis"
+  ) {
+    return false;
+  }
+  if (!tupleNearlyEqual(part.rotation ?? [0, 0, 0], [0, 0, 0], 0.002)) {
+    return false;
+  }
+  if (part.type === "Battery" && part.batteryCatalogueId) {
+    const def = batteryCatalogue.find((b) => b.id === part.batteryCatalogueId);
+    if (!def) return false;
+    return tupleNearlyEqual(
+      part.position,
+      getBatteryMountingTransform(def, foundation).position,
+      0.002
+    );
+  }
+  if (part.type === "Controller" && part.controllerCatalogueId) {
+    const def = controllerCatalogue.find((c) => c.id === part.controllerCatalogueId);
+    if (!def) return false;
+    return tupleNearlyEqual(
+      part.position,
+      getControllerMountingTransform(def, foundation).position,
+      0.002
+    );
+  }
+  return false;
+}
+
 export function preserveMountedComponents(
   foundationParts: RobotPart[],
   existingParts: RobotPart[],
@@ -530,21 +578,31 @@ export function preserveMountedComponents(
 ): RobotPart[] {
   const zones = generateMotorMountZones(foundation);
   const prevZones = prevFoundation ? generateMotorMountZones(prevFoundation) : [];
-  const existingRootChassis = existingParts.find((p) => p.id === "foundation-chassis");
+  const existingById = new Map(existingParts.map((p) => [p.id, p]));
+  const incomingConnectionByChildId = new Map<string, RobotConnection>();
+  for (const conn of connections) {
+    const cid = conn.childId ?? conn.targetId;
+    if (cid && !incomingConnectionByChildId.has(cid)) {
+      incomingConnectionByChildId.set(cid, conn);
+    }
+  }
+
   const patchedFoundationParts = foundationParts.map((fp) => {
-    if (fp.id !== "foundation-chassis" || !existingRootChassis) return fp;
+    const existing = existingById.get(fp.id);
+    if (!existing) return fp;
     return {
       ...fp,
-      customMountingInterfaces: existingRootChassis.customMountingInterfaces
-        ? structuredClone(existingRootChassis.customMountingInterfaces)
-        : fp.customMountingInterfaces,
+      ...(existing.customMountingInterfaces
+        ? { customMountingInterfaces: structuredClone(existing.customMountingInterfaces) }
+        : {}),
       mountingPatterns:
         fp.mountingPatterns ??
-        (existingRootChassis.mountingPatterns
-          ? structuredClone(existingRootChassis.mountingPatterns)
+        (existing.mountingPatterns
+          ? structuredClone(existing.mountingPatterns)
           : undefined),
     };
   });
+
   const motors = existingParts.filter(
     (part) => part.type === "Motor" && part.mountingZoneId
   );
@@ -554,7 +612,16 @@ export function preserveMountedComponents(
 
   const positionedMotors = motors.map((motor) => {
     const zone = zones.find((item) => item.id === motor.mountingZoneId);
-    if (!zone) return null;
+    const conn = incomingConnectionByChildId.get(motor.id);
+    const attachedToChassis =
+      !conn || (conn.parentId ?? conn.sourceId) === "foundation-chassis";
+    if (!zone || !attachedToChassis) {
+      return {
+        ...motor,
+        position: [...motor.position] as [number, number, number],
+        rotation: [...motor.rotation] as [number, number, number],
+      };
+    }
     const prevZone = prevZones.find((item) => item.id === motor.mountingZoneId);
     const matchesPrevZone = prevZone
       ? tupleNearlyEqual(motor.position, prevZone.position, 0.002)
@@ -568,115 +635,106 @@ export function preserveMountedComponents(
       position: nextPosition,
       rotation: [...motor.rotation] as [number, number, number],
     };
-  }).filter((motor): motor is RobotPart => motor !== null);
+  });
 
-  const preservedMotorIds = new Set([
-    ...positionedMotors.map((motor) => motor.id),
-    ...structuralMotors.map((motor) => motor.id),
-  ]);
-  const wheels = existingParts.filter(
-    (part) =>
-      part.type === "Wheel" &&
-      (connections.some(
-        (connection) =>
-          connection.type === "Motor-Wheel" &&
-          (connection.childId ?? connection.targetId) === part.id &&
-          preservedMotorIds.has(connection.parentId ?? connection.sourceId)
-      ) ||
-        !part.parentAttachmentId)
-  );
-  const existingBatteries = existingParts.filter(
-    (part) => part.type === "Battery"
-  );
-  const battery = existingBatteries
-    .map((part) => ({
-      part,
-      definition: batteryCatalogue.find(
+  // Preserve every wheel regardless of connection kind or parent so non-root / passive wheels are never dropped.
+  const wheels = existingParts.filter((part) => part.type === "Wheel");
+
+  const preservedBatteries = existingParts
+    .filter((part) => part.type === "Battery")
+    .map((part) => {
+      const definition = batteryCatalogue.find(
         (item) => item.id === part.batteryCatalogueId
-      ),
-      connection: connections.find(
-        (connection) =>
-          connection.type === "Mechanical" &&
-          connection.parentId === "foundation-chassis" &&
-          connection.childId === part.id
-      ),
-    }))
-    .find((item) => item.definition && item.connection);
-  let positionedBattery: RobotPart | null = null;
-  if (battery?.definition && battery.connection) {
-    const freshPart = createBatteryPart(
-      battery.definition,
-      battery.part.id,
-      foundation,
-      battery.connection.id
-    );
-    positionedBattery = {
-      ...freshPart,
-      mass: battery.part.mass,
-      massKg: battery.part.massKg ?? freshPart.massKg,
-      color: battery.part.color,
-      electrical: battery.part.electrical
-        ? structuredClone(battery.part.electrical)
-        : freshPart.electrical,
-      engineeringSpec: battery.part.engineeringSpec
-        ? structuredClone(battery.part.engineeringSpec)
-        : freshPart.engineeringSpec,
-    };
-  }
-  const existingControllers = existingParts.filter(
-    (part) => part.type === "Controller"
-  );
-  const controller = existingControllers
-    .map((part) => ({
-      part,
-      definition: controllerCatalogue.find(
+      );
+      const connection = incomingConnectionByChildId.get(part.id);
+      if (
+        definition &&
+        connection &&
+        isParametricElectronicDefaultMount(part, connection, prevFoundation)
+      ) {
+        const freshPart = createBatteryPart(
+          definition,
+          part.id,
+          foundation,
+          connection.id
+        );
+        return {
+          ...freshPart,
+          name: part.name,
+          mass: part.mass,
+          massKg: part.massKg ?? freshPart.massKg,
+          color: part.color,
+          customMountingInterfaces: part.customMountingInterfaces
+            ? structuredClone(part.customMountingInterfaces)
+            : undefined,
+          electrical: part.electrical
+            ? structuredClone(part.electrical)
+            : freshPart.electrical,
+          engineeringSpec: part.engineeringSpec
+            ? structuredClone(part.engineeringSpec)
+            : freshPart.engineeringSpec,
+        };
+      }
+      return part;
+    });
+
+  const preservedControllers = existingParts
+    .filter((part) => part.type === "Controller")
+    .map((part) => {
+      const definition = controllerCatalogue.find(
         (item) => item.id === part.controllerCatalogueId
-      ),
-      connection: connections.find(
-        (connection) =>
-          connection.type === "Mechanical" &&
-          connection.parentId === "foundation-chassis" &&
-          connection.childId === part.id
-      ),
-    }))
-    .find((item) => item.definition && item.connection);
-  let positionedController: RobotPart | null = null;
-  if (controller?.definition && controller.connection) {
-    const freshPart = createControllerPart(
-      controller.definition,
-      controller.part.id,
-      foundation,
-      controller.connection.id
-    );
-    positionedController = {
-      ...freshPart,
-      mass: controller.part.mass,
-      massKg: controller.part.massKg ?? freshPart.massKg,
-      color: controller.part.color,
-      electrical: controller.part.electrical
-        ? structuredClone(controller.part.electrical)
-        : freshPart.electrical,
-      engineeringSpec: controller.part.engineeringSpec
-        ? structuredClone(controller.part.engineeringSpec)
-        : freshPart.engineeringSpec,
-    };
-  }
+      );
+      const connection = incomingConnectionByChildId.get(part.id);
+      if (
+        definition &&
+        connection &&
+        isParametricElectronicDefaultMount(part, connection, prevFoundation)
+      ) {
+        const freshPart = createControllerPart(
+          definition,
+          part.id,
+          foundation,
+          connection.id
+        );
+        return {
+          ...freshPart,
+          name: part.name,
+          mass: part.mass,
+          massKg: part.massKg ?? freshPart.massKg,
+          color: part.color,
+          customMountingInterfaces: part.customMountingInterfaces
+            ? structuredClone(part.customMountingInterfaces)
+            : undefined,
+          electrical: part.electrical
+            ? structuredClone(part.electrical)
+            : freshPart.electrical,
+          engineeringSpec: part.engineeringSpec
+            ? structuredClone(part.engineeringSpec)
+            : freshPart.engineeringSpec,
+        };
+      }
+      return part;
+    });
+
   const existingCustomStructural = existingParts.filter(
     (part) =>
-      !part.id.startsWith("foundation-") &&
+      part.id !== "foundation-chassis" &&
+      part.id !== "foundation-top-plate" &&
+      part.id !== "foundation-front-cover" &&
       !part.foundationMemberRole &&
       part.type !== "Motor" &&
       part.type !== "Wheel" &&
       part.type !== "Battery" &&
       part.type !== "Controller"
   );
+
   return [
     ...patchedFoundationParts,
     ...positionedMotors,
     ...structuralMotors,
     ...wheels,
-    ...(positionedBattery ? [positionedBattery] : []),
-    ...(positionedController ? [positionedController] : []),
+    ...preservedBatteries,
+    ...preservedControllers,
     ...existingCustomStructural,
   ];
 }
@@ -684,52 +742,34 @@ export function preserveMountedComponents(
 export function remapFoundationConnections(
   connections: RobotConnection[],
   parts: RobotPart[],
-  foundation: FoundationConfig
+  foundation: FoundationConfig,
+  prevFoundation: FoundationConfig | null = null,
+  prevParts?: readonly RobotPart[]
 ): RobotConnection[] {
   const zones = generateMotorMountZones(foundation);
-  const foundationInterfaces = getFoundationMountingInterfaces(foundation);
+  const partsById = new Map(parts.map((p) => [p.id, p]));
+  const prevById = prevParts
+    ? new Map(prevParts.map((p) => [p.id, p]))
+    : partsById;
 
   return connections.map((connection) => {
     if (connection.type !== "Mechanical") return connection;
-    if (connection.id.startsWith("conn-foundation-member-")) return connection;
-    const childId = connection.childId;
-    const childPart = parts.find((part) => part.id === childId);
-    if (
-      connection.parentId === "foundation-chassis" &&
-      childPart &&
-      childPart.type !== "Battery" &&
-      childPart.type !== "Controller" &&
-      childPart.type !== "Motor"
-    ) {
-      const foundationPart = parts.find((p) => p.id === "foundation-chassis");
-      const matchedFoundationIface = foundationInterfaces.find(
-        (iface) => iface.id === connection.parentMountPointId
-      );
-      if (foundationPart && matchedFoundationIface) {
-        const childInterfaces = resolvePartMountingInterfaces(childPart, foundation);
-        const matchedChildIface =
-          childInterfaces.find((iface) => iface.id === connection.childMountPointId) ??
-          childInterfaces[0];
-        if (matchedChildIface) {
-          const attachedTransform = computeAttachedChildTransform(
-            foundationPart,
-            matchedFoundationIface,
-            childPart,
-            matchedChildIface
-          );
-          return {
-            ...connection,
-            relativePosition: attachedTransform.relativePosition,
-            relativeRotation: attachedTransform.relativeRotation,
-          };
-        }
-      }
-    }
-    if (childPart?.type === "Battery") {
+    if (connection.id.startsWith("conn-foundation-")) return connection;
+
+    const parentId = connection.parentId ?? connection.sourceId;
+    const childId = connection.childId ?? connection.targetId;
+    const childPart = partsById.get(childId);
+    if (!childPart) return connection;
+
+    if (childPart.type === "Battery") {
+      const prevChild = prevById.get(childId) ?? childPart;
       const definition = batteryCatalogue.find(
         (battery) => battery.id === childPart.batteryCatalogueId
       );
-      if (!definition || connection.parentId !== "foundation-chassis") {
+      if (
+        !definition ||
+        !isParametricElectronicDefaultMount(prevChild, connection, prevFoundation)
+      ) {
         return connection;
       }
       const mount = getBatteryMountingTransform(definition, foundation);
@@ -740,12 +780,17 @@ export function remapFoundationConnections(
         childMountPointId: `battery-mount:${childId}`,
       };
     }
-    if (childPart?.type === "Controller") {
+
+    if (childPart.type === "Controller") {
+      const prevChild = prevById.get(childId) ?? childPart;
       const definition = controllerCatalogue.find(
         (controller) =>
           controller.id === childPart.controllerCatalogueId
       );
-      if (!definition || connection.parentId !== "foundation-chassis") {
+      if (
+        !definition ||
+        !isParametricElectronicDefaultMount(prevChild, connection, prevFoundation)
+      ) {
         return connection;
       }
       const mount = getControllerMountingTransform(definition, foundation);
@@ -756,22 +801,39 @@ export function remapFoundationConnections(
         childMountPointId: `controller-mount:${childId}`,
       };
     }
-    if (childPart?.type !== "Motor") return connection;
+
+    if (childPart.type !== "Motor") {
+      // Preserve parent-relative transforms for brackets, plates, bumpers, and custom parts.
+      return connection;
+    }
+
+    if (parentId !== "foundation-chassis") return connection;
     const motor = childPart;
-    const zone = zones.find((item) => item.id === motor?.mountingZoneId);
+    const zone = zones.find((item) => item.id === motor.mountingZoneId);
     if (!zone) return connection;
     if (!tupleNearlyEqual(motor.position, zone.position, 0.002)) {
       return connection;
     }
 
-    const chassisPart = parts.find((p) => p.id === "foundation-chassis");
-    const relativeRotation = chassisPart
-      ? computeRelativeEulerRotation(
-          chassisPart.rotation ?? [0, 0, 0],
-          motor.rotation ?? zone.rotation
-        )
-      : ([...(motor.rotation ?? zone.rotation)] as [number, number, number]);
+    const chassisPart = partsById.get("foundation-chassis");
+    if (chassisPart) {
+      const rel = computeRelativeTransformBetweenParts(
+        chassisPart,
+        zone.position,
+        motor.rotation ?? zone.rotation
+      );
+      return {
+        ...connection,
+        relativePosition: [...rel.relativePosition],
+        relativeRotation: [...rel.relativeRotation],
+        childMountPointId: `motor-mount:${childId}`,
+      };
+    }
 
+    const relativeRotation = computeRelativeEulerRotation(
+      [0, 0, 0],
+      motor.rotation ?? zone.rotation
+    );
     return {
       ...connection,
       relativePosition: [
@@ -804,10 +866,25 @@ export function finalizeFoundationRebuild(
   foundationParts: RobotPart[],
   builtConnections: RobotConnection[]
 ): Partial<RobotStore> {
-  const nonMemberConnections = state.connections.filter(
-    (c) => !c.id.startsWith("conn-foundation-member-")
+  const builtChildIds = new Set(
+    builtConnections.map((c) => c.childId ?? c.targetId)
   );
-  const mergedConnections = [...builtConnections, ...nonMemberConnections];
+  const nonFoundationBuiltConnections = state.connections.filter((c) => {
+    const cid = c.childId ?? c.targetId;
+    if (
+      c.id.startsWith("conn-foundation-member-") ||
+      c.id === "conn-foundation-top-plate" ||
+      c.id === "conn-foundation-front-cover"
+    ) {
+      return false;
+    }
+    if (builtChildIds.has(cid)) return false;
+    if (cid === "foundation-top-plate" || cid === "foundation-front-cover") {
+      return false;
+    }
+    return true;
+  });
+  const mergedConnections = [...builtConnections, ...nonFoundationBuiltConnections];
   const preservedParts = preserveMountedComponents(
     foundationParts,
     state.parts,
@@ -818,7 +895,9 @@ export function finalizeFoundationRebuild(
   const remappedConnections = remapFoundationConnections(
     mergedConnections,
     preservedParts,
-    foundation
+    foundation,
+    state.foundation,
+    state.parts
   );
   const sanitized = sanitizeAssemblyGraph({
     parts: preservedParts,
@@ -828,7 +907,7 @@ export function finalizeFoundationRebuild(
     foundationId: "foundation-chassis",
     drivetrain: state.drivetrain,
     hiddenPartIds: state.hiddenPartIds,
-    selectedId: "foundation-chassis",
+    selectedId: state.selectedId ?? "foundation-chassis",
     selectedWheelMotorId: state.selectedWheelMotorId,
     selectedElectricalConnectionId: state.selectedElectricalConnectionId,
     selectedElectricalPinId: state.selectedElectricalPinId,

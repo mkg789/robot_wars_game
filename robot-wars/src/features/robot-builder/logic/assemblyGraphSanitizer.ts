@@ -15,7 +15,10 @@ import type {
 } from "../types/robot.types";
 import { buildCustomCollisionConfig, resolveImportedEngineeringProperties } from "./customCollision";
 import { retainValidDrivetrainAssignments } from "./drivetrain";
-import { getPartBoxExtents } from "./geometryAdapters";
+import {
+  clampTopPlateThicknessM,
+  getPartBoxExtents,
+} from "./geometryAdapters";
 import {
   evaluateComponentAttachmentCompatibility,
   evaluateComponentReplacementImpact,
@@ -26,6 +29,7 @@ import { getMotorShaftMountOffset } from "./mounting";
 import {
   composeEulerRotations,
   computeAttachedChildTransform,
+  computeRelativeTransformBetweenParts,
   evaluateInterfaceCompatibility,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
@@ -125,6 +129,59 @@ export function sanitizeAssemblyGraph(
     childConnectionMap.set(childId, normalized);
   }
 
+  // Backfill canonical foundation attachment edges for legacy projects that stored
+  // foundation-top-plate or foundation-front-cover without explicit RobotConnection records.
+  const chassisPart = partsById.get("foundation-chassis");
+  if (chassisPart) {
+    const usedConnectionIds = new Set(cleanConnections.map((c) => c.id));
+    const builtinSpecs = [
+      {
+        childId: "foundation-top-plate",
+        connId: "conn-foundation-top-plate",
+        parentMountPointId: "foundation-top-center",
+        childMountPointId: "mount-bottom",
+      },
+      {
+        childId: "foundation-front-cover",
+        connId: "conn-foundation-front-cover",
+        parentMountPointId: "foundation-front-face",
+        childMountPointId: "bumper-rear-mount",
+      },
+    ] as const;
+    for (const spec of builtinSpecs) {
+      const childPart = partsById.get(spec.childId);
+      if (!childPart || childConnectionMap.has(spec.childId)) continue;
+      if (hasAttachmentCycle(cleanConnections, chassisPart.id, childPart.id)) continue;
+      const rel = computeRelativeTransformBetweenParts(
+        {
+          ...chassisPart,
+          position: sanitizeTuple3(chassisPart.position, [0, 0, 0]),
+          rotation: sanitizeTuple3(chassisPart.rotation, [0, 0, 0]),
+        },
+        sanitizeTuple3(childPart.position, [0, 0, 0]),
+        sanitizeTuple3(childPart.rotation, [0, 0, 0])
+      );
+      const id = usedConnectionIds.has(spec.connId)
+        ? `${spec.connId}-${crypto.randomUUID()}`
+        : spec.connId;
+      usedConnectionIds.add(id);
+      const conn: RobotConnection = {
+        id,
+        sourceId: chassisPart.id,
+        targetId: childPart.id,
+        parentId: chassisPart.id,
+        childId: childPart.id,
+        parentMountPointId: spec.parentMountPointId,
+        childMountPointId: spec.childMountPointId,
+        relativePosition: [...rel.relativePosition],
+        relativeRotation: [...rel.relativeRotation],
+        type: "Mechanical",
+      };
+      cleanConnections.push(conn);
+      childConnectionMap.set(spec.childId, conn);
+    }
+  }
+
   // 2. Synchronize part.parentAttachmentId with surviving parent-child connections
   const cleanParts: RobotPart[] = uniqueParts.map((part) => {
     const incoming = childConnectionMap.get(part.id);
@@ -154,14 +211,23 @@ export function sanitizeAssemblyGraph(
   } else if (nextFoundation) {
     const hasTopPlate = partIds.has("foundation-top-plate");
     const hasFrontCover = partIds.has("foundation-front-cover");
+    const topPlatePart = partsById.get("foundation-top-plate");
+    const inferredTopPlateThickness =
+      nextFoundation.topPlateThickness === undefined && topPlatePart
+        ? clampTopPlateThicknessM(getPartBoxExtents(topPlatePart)[1])
+        : nextFoundation.topPlateThickness;
     if (
       nextFoundation.includeTopPlate !== hasTopPlate ||
-      nextFoundation.includeFrontCover !== hasFrontCover
+      nextFoundation.includeFrontCover !== hasFrontCover ||
+      inferredTopPlateThickness !== nextFoundation.topPlateThickness
     ) {
       nextFoundation = {
         ...nextFoundation,
         includeTopPlate: hasTopPlate,
         includeFrontCover: hasFrontCover,
+        ...(inferredTopPlateThickness !== undefined
+          ? { topPlateThickness: inferredTopPlateThickness }
+          : {}),
       };
     }
   }
@@ -276,7 +342,7 @@ export function reanchorMountedChildrenOnParentResize(params: {
     const parentId = conn.parentId ?? conn.sourceId;
     const childId = conn.childId ?? conn.targetId;
     if (!resizedSet.has(parentId)) return conn;
-    if (conn.id.startsWith("conn-foundation-member-")) return conn;
+    if (conn.id.startsWith("conn-foundation-")) return conn;
 
     const prevParent = prevById.get(parentId);
     const nextParent = nextById.get(parentId);

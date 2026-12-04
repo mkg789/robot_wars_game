@@ -359,7 +359,11 @@ describe("Robot Wars M1 — Placement Freedom & Mechanical Correctness", () => {
     const afterSecondRemove = useRobotStore.getState();
     expect(afterSecondRemove.parts.filter((p) => p.type === "Motor")).toHaveLength(0);
     expect(afterSecondRemove.parts.filter((p) => p.type === "Wheel")).toHaveLength(2);
-    expect(afterSecondRemove.connections).toHaveLength(0);
+    expect(
+      afterSecondRemove.connections.filter(
+        (c) => !c.id.startsWith("conn-foundation-")
+      )
+    ).toHaveLength(0);
 
     // Detached wheels survive subsequent chassis resizing
     useRobotStore.getState().updateFoundationDimensions({ length: 2.4 });

@@ -1,23 +1,47 @@
 import type { RobotPart, TransformMode } from "../types/robot.types";
+import { isScalableComponent } from "./componentPlacement3D";
 import { getPartBoundingExtents } from "./geometryAdapters";
 
 export function shouldAllowPartGizmo(params: {
   readonly partId: string;
   readonly partType: RobotPart["type"];
+  readonly part?: RobotPart;
   readonly selected: boolean;
   readonly transformMode: TransformMode;
   readonly attached: boolean;
 }): boolean {
-  const { partId, partType, selected, transformMode, attached } = params;
-  return (
-    selected &&
-    transformMode !== "select" &&
-    partId !== "foundation-chassis" &&
-    !(attached && partType === "Wheel")
-  );
+  const { partId, partType, part, selected, transformMode, attached } = params;
+  if (!selected || transformMode === "select") return false;
+  if (
+    partId === "foundation-chassis" ||
+    partId === "foundation-top-plate" ||
+    partId === "foundation-front-cover" ||
+    Boolean(part?.foundationMemberRole)
+  ) {
+    return false;
+  }
+  if (attached && partType === "Wheel") return false;
+  if (transformMode === "scale") {
+    if (part) {
+      return isScalableComponent(part);
+    }
+    return (
+      partType !== "Battery" &&
+      partType !== "Controller" &&
+      partType !== "Motor" &&
+      partType !== "Wheel"
+    );
+  }
+  return true;
 }
 
-export type CameraViewPreset = "iso" | "top" | "front" | "side";
+export type CameraViewPreset =
+  | "iso"
+  | "top"
+  | "bottom"
+  | "front"
+  | "rear"
+  | "side";
 
 export type CameraFocusFrame = {
   target: [number, number, number];
@@ -39,11 +63,15 @@ export function getPresetCameraFocusFrame(
   const direction: [number, number, number] =
     preset === "top"
       ? [0, 1, 0.08]
-      : preset === "front"
-        ? [1, 0.22, 0]
-        : preset === "side"
-          ? [0, 0.22, 1]
-          : [0.85, 0.72, 1];
+      : preset === "bottom"
+        ? [0, -1, 0.08]
+        : preset === "front"
+          ? [1, 0.22, 0]
+          : preset === "rear"
+            ? [-1, 0.22, 0]
+            : preset === "side"
+              ? [0, 0.22, 1]
+              : [0.85, 0.72, 1];
 
   return {
     ...base,

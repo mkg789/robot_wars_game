@@ -184,6 +184,7 @@ export type FoundationConfig = {
   width: number;
   height: number;
   includeTopPlate: boolean;
+  topPlateThickness?: number;
   includeFrontCover: boolean;
   confirmed: boolean;
   mode?: FoundationWorkflowMode;

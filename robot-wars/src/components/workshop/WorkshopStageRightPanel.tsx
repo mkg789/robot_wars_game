@@ -13,6 +13,7 @@ import {
   formatMass,
 } from "../../features/robot-builder/logic/formatters";
 import { resolvePartMountingInterfaces } from "../../features/robot-builder/logic/mountingInterfaces";
+import { resolveTopPlateThicknessM } from "../../features/robot-builder/logic/geometryAdapters";
 import { PROCEDURAL_ARCHITECTURES } from "../../features/robot-builder/logic/proceduralFoundation";
 import type { RobotInertiaProfile } from "../../features/robot-builder/logic/robotInertia";
 import type { RobotPerformanceProfile } from "../../features/robot-builder/logic/robotKinematics";
@@ -88,7 +89,9 @@ export interface WorkshopStageRightPanelProps {
     }
   ) => void;
   readonly onSetFoundationOptions: (
-    options: Partial<Pick<FoundationConfig, "includeTopPlate" | "includeFrontCover">>
+    options: Partial<
+      Pick<FoundationConfig, "includeTopPlate" | "includeFrontCover" | "topPlateThickness">
+    >
   ) => void;
   readonly onConfirmFoundation: () => void;
   readonly onInstallBattery: (id: BatteryCatalogueId) => void;
@@ -661,6 +664,19 @@ export function WorkshopStageRightPanel({
               />
               Top structural plate
             </label>
+            {foundation.includeTopPlate && (
+              <div className="property-row">
+                <span>Top Plate Thickness</span>
+                <NumericInput
+                  value={resolveTopPlateThicknessM(foundation)}
+                  min={0.004}
+                  step={0.005}
+                  onValidChange={(topPlateThickness) =>
+                    onSetFoundationOptions({ topPlateThickness })
+                  }
+                />
+              </div>
+            )}
             <label className="foundation-option">
               <input
                 type="checkbox"

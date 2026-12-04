@@ -14,6 +14,8 @@ import {
   resolveWheelWidthForMount,
   computeAttachedChildTransform,
   computeRelativeTransformBetweenParts,
+  resolveComponentPlacementProfile,
+  resolveParentInterfaceIdForSurface,
   resolveResetPartTransform,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
@@ -175,7 +177,7 @@ export function createPartsSlice(
       get().deletePartById(selectedId);
     },
 
-    updatePartTransform: (id, position, rotation, size) =>
+    updatePartTransform: (id, position, rotation, size, options) =>
       set((state) => {
         const targetPart = state.parts.find((p) => p.id === id);
         if (!targetPart) return state;
@@ -208,6 +210,8 @@ export function createPartsSlice(
           };
         });
 
+        const updatedTargetPart = updatedParts.find((p) => p.id === id) ?? targetPart;
+
         let nextConnections = state.connections.map((conn) => {
           const childId = conn.childId ?? conn.targetId;
           if (childId !== id || conn.type === "Motor-Wheel") return conn;
@@ -220,8 +224,19 @@ export function createPartsSlice(
             position,
             rotation
           );
+          const nextParentMountPointId =
+            options?.activeSurfaceId &&
+            parentPart.id === "foundation-chassis" &&
+            updatedTargetPart.type !== "Motor"
+              ? resolveParentInterfaceIdForSurface({
+                  parentPart,
+                  activeSurfaceId: options.activeSurfaceId,
+                  foundation: state.foundation,
+                }) ?? conn.parentMountPointId
+              : conn.parentMountPointId;
           return {
             ...conn,
+            parentMountPointId: nextParentMountPointId,
             relativePosition: rel.relativePosition,
             relativeRotation: rel.relativeRotation,
           };
@@ -257,7 +272,12 @@ export function createPartsSlice(
     resetPartTransform: (id) =>
       set((state) => {
         const targetPart = state.parts.find((p) => p.id === id);
-        if (!targetPart || targetPart.id === "foundation-chassis") return state;
+        if (!targetPart) return state;
+        const profile = resolveComponentPlacementProfile(
+          targetPart,
+          state.connections
+        );
+        if (!profile.isMovable) return state;
 
         const reset = resolveResetPartTransform({
           part: targetPart,

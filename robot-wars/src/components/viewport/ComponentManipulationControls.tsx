@@ -188,18 +188,93 @@ export default function ComponentManipulationControls({
           />
         </mesh>
 
-        {/* Motor forward shaft indicator tip (+X local) */}
+        {/* Motor clamp mounting face collar & forward shaft indicator tip (+X local) */}
         {selectedPart.type === "Motor" && (
-          <mesh
-            position={[partExtents[0] * 0.5 + 0.14, 0, 0]}
-            rotation={[0, 0, -Math.PI / 2]}
-            raycast={NO_RAYCAST}
-          >
-            <coneGeometry args={[0.032, 0.09, 14]} />
-            <meshBasicMaterial color={statusColor} transparent opacity={0.9} />
-          </mesh>
+          <>
+            <mesh
+              position={[-partExtents[0] * 0.02, 0, 0]}
+              rotation={[0, Math.PI / 2, 0]}
+              raycast={NO_RAYCAST}
+            >
+              <torusGeometry
+                args={[
+                  Math.min(partExtents[1], partExtents[2]) * 0.48,
+                  0.011,
+                  10,
+                  32,
+                ]}
+              />
+              <meshBasicMaterial
+                color={
+                  liveEvaluation?.attachmentState === "mounted"
+                    ? "#38bdf8"
+                    : statusColor
+                }
+                transparent
+                opacity={0.92}
+              />
+            </mesh>
+            <mesh
+              position={[partExtents[0] * 0.5 + 0.14, 0, 0]}
+              rotation={[0, 0, -Math.PI / 2]}
+              raycast={NO_RAYCAST}
+            >
+              <coneGeometry args={[0.032, 0.09, 14]} />
+              <meshBasicMaterial color={statusColor} transparent opacity={0.9} />
+            </mesh>
+          </>
         )}
       </group>
+
+      {/* Attachment point & supporting surface contact tether */}
+      {liveEvaluation?.mountPointWorld &&
+        (() => {
+          const partVec = new Vector3(...selectedPart.position);
+          const mountVec = new Vector3(...liveEvaluation.mountPointWorld);
+          const delta = mountVec.clone().sub(partVec);
+          const dist = delta.length();
+          const mid = partVec.clone().addScaledVector(delta, 0.5);
+          const quat =
+            dist > 0.005
+              ? new Quaternion().setFromUnitVectors(
+                  new Vector3(0, 1, 0),
+                  delta.clone().normalize()
+                )
+              : new Quaternion();
+          const euler = new Euler().setFromQuaternion(quat, "XYZ");
+
+          return (
+            <group>
+              <mesh
+                position={[mountVec.x, mountVec.y, mountVec.z]}
+                raycast={NO_RAYCAST}
+              >
+                <sphereGeometry args={[0.036, 16, 16]} />
+                <meshBasicMaterial
+                  color={statusColor}
+                  transparent
+                  opacity={0.92}
+                />
+              </mesh>
+              {dist > 0.01 && (
+                <mesh
+                  position={[mid.x, mid.y, mid.z]}
+                  rotation={[euler.x, euler.y, euler.z]}
+                  raycast={NO_RAYCAST}
+                >
+                  <cylinderGeometry args={[0.007, 0.007, dist, 8]} />
+                  <meshBasicMaterial
+                    color={statusColor}
+                    transparent
+                    opacity={
+                      liveEvaluation.attachmentState === "floating" ? 0.9 : 0.65
+                    }
+                  />
+                </mesh>
+              )}
+            </group>
+          );
+        })()}
 
       {/* Collision preview wireframes on intersected parts */}
       {collidingParts.map((other) => {

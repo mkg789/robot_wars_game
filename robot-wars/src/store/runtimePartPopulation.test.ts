@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useRobotStore } from "./robotStore";
 import { initialParts } from "../features/robot-builder/data/initialRobot";
-import { toBoundingBoxExtents } from "../features/robot-builder/logic/geometryAdapters";
+import {
+  DEFAULT_TOP_PLATE_THICKNESS_M,
+  toBoundingBoxExtents,
+} from "../features/robot-builder/logic/geometryAdapters";
 import { motorCatalogue } from "../features/robot-builder/data/motorCatalogue";
 import { wheelCatalogue } from "../features/robot-builder/data/wheelCatalogue";
 import { batteryCatalogue } from "../features/robot-builder/data/batteryCatalogue";
@@ -92,16 +95,16 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(chassis?.size).toEqual([2.4, 0.4, 1.8]);
       expect(chassis?.massKg).toBe(chassis?.mass);
 
-      // Top plate derived geometry
+      // Top plate derived geometry (uses configurable physically-reasonable thickness, independent of chassis height)
       const topPlate = state.parts.find((p) => p.id === "foundation-top-plate");
       expect(topPlate?.geometry).toEqual({
         shape: "box",
         length: 2.4 * 0.82,
-        height: 0.12,
+        height: DEFAULT_TOP_PLATE_THICKNESS_M,
         width: 1.8 * 0.78,
       });
       expect(topPlate?.massKg).toBe(topPlate?.mass);
-      expect(topPlate?.size).toEqual([2.4 * 0.82, 0.12, 1.8 * 0.78]);
+      expect(topPlate?.size).toEqual([2.4 * 0.82, DEFAULT_TOP_PLATE_THICKNESS_M, 1.8 * 0.78]);
 
       // Front cover derived geometry
       const frontCover = state.parts.find((p) => p.id === "foundation-front-cover");
