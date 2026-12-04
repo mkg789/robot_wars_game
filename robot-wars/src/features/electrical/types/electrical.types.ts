@@ -4,14 +4,6 @@ import type { ProvenanceMeta } from "../../robot-builder/types/engineering.types
  * Extended provenance classification supporting explicit electrical acquisition methods.
  * Distinguishes datasheet, manufacturer, user-supplied, measured, estimated, and unknown data.
  */
-export type ElectricalProvenanceMethod =
-  | "datasheet"
-  | "manufacturer"
-  | "user-supplied"
-  | "measured"
-  | "estimated"
-  | "unknown";
-
 export type ElectricalProvenance =
   | {
       readonly method: "datasheet" | "manufacturer" | "measured";
@@ -34,6 +26,12 @@ export type ElectricalProvenance =
       readonly notes?: string;
     };
 
+export type ElectricalProvenanceMethod = ElectricalProvenance["method"];
+
+/**
+ * @deprecated Move to a runtime helper module (e.g. electricalComponentAdapters.ts)
+ * to keep `.types.ts` free of runtime code.
+ */
 export function toElectricalProvenance(
   meta: ProvenanceMeta | undefined
 ): ElectricalProvenance {
@@ -88,10 +86,13 @@ export type ElectricalPinCategory =
   | "passive"
   | "mixed";
 
-export interface ElectricalVoltageRange {
+export interface VoltageWindow {
   readonly nominalV?: number;
   readonly minV?: number;
   readonly maxV?: number;
+}
+
+export interface ElectricalVoltageRange extends VoltageWindow {
   readonly logicLevelV?: number;
 }
 
@@ -131,12 +132,15 @@ export type ElectricalConnectorCategory =
   | "ec5"
   | "jst-xh"
   | "jst-rcy"
+  | "jst-sh"
+  | "jst-ph"
   | "dupont-header"
   | "pin-header"
   | "screw-terminal"
   | "barrel-jack"
   | "usb-type-b"
   | "micro-usb"
+  | "usb-c"
   | "molex"
   | "direct-solder"
   | "custom"
@@ -153,6 +157,7 @@ export interface ElectricalConnectorSpec {
   readonly connectorType: ElectricalConnectorCategory;
   readonly name: string;
   readonly gender?: "male" | "female" | "plug" | "receptacle" | "unspecified";
+  /** Total physical pin count; may exceed `pinDefinitions.length` when pinout is partial. */
   readonly pinCount: number;
   readonly pinLayout?: string;
   readonly pinDefinitions: readonly ConnectorPinDefinition[];
@@ -220,7 +225,7 @@ export interface MotorElectricalDomainSpec {
 export interface ControllerElectricalDomainSpec {
   readonly boardArchitecture?: string;
   readonly logicLevelV?: number;
-  readonly inputVoltageRangeV?: { readonly minV: number; readonly maxV: number };
+  readonly inputVoltageRangeV?: Required<Pick<VoltageWindow, "minV" | "maxV">>;
   readonly idleCurrentA?: number;
   readonly maxLogicRailCurrentA?: number;
   readonly gpioCount?: number;
@@ -242,8 +247,8 @@ export type ElectricalPowerRegulationRole =
 
 export interface PowerDistributionOrDriverDomainSpec {
   readonly powerRole?: ElectricalPowerRegulationRole;
-  readonly inputVoltageRangeV?: { readonly minV: number; readonly maxV: number };
-  readonly outputVoltageRangeV?: { readonly minV: number; readonly maxV: number };
+  readonly inputVoltageRangeV?: Required<Pick<VoltageWindow, "minV" | "maxV">>;
+  readonly outputVoltageRangeV?: Required<Pick<VoltageWindow, "minV" | "maxV">>;
   readonly continuousCurrentPerChannelA?: number;
   readonly peakCurrentA?: number;
   readonly channelCount?: number;
@@ -428,11 +433,7 @@ export interface ElectricalPowerRailConsumerState {
   readonly partId: string;
   readonly energized: boolean;
   readonly upstreamRailIds: readonly string[];
-  readonly deliveredVoltageV?: {
-    readonly nominalV?: number;
-    readonly minV?: number;
-    readonly maxV?: number;
-  };
+  readonly deliveredVoltageV?: VoltageWindow;
   readonly hasMissingGround: boolean;
   readonly hasPathFault: boolean;
   readonly pathFaultReason?: string;
@@ -444,11 +445,7 @@ export interface ElectricalPowerRailSummary {
   readonly kind: "source-bus" | "regulated-rail" | "pass-through-branch";
   readonly sourcePartId: string;
   readonly sourceInterfaceId: string;
-  readonly voltageV?: {
-    readonly nominalV?: number;
-    readonly minV?: number;
-    readonly maxV?: number;
-  };
+  readonly voltageV?: VoltageWindow;
   readonly maxContinuousCurrentA?: number;
   readonly totalKnownLoadA: number;
   readonly hasUnknownLoadCurrent: boolean;
