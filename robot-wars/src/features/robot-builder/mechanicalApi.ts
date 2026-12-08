@@ -72,6 +72,7 @@ export {
   getWheelRelativeMountPositionForWidth,
   getWheelWorldMountTransform,
   isMotorWheelCatalogueCompatible,
+  isWheelDefinitionCompatibleWithMotor,
   resolveWheelMountCandidate,
   resolveWheelWidthForMount,
 } from "./logic/wheelMounting";

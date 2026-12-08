@@ -164,6 +164,14 @@ export interface FoundationSpecsProfile {
   readonly engineeringSpec?: StructuralEngineeringSpec;
 }
 
+export interface HardwarePricingSpec {
+  readonly unitPriceUsd?: number;
+  readonly currency: string;
+  readonly sku?: string;
+  readonly vendor?: string;
+  readonly notes?: string;
+}
+
 export interface HardwareComponentSpecs {
   readonly id: string;
   readonly legacyIds?: readonly string[];
@@ -178,6 +186,7 @@ export interface HardwareComponentSpecs {
   readonly provenance?: ProvenanceMeta | ElectricalProvenance;
   readonly datasheetUrl?: string;
   readonly assumptions?: readonly string[];
+  readonly pricing?: HardwarePricingSpec;
   readonly engineeringSpec?: ComponentEngineeringSpec;
   readonly batteryProfile?: BatterySpecsProfile;
   readonly controllerProfile?: ControllerSpecsProfile;

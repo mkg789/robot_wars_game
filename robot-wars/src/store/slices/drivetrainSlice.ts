@@ -7,6 +7,7 @@ import {
   getMotorShaftMountOffset,
   generateMotorMountZones,
   getWheelWorldMountTransform,
+  isWheelDefinitionCompatibleWithMotor,
   getBatteryMountingTransform,
   getControllerMountingTransform,
   computeAttachedChildTransform,
@@ -45,6 +46,7 @@ import {
   createSensorPart,
   resizeDrivetrainAssignments,
   resolveMotorShaftOutwardRotation,
+  snapshotRemotePartMetadata,
   syncAssemblyTransforms,
 } from "../assemblyStoreHelpers";
 
@@ -626,7 +628,7 @@ export function createDrivetrainSlice(
         );
         if (occupied) return state;
 
-        const motor: RobotPart = {
+        const motor: RobotPart = snapshotRemotePartMetadata(definition.id, {
           id: crypto.randomUUID(),
           name: definition.name,
           type: "Motor",
@@ -645,7 +647,7 @@ export function createDrivetrainSlice(
           engineeringSpec: definition.engineeringSpec
             ? structuredClone(definition.engineeringSpec)
             : undefined,
-        };
+        });
 
         const chassisPart = state.parts.find(
           (part) => part.id === "foundation-chassis"
@@ -771,12 +773,12 @@ export function createDrivetrainSlice(
             };
 
         const attachmentId = crypto.randomUUID();
-        const mountedMotor: RobotPart = {
+        const mountedMotor: RobotPart = snapshotRemotePartMetadata(definition.id, {
           ...draftMotor,
           position: attached.worldPosition,
           rotation: worldRotation,
           parentAttachmentId: attachmentId,
-        };
+        });
         const connection: RobotConnection = {
           id: attachmentId,
           sourceId: parentPart.id,
@@ -1119,7 +1121,7 @@ export function createDrivetrainSlice(
           ).supported ||
           !motor.motorCatalogueId ||
           !definition ||
-          !definition.compatibleMotorIds.includes(motor.motorCatalogueId)
+          !isWheelDefinitionCompatibleWithMotor(definition, motor)
         ) return state;
 
         const existingConnections = state.connections.filter(
@@ -1159,7 +1161,7 @@ export function createDrivetrainSlice(
             .map((item) => item.childId)
             .filter((id) => id !== wheelId)
         );
-        const wheelPart: RobotPart = {
+        const wheelPart: RobotPart = snapshotRemotePartMetadata(definition.id, {
           id: wheelId,
           name: definition.name,
           type: "Wheel",
@@ -1186,7 +1188,7 @@ export function createDrivetrainSlice(
           engineeringSpec: definition.engineeringSpec
             ? structuredClone(definition.engineeringSpec)
             : undefined,
-        };
+        });
         const nextParts = state.parts
           .filter((part) => !discardedWheelIds.has(part.id))
           .filter((part) => part.id !== wheelId);
@@ -1218,19 +1220,157 @@ export function createDrivetrainSlice(
         };
       }),
 
-    removeWheel: (motorId) =>
+    mountPassiveWheel: (zoneId) => {
+      let mounted = false;
       set((state) => {
-        const wheelIds = new Set(
+        if (!state.foundation) return state;
+        const zone = generateMotorMountZones(state.foundation).find(
+          (item) => item.id === zoneId
+        );
+        const definition = getWheelCatalogue().find(
+          (wheel) => wheel.id === state.selectedWheelCatalogueId
+        );
+        if (!zone || !definition) return state;
+
+        const hasMotorOrPassiveInZone = state.parts.some(
+          (part) => part.mountingZoneId === zoneId
+        );
+        if (hasMotorOrPassiveInZone) return state;
+
+        const wheelDimensions = getWheelDimensionsInMeters({
+          diameterCm: state.selectedWheelDiameterCm,
+          widthCm: state.selectedWheelWidthCm,
+        });
+        const sideSign = zone.position[2] >= 0 ? 1 : -1;
+        const lateralOutwardZ =
+          sideSign *
+          (state.foundation.width * 0.5 + 0.025 + wheelDimensions.width * 0.5);
+        const wheelWorldPosition: [number, number, number] = [
+          zone.position[0],
+          zone.position[1],
+          lateralOutwardZ,
+        ];
+        const wheelId = crypto.randomUUID();
+        const chassisPart = state.parts.find(
+          (part) => part.id === "foundation-chassis"
+        );
+        const rel = chassisPart
+          ? computeRelativeTransformBetweenParts(
+              chassisPart,
+              wheelWorldPosition,
+              zone.rotation
+            )
+          : {
+              relativePosition: [
+                wheelWorldPosition[0],
+                wheelWorldPosition[1] - state.foundation.height * 0.5,
+                wheelWorldPosition[2],
+              ] as [number, number, number],
+              relativeRotation: [...zone.rotation] as [number, number, number],
+            };
+        const connectionId = crypto.randomUUID();
+        const connection: RobotConnection = {
+          id: connectionId,
+          sourceId: "foundation-chassis",
+          targetId: wheelId,
+          type: "Mechanical",
+          parentId: "foundation-chassis",
+          childId: wheelId,
+          parentMountPointId: "foundation-axle-zone",
+          childMountPointId: "wheel-hub",
+          relativePosition: rel.relativePosition,
+          relativeRotation: rel.relativeRotation,
+        };
+        const wheelPart: RobotPart = snapshotRemotePartMetadata(definition.id, {
+          id: wheelId,
+          name: `${definition.name} (Passive)`,
+          type: "Wheel",
+          wheelCatalogueId: definition.id,
+          mountingZoneId: zone.id,
+          wheelDiameter: wheelDimensions.diameter,
+          wheelWidth: wheelDimensions.width,
+          position: wheelWorldPosition,
+          rotation: [...zone.rotation] as [number, number, number],
+          size: [
+            wheelDimensions.diameter,
+            wheelDimensions.width,
+            wheelDimensions.diameter,
+          ],
+          color: definition.color,
+          mass: definition.weight,
+          parentAttachmentId: connectionId,
+          geometry: {
+            shape: "cylinder",
+            diameter: wheelDimensions.diameter,
+            axialWidth: wheelDimensions.width,
+            axis: "x",
+          },
+          massKg: definition.massKg,
+          engineeringSpec: definition.engineeringSpec
+            ? structuredClone(definition.engineeringSpec)
+            : undefined,
+        });
+        mounted = true;
+        const sanitized = sanitizeAssemblyGraph({
+          parts: [...state.parts, wheelPart],
+          connections: [...state.connections, connection],
+          electricalConnections: state.electricalConnections,
+          foundation: state.foundation,
+          foundationId: state.foundationId,
+          drivetrain: state.drivetrain,
+          hiddenPartIds: state.hiddenPartIds,
+          selectedId: wheelId,
+          selectedWheelMotorId: state.selectedWheelMotorId,
+          selectedElectricalConnectionId: state.selectedElectricalConnectionId,
+          selectedElectricalPinId: state.selectedElectricalPinId,
+        });
+        return {
+          ...sanitized,
+          parts: syncAssemblyTransforms(sanitized.parts, sanitized.connections),
+        };
+      });
+      return mounted;
+    },
+
+    removeWheel: (motorIdOrWheelId) =>
+      set((state) => {
+        const motorWheelIds = new Set(
           state.connections
             .filter(
               (connection) =>
                 connection.type === "Motor-Wheel" &&
-                connection.parentId === motorId
+                connection.parentId === motorIdOrWheelId
             )
             .map((connection) => connection.childId)
         );
-        if (wheelIds.size === 0) return state;
-        const nextParts = state.parts.filter((part) => !wheelIds.has(part.id));
+        if (motorWheelIds.size === 0) {
+          const isDirectPassiveWheel = state.parts.some(
+            (part) => part.id === motorIdOrWheelId && part.type === "Wheel"
+          );
+          if (!isDirectPassiveWheel) return state;
+          const nextParts = state.parts.filter(
+            (part) => part.id !== motorIdOrWheelId
+          );
+          return sanitizeAssemblyGraph({
+            parts: nextParts,
+            connections: state.connections,
+            electricalConnections: state.electricalConnections,
+            foundation: state.foundation,
+            foundationId: state.foundationId,
+            drivetrain: state.drivetrain,
+            hiddenPartIds: state.hiddenPartIds,
+            selectedId:
+              state.selectedId === motorIdOrWheelId
+                ? state.foundationId
+                : state.selectedId,
+            selectedWheelMotorId: state.selectedWheelMotorId,
+            selectedElectricalConnectionId: state.selectedElectricalConnectionId,
+            selectedElectricalPinId: state.selectedElectricalPinId,
+          });
+        }
+        const nextParts = state.parts.filter(
+          (part) => !motorWheelIds.has(part.id)
+        );
         return sanitizeAssemblyGraph({
           parts: nextParts,
           connections: state.connections,
@@ -1239,8 +1379,8 @@ export function createDrivetrainSlice(
           foundationId: state.foundationId,
           drivetrain: state.drivetrain,
           hiddenPartIds: state.hiddenPartIds,
-          selectedId: wheelIds.has(state.selectedId ?? "")
-            ? motorId
+          selectedId: motorWheelIds.has(state.selectedId ?? "")
+            ? motorIdOrWheelId
             : state.selectedId,
           selectedWheelMotorId: state.selectedWheelMotorId,
           selectedElectricalConnectionId: state.selectedElectricalConnectionId,

@@ -33,8 +33,10 @@ import type {
   WheelCatalogueId,
 } from "../../features/robot-builder/types/robot.types";
 import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
+import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import FoundationStagePanel from "./FoundationStagePanel";
 import { HardwareLibraryStatusBadge } from "./HardwareLibraryStatusBadge";
+import { MvpChecklistCard } from "./MvpChecklistCard";
 import StructureStagePanel from "./StructureStagePanel";
 
 export interface WorkshopLeftPanelProps {
@@ -107,6 +109,10 @@ export interface WorkshopLeftPanelProps {
   readonly onSelectSensorCatalogueItem: (id: SensorCatalogueId) => void;
   readonly onSelectMotorCatalogueItem: (id: MotorCatalogueId) => void;
   readonly onSelectWheelCatalogueItem: (id: WheelCatalogueId) => void;
+  readonly projectName?: string;
+  readonly electricalConnections?: readonly ElectricalConnection[];
+  readonly onOpenElectricalWorkspace?: () => void;
+  readonly onOpenValidation?: () => void;
 }
 
 const BUILD_STEPS = [
@@ -173,6 +179,10 @@ export function WorkshopLeftPanel({
   onSelectSensorCatalogueItem,
   onSelectMotorCatalogueItem,
   onSelectWheelCatalogueItem,
+  projectName = "Untitled Robot",
+  electricalConnections = [],
+  onOpenElectricalWorkspace,
+  onOpenValidation,
 }: WorkshopLeftPanelProps) {
   const batteryCatalogue = useBatteryCatalogue();
   const controllerCatalogue = useControllerCatalogue();
@@ -552,6 +562,20 @@ export function WorkshopLeftPanel({
           </>
         )}
       </div>
+      <MvpChecklistCard
+        projectName={projectName}
+        foundation={foundation}
+        parts={parts}
+        connections={connections}
+        drivetrain={drivetrain}
+        electricalConnections={electricalConnections}
+        validationReport={validationReport}
+        remoteComponentIds={new Set(Object.keys(libraryStatus.remoteComponentsById))}
+        onSetStage={onSetStage}
+        onResetRightTabToStage={onResetRightTabToStage}
+        onOpenElectricalWorkspace={onOpenElectricalWorkspace}
+        onOpenValidation={onOpenValidation}
+      />
       <div className="panel-heading">
         ROBOT STRUCTURE ({parts.length})
       </div>

@@ -447,7 +447,7 @@ export function evaluateMotorWheelCompatibility(params: {
     };
   }
 
-  // 1. Catalogue compatibility check (where catalogue IDs are known)
+  // 1. Catalogue & physical coupling compatibility check
   const wheelDef = wheel.wheelCatalogueId
     ? getWheelCatalogue().find((w) => w.id === wheel.wheelCatalogueId)
     : undefined;
@@ -455,7 +455,38 @@ export function evaluateMotorWheelCompatibility(params: {
     ? getMotorCatalogue().find((m) => m.id === motor.motorCatalogueId)
     : undefined;
 
-  if (wheelDef && motor.motorCatalogueId) {
+  const motorShaft =
+    motor.engineeringSpec?.category === "motor"
+      ? motor.engineeringSpec.shaft
+      : motorDef?.engineeringSpec?.category === "motor"
+        ? motorDef.engineeringSpec.shaft
+        : undefined;
+  const wheelHub =
+    wheel.engineeringSpec?.category === "wheel"
+      ? wheel.engineeringSpec.hub
+      : wheelDef?.engineeringSpec?.category === "wheel"
+        ? wheelDef.engineeringSpec.hub
+        : undefined;
+
+  const hasVerifiedShaftHubMatch =
+    Boolean(motorShaft && wheelHub) &&
+    motorShaft!.profile === wheelHub!.profile &&
+    (motorShaft!.diameterM === undefined ||
+      wheelHub!.boreDiameterM === undefined ||
+      Math.abs(motorShaft!.diameterM - wheelHub!.boreDiameterM) <= 0.001);
+
+  if (hasVerifiedShaftHubMatch) {
+    checks.push({
+      id: "wheel-motor-catalogue",
+      aspect: "catalogue-compatibility",
+      status: "pass",
+      message: `${wheel.name} matches ${motor.name} shaft/hub specification (${motorShaft!.profile}).`,
+      provenance: wheel.engineeringSpec?.generalProvenance ?? {
+        method: "estimated",
+        basis: "Verified shaft/hub coupling specifications",
+      },
+    });
+  } else if (wheelDef && motor.motorCatalogueId) {
     if (!wheelDef.compatibleMotorIds.includes(motor.motorCatalogueId)) {
       checks.push({
         id: "wheel-motor-catalogue",
@@ -488,15 +519,6 @@ export function evaluateMotorWheelCompatibility(params: {
   }
 
   // 2. Explicit shaft & hub engineering fit check (honestly reports unknown when absent!)
-  const motorShaft =
-    motor.engineeringSpec?.category === "motor"
-      ? motor.engineeringSpec.shaft
-      : undefined;
-  const wheelHub =
-    wheel.engineeringSpec?.category === "wheel"
-      ? wheel.engineeringSpec.hub
-      : undefined;
-
   if (motorShaft && wheelHub) {
     if (motorShaft.profile !== wheelHub.profile) {
       checks.push({

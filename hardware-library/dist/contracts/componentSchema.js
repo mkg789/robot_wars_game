@@ -44,6 +44,13 @@ export const ProvenanceSchema = z.object({
     source: z.string().optional(),
     notes: z.string().optional(),
 });
+export const PricingSchema = z.object({
+    unitPriceUsd: z.number().nonnegative().finite().optional(),
+    currency: z.string().trim().min(1).default("USD"),
+    sku: z.string().trim().min(1).optional(),
+    vendor: z.string().trim().min(1).optional(),
+    notes: z.string().trim().optional(),
+});
 export const ElectricalConnectorSchema = z.object({
     connectorId: z.string().trim().min(1),
     label: z.string().trim().min(1),
@@ -189,6 +196,7 @@ export const CanonicalComponentObjectSchema = z.object({
         verified: false,
     }),
     assumptions: z.array(z.string()).default([]),
+    pricing: PricingSchema.optional(),
     mechanical: z.object({
         dimensions: DimensionsSchema,
         massKg: z.number().positive().finite(),
@@ -240,6 +248,8 @@ export const CanonicalComponentObjectSchema = z.object({
             mountingFootprint: z.tuple([z.number().positive(), z.number().positive()]),
             workshopElectrical: WorkshopElectricalSchema,
             isDrivetrainMotor: z.boolean(),
+            shaftProfile: z.string().trim().min(1).optional(),
+            shaftDiameterM: z.number().positive().finite().optional(),
         })
             .optional(),
         wheelProfile: z
@@ -248,6 +258,8 @@ export const CanonicalComponentObjectSchema = z.object({
             width: z.number().positive(),
             wheelCategory: z.string().min(1),
             compatibleMotorIds: z.array(z.string().min(1)),
+            hubProfile: z.string().trim().min(1).optional(),
+            boreDiameterM: z.number().positive().finite().optional(),
         })
             .optional(),
         batteryProfile: z

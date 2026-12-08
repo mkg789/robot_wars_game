@@ -1,6 +1,6 @@
 import { Euler, Vector3 } from "three";
 
-import { getWheelCatalogue } from "../../../hardware";
+import { getMotorCatalogue, getWheelCatalogue } from "../../../hardware";
 import type {
   RobotConnection,
   RobotPart,
@@ -13,9 +13,54 @@ import {
   type MountCandidate,
 } from "./mounting";
 
+/**
+ * Evaluates motor-to-wheel coupling compatibility using physical shaft/hub engineering
+ * specs first (profile + bore diameter tolerance), falling back to explicit catalogue pairing.
+ */
+export function isWheelDefinitionCompatibleWithMotor(
+  wheelDef: Pick<WheelDefinition, "id" | "compatibleMotorIds" | "engineeringSpec">,
+  motor: Pick<RobotPart, "motorCatalogueId" | "engineeringSpec">,
+  wheelPart?: Pick<RobotPart, "engineeringSpec">
+): boolean {
+  const motorCatalogueSpec = motor.motorCatalogueId
+    ? getMotorCatalogue().find((m) => m.id === motor.motorCatalogueId)?.engineeringSpec
+    : undefined;
+  const motorEng =
+    motor.engineeringSpec?.category === "motor"
+      ? motor.engineeringSpec
+      : motorCatalogueSpec?.category === "motor"
+        ? motorCatalogueSpec
+        : undefined;
+  const wheelEng =
+    wheelPart?.engineeringSpec?.category === "wheel"
+      ? wheelPart.engineeringSpec
+      : wheelDef.engineeringSpec?.category === "wheel"
+        ? wheelDef.engineeringSpec
+        : undefined;
+
+  if (motorEng?.shaft && wheelEng?.hub) {
+    if (motorEng.shaft.profile !== wheelEng.hub.profile) {
+      return false;
+    }
+    if (
+      motorEng.shaft.diameterM !== undefined &&
+      wheelEng.hub.boreDiameterM !== undefined &&
+      Math.abs(motorEng.shaft.diameterM - wheelEng.hub.boreDiameterM) > 0.001
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  if (!motor.motorCatalogueId) {
+    return true;
+  }
+  return wheelDef.compatibleMotorIds.includes(motor.motorCatalogueId);
+}
+
 export function isMotorWheelCatalogueCompatible(
-  motor: Pick<RobotPart, "motorCatalogueId">,
-  wheel: Pick<RobotPart, "wheelCatalogueId">
+  motor: Pick<RobotPart, "motorCatalogueId" | "engineeringSpec">,
+  wheel: Pick<RobotPart, "wheelCatalogueId" | "engineeringSpec">
 ): boolean {
   if (!wheel.wheelCatalogueId || !motor.motorCatalogueId) {
     return true;
@@ -24,7 +69,7 @@ export function isMotorWheelCatalogueCompatible(
   if (!wheelDef) {
     return true;
   }
-  return wheelDef.compatibleMotorIds.includes(motor.motorCatalogueId);
+  return isWheelDefinitionCompatibleWithMotor(wheelDef, motor, wheel);
 }
 
 export function getWheelRelativeMountPositionForWidth(

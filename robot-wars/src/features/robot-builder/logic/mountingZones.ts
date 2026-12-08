@@ -16,11 +16,14 @@ export function generateMotorMountZones(
   const y =
     rideHeightM +
     Math.min(foundation.height * 0.56, Math.max(0.14, foundation.height * 0.54));
-  const xInset = Math.min(halfLength - 0.28, halfLength * 0.55);
-  const zInset = Math.max(
-    0.18,
-    Math.min(halfWidth - 0.08, halfWidth * 0.84)
-  );
+  const xInset =
+    halfLength >= 0.55
+      ? Math.min(halfLength - 0.28, halfLength * 0.55)
+      : Math.max(0.03, halfLength * 0.62);
+  const zInset =
+    halfWidth >= 0.25
+      ? Math.max(0.18, Math.min(halfWidth - 0.08, halfWidth * 0.84))
+      : Math.max(0.03, halfWidth * 0.78);
 
   const positions: Array<{
     id: string;

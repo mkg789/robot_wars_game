@@ -23,6 +23,7 @@ import type {
   ComponentEngineeringSpec,
   ControllerCategory,
   ProvenanceMeta,
+  ShaftProfile,
 } from "../../features/robot-builder/types/engineering.types";
 import type {
   BatteryDefinition,
@@ -35,11 +36,13 @@ import type {
   BatterySpecsProfile,
   ControllerSpecsProfile,
   ElectricalCatalogueProjectionConfig,
+  FoundationSpecsProfile,
   HardwareAssetManifest,
   HardwareCategory,
   HardwareComponentLogic,
   HardwareComponentModule,
   HardwareComponentSpecs,
+  HardwarePricingSpec,
   MotorSpecsProfile,
   SensorSpecsProfile,
   StructuralSpecsProfile,
@@ -84,6 +87,7 @@ export interface RemoteComponentMetadata {
   readonly assets: readonly RemoteStoredAssetDescriptor[];
   readonly electricalPinsCount: number;
   readonly electricalConnectorsCount: number;
+  readonly pricing?: HardwarePricingSpec;
 }
 
 export interface AdaptRemoteComponentOptions {
@@ -227,24 +231,35 @@ function mapPins(
   pins: readonly RemoteElectricalPinSpec[],
   prov: ElectricalProvenance
 ): ElectricalPinSpec[] {
-  return pins.map((pin) => ({
-    pinId: pin.pinId,
-    pinName: pin.pinName,
-    pinNumber: pin.pinNumber,
-    pinType: mapPinCategory(pin.pinType),
-    role: mapPinRole(pin.role),
-    direction: mapPinDirection(pin),
-    ...(pin.supportedVoltage ? { supportedVoltage: { ...pin.supportedVoltage } } : {}),
-    ...(pin.currentLimits ? { currentLimits: { ...pin.currentLimits } } : {}),
-    signalTypes: [...pin.signalTypes] as ElectricalSignalType[],
-    ...(pin.digitalCapable !== undefined ? { digitalCapable: pin.digitalCapable } : {}),
-    ...(pin.pwmCapable !== undefined ? { pwmCapable: pin.pwmCapable } : {}),
-    ...(pin.analogCapable !== undefined ? { analogCapable: pin.analogCapable } : {}),
-    ...(pin.isPower !== undefined ? { isPower: pin.isPower } : {}),
-    ...(pin.isGround !== undefined ? { isGround: pin.isGround } : {}),
-    ...(pin.connectorId ? { connectorId: pin.connectorId } : {}),
-    provenance: prov,
-  }));
+  return pins.map((pin) => {
+    const mappedRole = mapPinRole(pin.role);
+    const derivedIsPower =
+      pin.isPower ??
+      (pin.pinType === "power" ||
+        pin.pinType === "motor" ||
+        pin.role === "motor-output" ||
+        mappedRole === "power-input" ||
+        mappedRole === "power-output");
+
+    return {
+      pinId: pin.pinId,
+      pinName: pin.pinName,
+      pinNumber: pin.pinNumber,
+      pinType: mapPinCategory(pin.pinType),
+      role: mappedRole,
+      direction: mapPinDirection(pin),
+      ...(pin.supportedVoltage ? { supportedVoltage: { ...pin.supportedVoltage } } : {}),
+      ...(pin.currentLimits ? { currentLimits: { ...pin.currentLimits } } : {}),
+      signalTypes: [...pin.signalTypes] as ElectricalSignalType[],
+      ...(pin.digitalCapable !== undefined ? { digitalCapable: pin.digitalCapable } : {}),
+      ...(pin.pwmCapable !== undefined ? { pwmCapable: pin.pwmCapable } : {}),
+      ...(pin.analogCapable !== undefined ? { analogCapable: pin.analogCapable } : {}),
+      ...(derivedIsPower ? { isPower: true } : {}),
+      ...(pin.isGround !== undefined ? { isGround: pin.isGround } : {}),
+      ...(pin.connectorId ? { connectorId: pin.connectorId } : {}),
+      provenance: prov,
+    };
+  });
 }
 
 function mapConnectors(
@@ -314,14 +329,39 @@ function buildInterfacesFromPins(
 
   const powerOutPins = pins.filter((p) => p.role === "power-output");
   if (powerOutPins.length > 0) {
+    const motorChannelPins = powerOutPins.filter((p) =>
+      p.signalTypes.includes("motor-drive")
+    );
+    const regularPowerOutPins = powerOutPins.filter(
+      (p) => !p.signalTypes.includes("motor-drive")
+    );
+
+    for (const chPin of motorChannelPins) {
+      interfaces.push({
+        interfaceId: `${componentId}-${chPin.pinId}`,
+        name: chPin.pinName,
+        role: "power-output",
+        voltageSpec: chPin.supportedVoltage ?? {
+          nominalV: electrical.nominalVoltageV,
+          minV: electrical.minVoltageV,
+          maxV: electrical.maxVoltageV,
+        },
+        currentSpec: chPin.currentLimits,
+        pinIds: [chPin.pinId],
+        connectorId: chPin.connectorId,
+        groundReferenceInterfaceId: groundIfaceId,
+        provenance: prov,
+      });
+    }
+
     const primaryVoltage =
       electrical.nominalVoltageV ??
-      powerOutPins.find((p) => p.currentLimits?.maxContinuousA !== undefined)
+      regularPowerOutPins.find((p) => p.currentLimits?.maxContinuousA !== undefined)
         ?.supportedVoltage?.nominalV ??
-      powerOutPins[0]?.supportedVoltage?.nominalV;
+      regularPowerOutPins[0]?.supportedVoltage?.nominalV;
 
     const groups = new Map<string, ElectricalPinSpec[]>();
-    for (const pin of powerOutPins) {
+    for (const pin of regularPowerOutPins) {
       const v = pin.supportedVoltage?.nominalV;
       const key =
         v === undefined || v === primaryVoltage ? "primary" : `${v}v`;
@@ -651,6 +691,25 @@ function mapStructuralCategory(raw: string): StructuralCategory {
   }
 }
 
+function mapShaftProfile(raw?: string): ShaftProfile | undefined {
+  if (!raw) return undefined;
+  const lower = raw.trim().toLowerCase();
+  switch (lower) {
+    case "round":
+    case "d-shaft":
+    case "hex":
+    case "spline":
+    case "keyed":
+    case "threaded":
+      return lower;
+    case "dual-flat-d":
+    case "flat":
+      return "d-shaft";
+    default:
+      return "d-shaft";
+  }
+}
+
 function extractSupportedProtocols(
   pins: readonly RemoteElectricalPinSpec[]
 ): CommunicationProtocol[] {
@@ -712,6 +771,7 @@ export function adaptPublishedComponentSnapshot(
   let wheelProfile: WheelSpecsProfile | undefined;
   let batteryProfile: BatterySpecsProfile | undefined;
   let structuralProfile: StructuralSpecsProfile | undefined;
+  let foundationProfile: FoundationSpecsProfile | undefined;
   let engineeringSpec: ComponentEngineeringSpec | undefined;
 
   const remoteControllerProfile = component.electrical.controllerProfile;
@@ -828,6 +888,7 @@ export function adaptPublishedComponentSnapshot(
         : component.subcategory === "brushless"
           ? "brushless-dc-sensorless"
           : "brushed-dc";
+    const mappedShaftProfile = mapShaftProfile(remoteMotorProfile.shaftProfile);
     engineeringSpec = {
       category: "motor",
       technology: tech,
@@ -836,6 +897,9 @@ export function adaptPublishedComponentSnapshot(
         minVoltageV: remoteMotorProfile.workshopElectrical.minVoltageV,
         maxVoltageV: remoteMotorProfile.workshopElectrical.maxVoltageV,
         noLoadCurrentA: remoteMotorProfile.noLoadCurrentA,
+        ...(remoteMotorProfile.workshopElectrical.continuousCurrentA !== undefined
+          ? { ratedCurrentA: remoteMotorProfile.workshopElectrical.continuousCurrentA }
+          : {}),
         stallCurrentA: remoteMotorProfile.stallCurrentA,
         provenance: engProvenance,
       },
@@ -844,6 +908,16 @@ export function adaptPublishedComponentSnapshot(
         stallTorqueNm: remoteMotorProfile.stallTorqueNm,
         provenance: engProvenance,
       },
+      ...(mappedShaftProfile || remoteMotorProfile.shaftDiameterM !== undefined
+        ? {
+            shaft: {
+              profile: mappedShaftProfile ?? "round",
+              ...(remoteMotorProfile.shaftDiameterM !== undefined
+                ? { diameterM: remoteMotorProfile.shaftDiameterM }
+                : {}),
+            },
+          }
+        : {}),
       generalProvenance: engProvenance,
     };
   }
@@ -856,8 +930,19 @@ export function adaptPublishedComponentSnapshot(
       wheelCategory: mapWheelCategory(remoteWheelProfile.wheelCategory),
       compatibleMotorIds: [...remoteWheelProfile.compatibleMotorIds],
     };
+    const mappedHubProfile = mapShaftProfile(remoteWheelProfile.hubProfile);
     engineeringSpec = {
       category: "wheel",
+      ...(mappedHubProfile || remoteWheelProfile.boreDiameterM !== undefined
+        ? {
+            hub: {
+              profile: mappedHubProfile ?? "round",
+              ...(remoteWheelProfile.boreDiameterM !== undefined
+                ? { boreDiameterM: remoteWheelProfile.boreDiameterM }
+                : {}),
+            },
+          }
+        : {}),
       generalProvenance: engProvenance,
     };
   }
@@ -896,26 +981,48 @@ export function adaptPublishedComponentSnapshot(
 
   const remoteStructuralProfile = component.electrical.structuralProfile;
   if (remoteStructuralProfile) {
+    const mappedStructuralCat = mapStructuralCategory(
+      remoteStructuralProfile.structuralCategory
+    );
     structuralProfile = {
-      structuralCategory: mapStructuralCategory(
-        remoteStructuralProfile.structuralCategory
-      ),
+      structuralCategory: mappedStructuralCat,
       componentType: "Structural Block",
       visualShape: remoteStructuralProfile.visualShape,
       minDimensions: { ...remoteStructuralProfile.minDimensions },
       maxDimensions: { ...remoteStructuralProfile.maxDimensions },
     };
-    engineeringSpec = {
-      category: "structural",
-      role:
-        remoteStructuralProfile.structuralCategory === "bumper"
-          ? "protective-bumper"
-          : remoteStructuralProfile.structuralCategory === "spacer"
-            ? "standoff"
-            : remoteStructuralProfile.structuralCategory === "plate"
-              ? "armor-plate"
-              : "chassis-frame",
+    const structuralEngSpec = {
+      category: "structural" as const,
+      role: (remoteStructuralProfile.structuralCategory === "bumper"
+        ? "protective-bumper"
+        : remoteStructuralProfile.structuralCategory === "spacer"
+          ? "standoff"
+          : remoteStructuralProfile.structuralCategory === "plate"
+            ? "armor-plate"
+            : "chassis-frame") as
+        | "protective-bumper"
+        | "standoff"
+        | "armor-plate"
+        | "chassis-frame",
       generalProvenance: engProvenance,
+    };
+    engineeringSpec = structuralEngSpec;
+
+    if (
+      component.category === "structural-components" &&
+      (component.subcategory === "chassis" || mappedStructuralCat === "chassis")
+    ) {
+      foundationProfile = {
+        icon: "▣",
+        engineeringSpec: structuralEngSpec,
+      };
+    }
+  } else if (
+    component.category === "structural-components" &&
+    component.subcategory === "chassis"
+  ) {
+    foundationProfile = {
+      icon: "▣",
     };
   }
 
@@ -968,6 +1075,13 @@ export function adaptPublishedComponentSnapshot(
                 minVoltageV: remoteMotorProfile.workshopElectrical.minVoltageV,
                 maxVoltageV: remoteMotorProfile.workshopElectrical.maxVoltageV,
                 noLoadCurrentA: remoteMotorProfile.noLoadCurrentA,
+                ...(remoteMotorProfile.workshopElectrical.continuousCurrentA !==
+                undefined
+                  ? {
+                      ratedCurrentA:
+                        remoteMotorProfile.workshopElectrical.continuousCurrentA,
+                    }
+                  : {}),
                 stallCurrentA: remoteMotorProfile.stallCurrentA,
                 reversiblePolarity: true,
               },
@@ -1107,6 +1221,18 @@ export function adaptPublishedComponentSnapshot(
     ...unsupportedCapabilities.map((cap) => `Unsupported capability: ${cap}`),
   ];
 
+  const pricing: HardwarePricingSpec | undefined = component.pricing
+    ? {
+        ...(component.pricing.unitPriceUsd !== undefined
+          ? { unitPriceUsd: component.pricing.unitPriceUsd }
+          : {}),
+        currency: component.pricing.currency?.trim() || "USD",
+        ...(component.pricing.sku ? { sku: component.pricing.sku } : {}),
+        ...(component.pricing.vendor ? { vendor: component.pricing.vendor } : {}),
+        ...(component.pricing.notes ? { notes: component.pricing.notes } : {}),
+      }
+    : undefined;
+
   const specs: HardwareComponentSpecs = {
     id: component.id,
     legacyIds: [...component.legacyIds],
@@ -1121,6 +1247,7 @@ export function adaptPublishedComponentSnapshot(
     provenance: engProvenance,
     ...(component.datasheetUrl ? { datasheetUrl: component.datasheetUrl } : {}),
     ...(combinedAssumptions.length > 0 ? { assumptions: combinedAssumptions } : {}),
+    ...(pricing ? { pricing } : {}),
     ...(engineeringSpec ? { engineeringSpec } : {}),
     ...(batteryProfile ? { batteryProfile } : {}),
     ...(controllerProfile ? { controllerProfile } : {}),
@@ -1128,6 +1255,7 @@ export function adaptPublishedComponentSnapshot(
     ...(wheelProfile ? { wheelProfile } : {}),
     ...(sensorProfile ? { sensorProfile } : {}),
     ...(structuralProfile ? { structuralProfile } : {}),
+    ...(foundationProfile ? { foundationProfile } : {}),
     ...(electricalCatalogueProfile ? { electricalCatalogueProfile } : {}),
   };
 
@@ -1166,6 +1294,7 @@ export function adaptPublishedComponentSnapshot(
     assets: [...snapshot.assets],
     electricalPinsCount: mappedPins.length,
     electricalConnectorsCount: mappedConnectors.length,
+    ...(pricing ? { pricing } : {}),
   };
 
   return { module, metadata };

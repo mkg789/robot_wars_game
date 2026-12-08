@@ -172,6 +172,7 @@ function App() {
       updateSelectedWheelDimensions: state.updateSelectedWheelDimensions,
       selectWheelMotor: state.selectWheelMotor,
       assignWheel: state.assignWheel,
+      mountPassiveWheel: state.mountPassiveWheel,
       removeWheel: state.removeWheel,
       finishBuild: state.finishBuild,
       selectStructuralCatalogueItem: state.selectStructuralCatalogueItem,
@@ -609,6 +610,10 @@ function App() {
             onSelectSensorCatalogueItem={store.selectSensorCatalogueItem}
             onSelectMotorCatalogueItem={store.selectMotorCatalogueItem}
             onSelectWheelCatalogueItem={store.selectWheelCatalogueItem}
+            projectName={store.projectName}
+            electricalConnections={store.electricalConnections}
+            onOpenElectricalWorkspace={() => setWorkspaceMode("electrical")}
+            onOpenValidation={() => setRightPanelTab("validation")}
           />
 
           <WorkshopViewport
@@ -782,6 +787,7 @@ function App() {
                 />
               ) : (
                 <WorkshopStageRightPanel
+                  projectName={store.projectName}
                   stage={store.stage}
                   foundation={store.foundation}
                   parts={store.parts}
@@ -845,6 +851,7 @@ function App() {
                   onUpdateSelectedWheelDimensions={store.updateSelectedWheelDimensions}
                   onSelectWheelMotor={store.selectWheelMotor}
                   onAssignWheel={store.assignWheel}
+                  onMountPassiveWheel={store.mountPassiveWheel}
                   onRemoveWheel={store.removeWheel}
                   onSetDrivetrainType={store.setDrivetrainType}
                   onSetDrivetrainAssignment={store.setDrivetrainAssignment}

@@ -22,7 +22,7 @@ import type {
   StoreGet,
   StoreSet,
 } from "../robotStore.types";
-import { syncAssemblyTransforms } from "../assemblyStoreHelpers";
+import { snapshotRemotePartMetadata, syncAssemblyTransforms } from "../assemblyStoreHelpers";
 
 export function createElectricalSlice(
   set: StoreSet,
@@ -313,7 +313,7 @@ export function createElectricalSlice(
           Number((offsetRow * 0.075).toFixed(3)),
         ];
 
-        let nextPart: RobotPart = {
+        let nextPart: RobotPart = snapshotRemotePartMetadata(item.id, {
           id: newId,
           name: options?.name ?? item.name,
           type: item.partType,
@@ -335,7 +335,7 @@ export function createElectricalSlice(
             partId: newId,
             ...structuredClone(item.electricalSpecTemplate),
           },
-        };
+        });
 
         let nextConnections = state.connections;
         if (parentPart) {

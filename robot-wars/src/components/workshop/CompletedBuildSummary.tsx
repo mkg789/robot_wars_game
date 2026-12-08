@@ -1,4 +1,9 @@
 import type { CSSProperties } from "react";
+import {
+  formatBomAsCsv,
+  formatBomAsJson,
+  generateRobotBom,
+} from "../../features/bom/bomGenerator";
 import { useFoundationModels } from "../../hardware";
 import type { PoweredWheelAssembly } from "../../features/robot-builder/logic/drivetrain";
 import {
@@ -25,7 +30,9 @@ import type {
 } from "../../features/robot-builder/types/robot.types";
 
 export interface CompletedBuildSummaryProps {
+  readonly projectName?: string;
   readonly foundation: FoundationConfig;
+  readonly parts?: readonly RobotPart[];
   readonly installedBatteryDefinition: BatteryDefinition | undefined;
   readonly installedControllerDefinition: ControllerDefinition | undefined;
   readonly mountedMotors: RobotPart[];
@@ -38,6 +45,20 @@ export interface CompletedBuildSummaryProps {
   readonly inertiaProfile: RobotInertiaProfile;
   readonly getMotorLocationLabel: (motor: RobotPart) => string;
   readonly onSetStage: (stage: BuildStage) => void;
+}
+
+function triggerTextDownload(
+  filename: string,
+  mimeType: string,
+  contents: string
+): void {
+  const blob = new Blob([contents], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function getStatusPillStyle(tone: "stable" | "valid" | "marginal" | string): CSSProperties {
@@ -60,7 +81,9 @@ function getStatusPillStyle(tone: "stable" | "valid" | "marginal" | string): CSS
 }
 
 export function CompletedBuildSummary({
+  projectName = "Robot Build",
   foundation,
+  parts = [],
   installedBatteryDefinition,
   installedControllerDefinition,
   mountedMotors,
@@ -75,6 +98,11 @@ export function CompletedBuildSummary({
   onSetStage,
 }: CompletedBuildSummaryProps) {
   const foundationModels = useFoundationModels();
+  const bom = generateRobotBom({
+    projectName,
+    foundation,
+    parts,
+  });
   return (
     <>
       <div className="section-label">ROBOT BUILD SUMMARY</div>
@@ -432,6 +460,74 @@ export function CompletedBuildSummary({
           Analytical rigid-body inertia tensor relative to assembly CoM. Components modeled as uniform homogeneous solids. Not dynamic simulation.
         </small>
       </div>
+      <div className="section-label">
+        BILL OF MATERIALS ({bom.totalQuantity} ITEMS)
+      </div>
+      <div className="motor-spec-card" data-testid="bom-summary-card">
+        <div className="property-row">
+          <span>Unique Components</span>
+          <span>{bom.items.length}</span>
+        </div>
+        <div className="property-row">
+          <span>Known Subtotal</span>
+          <span>${bom.knownCostUsd.toFixed(2)} USD</span>
+        </div>
+        <div className="property-row">
+          <span>Pricing Coverage</span>
+          <span>
+            {bom.hasCompletePricing
+              ? "Complete"
+              : `${bom.pricedLineCount}/${bom.items.length} priced (${bom.unpricedLineCount} unavailable)`}
+          </span>
+        </div>
+        {bom.items.length > 0 && (
+          <div className="bom-line-list">
+            {bom.items.map((item) => (
+              <div className="property-row" key={item.key}>
+                <span>
+                  {item.quantity} × {item.name}
+                </span>
+                <span>
+                  {item.extendedPriceUsd !== null
+                    ? `$${item.extendedPriceUsd.toFixed(2)}`
+                    : "Price N/A"}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="bom-export-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={bom.items.length === 0}
+            onClick={() =>
+              triggerTextDownload(
+                `${bom.projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "robot"}-bom.csv`,
+                "text/csv;charset=utf-8",
+                formatBomAsCsv(bom)
+              )
+            }
+          >
+            Export BOM (CSV)
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={bom.items.length === 0}
+            onClick={() =>
+              triggerTextDownload(
+                `${bom.projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "robot"}-bom.json`,
+                "application/json;charset=utf-8",
+                formatBomAsJson(bom)
+              )
+            }
+          >
+            Export BOM (JSON)
+          </button>
+        </div>
+      </div>
+
       <button
         className="stage-back-button"
         onClick={() => onSetStage("drivetrain")}

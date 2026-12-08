@@ -206,8 +206,16 @@ function evaluatePinCapabilities(
     };
   }
 
-  const srcIsPower = sourcePin.isPower || sourcePin.pinType === "power";
-  const dstIsPower = targetPin.isPower || targetPin.pinType === "power";
+  const srcIsPower =
+    sourcePin.isPower ||
+    sourcePin.pinType === "power" ||
+    sourcePin.role === "power-input" ||
+    sourcePin.role === "power-output";
+  const dstIsPower =
+    targetPin.isPower ||
+    targetPin.pinType === "power" ||
+    targetPin.role === "power-input" ||
+    targetPin.role === "power-output";
 
   if (srcIsPower || dstIsPower) {
     if (srcIsPower && dstIsPower) {
@@ -506,6 +514,8 @@ export function evaluateElectricalCompatibility(params: {
     supplyComponent.componentType === "switch" ||
     supplyComponent.componentType === "pdb" ||
     supplyComponent.componentType === "passive" ||
+    (supplyComponent.componentType === "motor-driver" &&
+      !supplyComponent.driverOrRegulatorSpec?.outputVoltageRangeV) ||
     supplyPowerRole === "switch" ||
     supplyPowerRole === "fuse" ||
     supplyPowerRole === "pdb" ||

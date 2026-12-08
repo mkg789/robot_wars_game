@@ -11,6 +11,7 @@ import {
   type DrivetrainValidation,
   type PoweredWheelAssembly,
 } from "../../features/robot-builder/logic/drivetrain";
+import { isWheelDefinitionCompatibleWithMotor } from "../../features/robot-builder/logic/wheelMounting";
 import {
   formatDimensions,
   formatLength,
@@ -59,6 +60,7 @@ import { CompletedBuildSummary } from "./CompletedBuildSummary";
 import { NumericInput } from "./WorkshopSharedControls";
 
 export interface WorkshopStageRightPanelProps {
+  readonly projectName?: string;
   readonly stage: BuildStage;
   readonly foundation: FoundationConfig | null;
   readonly parts: RobotPart[];
@@ -142,7 +144,8 @@ export interface WorkshopStageRightPanelProps {
   ) => void;
   readonly onSelectWheelMotor: (motorId: string) => void;
   readonly onAssignWheel: (motorId: string) => void;
-  readonly onRemoveWheel: (motorId: string) => void;
+  readonly onMountPassiveWheel?: (zoneId: string) => boolean;
+  readonly onRemoveWheel: (motorIdOrWheelId: string) => void;
   readonly onSetDrivetrainType: (
     type: DrivetrainType,
     confirmDiscard?: boolean
@@ -157,6 +160,7 @@ export interface WorkshopStageRightPanelProps {
 }
 
 export function WorkshopStageRightPanel({
+  projectName = "Robot Build",
   stage,
   foundation,
   parts,
@@ -217,6 +221,7 @@ export function WorkshopStageRightPanel({
   onUpdateSelectedWheelDimensions,
   onSelectWheelMotor,
   onAssignWheel,
+  onMountPassiveWheel,
   onRemoveWheel,
   onSetDrivetrainType,
   onSetDrivetrainAssignment,
@@ -1544,9 +1549,9 @@ export function WorkshopStageRightPanel({
               );
               const compatible = Boolean(
                 selectedWheelDefinition &&
-                  motor.motorCatalogueId &&
-                  selectedWheelDefinition.compatibleMotorIds.includes(
-                    motor.motorCatalogueId
+                  isWheelDefinitionCompatibleWithMotor(
+                    selectedWheelDefinition,
+                    motor
                   )
               );
               return (
@@ -1587,21 +1592,21 @@ export function WorkshopStageRightPanel({
               </strong>
             </div>
             {selectedWheelDefinition &&
-              selectedWheelMotor.motorCatalogueId &&
-              !selectedWheelDefinition.compatibleMotorIds.includes(
-                selectedWheelMotor.motorCatalogueId
+              !isWheelDefinitionCompatibleWithMotor(
+                selectedWheelDefinition,
+                selectedWheelMotor
               ) && (
                 <p className="compatibility-warning">
-                  This wheel is not compatible with the selected motor.
+                  This wheel is not compatible with the selected motor shaft specification.
                 </p>
               )}
             <button
               className="primary-button"
               disabled={
                 !selectedWheelDefinition ||
-                !selectedWheelMotor.motorCatalogueId ||
-                !selectedWheelDefinition.compatibleMotorIds.includes(
-                  selectedWheelMotor.motorCatalogueId
+                !isWheelDefinitionCompatibleWithMotor(
+                  selectedWheelDefinition,
+                  selectedWheelMotor
                 )
               }
               onClick={() => onAssignWheel(selectedWheelMotor.id)}
@@ -1620,6 +1625,50 @@ export function WorkshopStageRightPanel({
         )}
 
         <div className="section-label">
+          PASSIVE ROLLING CORNERS (FOR 2-MOTOR 4WD)
+        </div>
+        <p className="builder-intro">
+          Optional: mount unpowered rolling wheels on empty corner zones when driving 4 wheels with 2 DC motors.
+        </p>
+        {onMountPassiveWheel && (
+          <div className="mount-zone-list">
+            {motorMountZones.map((zone) => {
+              const hasMotor = mountedMotors.some(
+                (motor) => motor.mountingZoneId === zone.id
+              );
+              const passiveWheel = mountedWheels.find(
+                (wheel) => wheel.mountingZoneId === zone.id
+              );
+              return (
+                <div className="mount-zone-item" key={`passive-${zone.id}`}>
+                  <span>{zone.name}</span>
+                  {passiveWheel ? (
+                    <button
+                      type="button"
+                      className="danger-button"
+                      onClick={() => onRemoveWheel(passiveWheel.id)}
+                    >
+                      Remove Passive Wheel
+                    </button>
+                  ) : hasMotor ? (
+                    <small>Driven by motor</small>
+                  ) : (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={!selectedWheelDefinition}
+                      onClick={() => onMountPassiveWheel(zone.id)}
+                    >
+                      + Mount Passive Wheel
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="section-label">
           INSTALLED WHEELS ({mountedWheels.length})
         </div>
         {mountedMotors.map((motor) => {
@@ -1631,6 +1680,18 @@ export function WorkshopStageRightPanel({
             </div>
           );
         })}
+        {mountedWheels
+          .filter((wheel) =>
+            mountedMotors.every(
+              (motor) => wheelByMotorId.get(motor.id)?.id !== wheel.id
+            )
+          )
+          .map((passiveWheel) => (
+            <div className="installed-motor" key={passiveWheel.id}>
+              <span>{passiveWheel.name}</span>
+              <small>{passiveWheel.mountingZoneId ?? "Passive Axle"}</small>
+            </div>
+          ))}
 
         <button
           className="primary-button foundation-confirm"
@@ -1651,7 +1712,9 @@ export function WorkshopStageRightPanel({
   if (stage === "completed" && foundation) {
     return (
       <CompletedBuildSummary
+        projectName={projectName}
         foundation={foundation}
+        parts={parts}
         installedBatteryDefinition={installedBatteryDefinition}
         installedControllerDefinition={installedControllerDefinition}
         mountedMotors={mountedMotors}

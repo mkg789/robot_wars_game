@@ -577,6 +577,8 @@ export declare const RwcompBundleSchema: z.ZodObject<{
                 peakCurrentA?: number | undefined;
             }>;
             isDrivetrainMotor: z.ZodBoolean;
+            shaftProfile: z.ZodOptional<z.ZodString>;
+            shaftDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -592,6 +594,8 @@ export declare const RwcompBundleSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -607,22 +611,30 @@ export declare const RwcompBundleSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }>>;
         wheelProfile: z.ZodOptional<z.ZodObject<{
             diameter: z.ZodNumber;
             width: z.ZodNumber;
             wheelCategory: z.ZodString;
             compatibleMotorIds: z.ZodArray<z.ZodString, "many">;
+            hubProfile: z.ZodOptional<z.ZodString>;
+            boreDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }>>;
         batteryProfile: z.ZodOptional<z.ZodObject<{
             chemistry: z.ZodString;
@@ -931,12 +943,16 @@ export declare const RwcompBundleSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -1126,12 +1142,16 @@ export declare const RwcompBundleSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -1544,12 +1564,16 @@ export declare const RwcompBundleSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -1819,12 +1843,16 @@ export declare const RwcompBundleSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {

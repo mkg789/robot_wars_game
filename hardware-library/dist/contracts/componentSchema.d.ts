@@ -69,6 +69,26 @@ export declare const ProvenanceSchema: z.ZodObject<{
     source?: string | undefined;
     notes?: string | undefined;
 }>;
+export declare const PricingSchema: z.ZodObject<{
+    unitPriceUsd: z.ZodOptional<z.ZodNumber>;
+    currency: z.ZodDefault<z.ZodString>;
+    sku: z.ZodOptional<z.ZodString>;
+    vendor: z.ZodOptional<z.ZodString>;
+    notes: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    currency: string;
+    notes?: string | undefined;
+    unitPriceUsd?: number | undefined;
+    sku?: string | undefined;
+    vendor?: string | undefined;
+}, {
+    notes?: string | undefined;
+    unitPriceUsd?: number | undefined;
+    currency?: string | undefined;
+    sku?: string | undefined;
+    vendor?: string | undefined;
+}>;
+export type HardwarePricingSpec = z.infer<typeof PricingSchema>;
 export declare const ElectricalConnectorSchema: z.ZodObject<{
     connectorId: z.ZodString;
     label: z.ZodString;
@@ -373,6 +393,25 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
         notes?: string | undefined;
     }>>;
     assumptions: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+    pricing: z.ZodOptional<z.ZodObject<{
+        unitPriceUsd: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodDefault<z.ZodString>;
+        sku: z.ZodOptional<z.ZodString>;
+        vendor: z.ZodOptional<z.ZodString>;
+        notes: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    }, {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    }>>;
     mechanical: z.ZodObject<{
         dimensions: z.ZodObject<{
             length: z.ZodNumber;
@@ -758,6 +797,8 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
                 peakCurrentA?: number | undefined;
             }>;
             isDrivetrainMotor: z.ZodBoolean;
+            shaftProfile: z.ZodOptional<z.ZodString>;
+            shaftDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -773,6 +814,8 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -788,22 +831,30 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }>>;
         wheelProfile: z.ZodOptional<z.ZodObject<{
             diameter: z.ZodNumber;
             width: z.ZodNumber;
             wheelCategory: z.ZodString;
             compatibleMotorIds: z.ZodArray<z.ZodString, "many">;
+            hubProfile: z.ZodOptional<z.ZodString>;
+            boreDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }>>;
         batteryProfile: z.ZodOptional<z.ZodObject<{
             chemistry: z.ZodString;
@@ -1113,12 +1164,16 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -1268,12 +1323,16 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -1654,12 +1713,16 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -1776,6 +1839,13 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
         kind: "electrical-module";
     };
     datasheetUrl?: string | undefined;
+    pricing?: {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }, {
     id: string;
     name: string;
@@ -1897,12 +1967,16 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -2029,6 +2103,13 @@ export declare const CanonicalComponentObjectSchema: z.ZodObject<{
         notes?: string | undefined;
     } | undefined;
     assumptions?: string[] | undefined;
+    pricing?: {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }>;
 export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
     id: z.ZodString;
@@ -2057,6 +2138,25 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
         notes?: string | undefined;
     }>>;
     assumptions: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+    pricing: z.ZodOptional<z.ZodObject<{
+        unitPriceUsd: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodDefault<z.ZodString>;
+        sku: z.ZodOptional<z.ZodString>;
+        vendor: z.ZodOptional<z.ZodString>;
+        notes: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    }, {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    }>>;
     mechanical: z.ZodObject<{
         dimensions: z.ZodObject<{
             length: z.ZodNumber;
@@ -2442,6 +2542,8 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
                 peakCurrentA?: number | undefined;
             }>;
             isDrivetrainMotor: z.ZodBoolean;
+            shaftProfile: z.ZodOptional<z.ZodString>;
+            shaftDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -2457,6 +2559,8 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -2472,22 +2576,30 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }>>;
         wheelProfile: z.ZodOptional<z.ZodObject<{
             diameter: z.ZodNumber;
             width: z.ZodNumber;
             wheelCategory: z.ZodString;
             compatibleMotorIds: z.ZodArray<z.ZodString, "many">;
+            hubProfile: z.ZodOptional<z.ZodString>;
+            boreDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }>>;
         batteryProfile: z.ZodOptional<z.ZodObject<{
             chemistry: z.ZodString;
@@ -2797,12 +2909,16 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -2952,12 +3068,16 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -3338,12 +3458,16 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -3460,6 +3584,13 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
         kind: "electrical-module";
     };
     datasheetUrl?: string | undefined;
+    pricing?: {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }, {
     id: string;
     name: string;
@@ -3581,12 +3712,16 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -3713,6 +3848,13 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
         notes?: string | undefined;
     } | undefined;
     assumptions?: string[] | undefined;
+    pricing?: {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }>, {
     id: string;
     version: string;
@@ -3844,12 +3986,16 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -3966,6 +4112,13 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
         kind: "electrical-module";
     };
     datasheetUrl?: string | undefined;
+    pricing?: {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }, {
     id: string;
     name: string;
@@ -4087,12 +4240,16 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -4219,6 +4376,13 @@ export declare const CanonicalComponentPayloadSchema: z.ZodEffects<z.ZodObject<{
         notes?: string | undefined;
     } | undefined;
     assumptions?: string[] | undefined;
+    pricing?: {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }>;
 export type CanonicalComponentPayload = z.infer<typeof CanonicalComponentPayloadSchema>;
 export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit<{
@@ -4248,6 +4412,25 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
         notes?: string | undefined;
     }>>;
     assumptions: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
+    pricing: z.ZodOptional<z.ZodObject<{
+        unitPriceUsd: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodDefault<z.ZodString>;
+        sku: z.ZodOptional<z.ZodString>;
+        vendor: z.ZodOptional<z.ZodString>;
+        notes: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    }, {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    }>>;
     mechanical: z.ZodObject<{
         dimensions: z.ZodObject<{
             length: z.ZodNumber;
@@ -4633,6 +4816,8 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
                 peakCurrentA?: number | undefined;
             }>;
             isDrivetrainMotor: z.ZodBoolean;
+            shaftProfile: z.ZodOptional<z.ZodString>;
+            shaftDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -4648,6 +4833,8 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }, {
             isDrivetrainMotor: boolean;
             operatingVoltage: string;
@@ -4663,22 +4850,30 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         }>>;
         wheelProfile: z.ZodOptional<z.ZodObject<{
             diameter: z.ZodNumber;
             width: z.ZodNumber;
             wheelCategory: z.ZodString;
             compatibleMotorIds: z.ZodArray<z.ZodString, "many">;
+            hubProfile: z.ZodOptional<z.ZodString>;
+            boreDiameterM: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }, {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         }>>;
         batteryProfile: z.ZodOptional<z.ZodObject<{
             chemistry: z.ZodString;
@@ -4988,12 +5183,16 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -5143,12 +5342,16 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -5528,12 +5731,16 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -5650,6 +5857,13 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
         kind: "electrical-module";
     };
     datasheetUrl?: string | undefined;
+    pricing?: {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }, {
     name: string;
     category: "controllers" | "sensors" | "motors" | "wheels" | "batteries" | "motor-drivers" | "communication-modules" | "structural-components";
@@ -5770,12 +5984,16 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -5902,6 +6120,13 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
         notes?: string | undefined;
     } | undefined;
     assumptions?: string[] | undefined;
+    pricing?: {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }>, {
     version: string;
     legacyIds: string[];
@@ -6032,12 +6257,16 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -6154,6 +6383,13 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
         kind: "electrical-module";
     };
     datasheetUrl?: string | undefined;
+    pricing?: {
+        currency: string;
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }, {
     name: string;
     category: "controllers" | "sensors" | "motors" | "wheels" | "batteries" | "motor-drivers" | "communication-modules" | "structural-components";
@@ -6274,12 +6510,16 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
             noLoadCurrentA: number;
             stallCurrentA: number;
             mountingFootprint: [number, number];
+            shaftProfile?: string | undefined;
+            shaftDiameterM?: number | undefined;
         } | undefined;
         wheelProfile?: {
             width: number;
             diameter: number;
             wheelCategory: string;
             compatibleMotorIds: string[];
+            hubProfile?: string | undefined;
+            boreDiameterM?: number | undefined;
         } | undefined;
         batteryProfile?: {
             workshopElectrical: {
@@ -6406,6 +6646,13 @@ export declare const UpdateComponentPayloadSchema: z.ZodEffects<z.ZodObject<Omit
         notes?: string | undefined;
     } | undefined;
     assumptions?: string[] | undefined;
+    pricing?: {
+        notes?: string | undefined;
+        unitPriceUsd?: number | undefined;
+        currency?: string | undefined;
+        sku?: string | undefined;
+        vendor?: string | undefined;
+    } | undefined;
 }>;
 export type UpdateComponentPayload = z.infer<typeof UpdateComponentPayloadSchema>;
 export declare const PublishComponentRequestSchema: z.ZodDefault<z.ZodObject<{

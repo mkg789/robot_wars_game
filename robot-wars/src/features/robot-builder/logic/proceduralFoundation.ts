@@ -178,11 +178,11 @@ export function validateProceduralFoundationConfig(
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  if (!Number.isFinite(cfg.length) || cfg.length < 0.35 || cfg.length > 6) {
-    errors.push(`Foundation length (${cfg.length} m) must be between 0.35 m and 6.0 m.`);
+  if (!Number.isFinite(cfg.length) || cfg.length < 0.15 || cfg.length > 6) {
+    errors.push(`Foundation length (${cfg.length} m) must be between 0.15 m and 6.0 m.`);
   }
-  if (!Number.isFinite(cfg.width) || cfg.width < 0.35 || cfg.width > 5) {
-    errors.push(`Foundation width (${cfg.width} m) must be between 0.35 m and 5.0 m.`);
+  if (!Number.isFinite(cfg.width) || cfg.width < 0.14 || cfg.width > 5) {
+    errors.push(`Foundation width (${cfg.width} m) must be between 0.14 m and 5.0 m.`);
   }
   if (!Number.isFinite(cfg.height) || cfg.height < 0.02 || cfg.height > 1.5) {
     errors.push(`Foundation envelope height (${cfg.height} m) must be between 0.02 m and 1.5 m.`);

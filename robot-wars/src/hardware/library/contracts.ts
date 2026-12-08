@@ -161,6 +161,8 @@ export interface RemoteMotorProfile {
   readonly mountingFootprint: readonly [number, number];
   readonly workshopElectrical: RemoteWorkshopElectricalSpecs;
   readonly isDrivetrainMotor: boolean;
+  readonly shaftProfile?: string;
+  readonly shaftDiameterM?: number;
 }
 
 export interface RemoteWheelProfile {
@@ -168,6 +170,16 @@ export interface RemoteWheelProfile {
   readonly width: number;
   readonly wheelCategory: string;
   readonly compatibleMotorIds: readonly string[];
+  readonly hubProfile?: string;
+  readonly boreDiameterM?: number;
+}
+
+export interface RemotePricingSpec {
+  readonly unitPriceUsd?: number;
+  readonly currency?: string;
+  readonly sku?: string;
+  readonly vendor?: string;
+  readonly notes?: string;
 }
 
 export interface RemoteBatteryProfile {
@@ -277,6 +289,7 @@ export interface RemoteCanonicalComponentPayload {
   readonly tags: readonly string[];
   readonly provenance: RemoteProvenance;
   readonly assumptions: readonly string[];
+  readonly pricing?: RemotePricingSpec;
   readonly mechanical: {
     readonly dimensions: RemoteHardwareDimensions;
     readonly massKg: number;
@@ -660,6 +673,26 @@ export function validateCanonicalComponentPayload(
     }
   }
 
+  // Optional pricing
+  if (input.pricing !== undefined) {
+    if (!isRecord(input.pricing)) {
+      errors.push("pricing must be an object.");
+    } else {
+      if (
+        input.pricing.unitPriceUsd !== undefined &&
+        !isNonNegativeFinite(input.pricing.unitPriceUsd)
+      ) {
+        errors.push("pricing.unitPriceUsd must be a non-negative finite number.");
+      }
+      if (
+        input.pricing.currency !== undefined &&
+        !isNonEmptyString(input.pricing.currency)
+      ) {
+        errors.push("pricing.currency must be a non-empty string.");
+      }
+    }
+  }
+
   // Mechanical
   if (!isRecord(input.mechanical)) {
     errors.push("mechanical must be an object.");
@@ -930,6 +963,12 @@ export function validateCanonicalComponentPayload(
           "electrical.motorProfile.workshopElectrical",
           errors
         );
+        if (
+          mp.shaftDiameterM !== undefined &&
+          !isPositiveFinite(mp.shaftDiameterM)
+        ) {
+          errors.push("motorProfile.shaftDiameterM must be positive.");
+        }
       }
     }
 
@@ -945,6 +984,12 @@ export function validateCanonicalComponentPayload(
         }
         if (!isStringArray(wp.compatibleMotorIds)) {
           errors.push("wheelProfile.compatibleMotorIds must be a string array.");
+        }
+        if (
+          wp.boreDiameterM !== undefined &&
+          !isPositiveFinite(wp.boreDiameterM)
+        ) {
+          errors.push("wheelProfile.boreDiameterM must be positive.");
         }
       }
     }

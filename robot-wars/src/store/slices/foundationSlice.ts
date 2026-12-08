@@ -183,11 +183,11 @@ export function createFoundationSlice(
         if (!state.foundation) return state;
 
         const nextLength = Math.max(
-          0.35,
+          0.15,
           Math.min(6, dimensions.length ?? state.foundation.length)
         );
         const nextWidth = Math.max(
-          0.35,
+          0.14,
           Math.min(5, dimensions.width ?? state.foundation.width)
         );
         const nextHeight = Math.max(

@@ -332,7 +332,11 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
     const generated = generateProceduralFoundationAssembly(config);
     const overlay = createFoundationOverlayPartsAndConnections(config);
     return {
-      parts: [generated.rootPart, ...generated.memberParts, ...overlay.parts],
+      parts: [
+        snapshotRemotePartMetadata(config.modelId, generated.rootPart),
+        ...generated.memberParts,
+        ...overlay.parts,
+      ],
       connections: [...generated.memberConnections, ...overlay.connections],
     };
   }
@@ -356,7 +360,7 @@ export function createFoundationParts(config: FoundationConfig): RobotPart[] {
     wallThicknessM: 0.004,
   });
   const chassisMass = Number(section.massKg.toFixed(4));
-  const chassis: RobotPart = {
+  const chassis: RobotPart = snapshotRemotePartMetadata(config.modelId, {
     id: "foundation-chassis",
     name: model?.name ?? "Robot Foundation",
     type: "Structural Block",
@@ -385,7 +389,7 @@ export function createFoundationParts(config: FoundationConfig): RobotPart[] {
         yieldStrengthPa: material.yieldStrengthPa,
       },
     },
-  };
+  });
 
   return [chassis, ...createFoundationOverlayPartsAndConnections(config).parts];
 }
@@ -548,20 +552,31 @@ const BUILT_IN_COMPONENT_ID_SET = new Set<string>(
   builtInHardwareComponents.map((mod) => mod.id)
 );
 
-function maybeSnapshotRemoteElectricalSpec(
-  catalogueId: string,
+export function snapshotRemotePartMetadata(
+  catalogueId: string | undefined,
   part: RobotPart
 ): RobotPart {
-  if (BUILT_IN_COMPONENT_ID_SET.has(catalogueId)) {
-    return part;
-  }
+  if (!catalogueId) return part;
   const mod = hardwareRegistry.get(catalogueId);
-  const resolved = mod?.logic.resolveElectricalSpec?.(part, mod.specs);
-  if (!resolved) return part;
-  return {
-    ...part,
-    electricalSpec: structuredClone(resolved),
-  };
+  if (!mod) return part;
+
+  let nextPart = part;
+  if (!BUILT_IN_COMPONENT_ID_SET.has(mod.id) && !nextPart.electricalSpec) {
+    const resolved = mod.logic.resolveElectricalSpec?.(nextPart, mod.specs);
+    if (resolved) {
+      nextPart = {
+        ...nextPart,
+        electricalSpec: structuredClone(resolved),
+      };
+    }
+  }
+  if (mod.specs.pricing && !nextPart.pricing) {
+    nextPart = {
+      ...nextPart,
+      pricing: structuredClone(mod.specs.pricing),
+    };
+  }
+  return nextPart;
 }
 
 export function createBatteryPart(
@@ -571,7 +586,7 @@ export function createBatteryPart(
   connectionId: string
 ): RobotPart {
   const mount = getBatteryMountingTransform(definition, foundation);
-  return maybeSnapshotRemoteElectricalSpec(definition.id, {
+  return snapshotRemotePartMetadata(definition.id, {
     id,
     name: definition.name,
     type: "Battery",
@@ -604,7 +619,7 @@ export function createControllerPart(
   connectionId: string
 ): RobotPart {
   const mount = getControllerMountingTransform(definition, foundation);
-  return maybeSnapshotRemoteElectricalSpec(definition.id, {
+  return snapshotRemotePartMetadata(definition.id, {
     id,
     name: definition.name,
     type: "Controller",
@@ -658,7 +673,7 @@ export function createSensorPart(
         Math.ceil(existingSensorCount / 2) *
         0.045;
 
-  return maybeSnapshotRemoteElectricalSpec(definition.id, {
+  return snapshotRemotePartMetadata(definition.id, {
     id,
     name:
       existingSensorCount > 0

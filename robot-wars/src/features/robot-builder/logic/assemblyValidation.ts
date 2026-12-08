@@ -979,7 +979,35 @@ export function validateRobotAssembly(params: {
         ? partMap.get(motorConn.parentId ?? motorConn.sourceId)
         : undefined;
 
-      if (!motorPart) {
+      const passiveAxleConn = connections.find(
+        (c) =>
+          c.type === "Mechanical" &&
+          (c.childId ?? c.targetId) === part.id &&
+          c.parentMountPointId === "foundation-axle-zone" &&
+          partMap.has(c.parentId ?? c.sourceId)
+      );
+
+      if (!motorPart && passiveAxleConn) {
+        if (foundation) {
+          const cyl = getPartCylinderDimensions(part);
+          const wheelInnerZ = Math.abs(part.position[2]) - cyl.width * 0.5;
+          const halfFoundationW = foundation.width * 0.5;
+          if (wheelInnerZ < halfFoundationW - 0.005) {
+            pushDiagnostic({
+              id: `wheel-passive-clearance-${part.id}`,
+              severity: "warning",
+              code: "tight-clearance",
+              partId: part.id,
+              subsystem: "wheelsAndDrivetrain",
+              title: "Passive wheel chassis interference",
+              message: `${part.name} sits inside chassis sidewall width (${halfFoundationW.toFixed(2)} m).`,
+              reason: "Passive axle wheel inner sidewall intersects foundation frame width.",
+              conditionEvaluated: "Wheel inner sidewall vs chassis half-width comparison",
+              correctiveAction: "Move passive wheel outward laterally for tyre clearance.",
+            });
+          }
+        }
+      } else if (!motorPart) {
         pushDiagnostic({
           id: `wheel-unattached-${part.id}`,
           severity: "warning",
@@ -1149,7 +1177,8 @@ export function validateRobotAssembly(params: {
 
       const isLegacyBuiltInMount =
         conn.parentMountPointId === "foundation-zone" ||
-        conn.parentMountPointId === "foundation-chassis";
+        conn.parentMountPointId === "foundation-chassis" ||
+        conn.parentMountPointId === "foundation-axle-zone";
 
       if (!isLegacyBuiltInMount && pIface && cIface) {
         const compat = evaluateComponentAttachmentCompatibility({

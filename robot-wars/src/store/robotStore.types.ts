@@ -285,7 +285,8 @@ export type RobotStore = {
   ) => void;
   selectWheelMotor: (motorId: string) => void;
   assignWheel: (motorId: string) => void;
-  removeWheel: (motorId: string) => void;
+  mountPassiveWheel: (zoneId: string) => boolean;
+  removeWheel: (motorIdOrWheelId: string) => void;
   finishBuild: () => void;
   assignPartElectricalSpec: (
     partId: string,
@@ -420,6 +421,7 @@ export type DrivetrainSliceKeys =
   | "updateSelectedWheelDimensions"
   | "selectWheelMotor"
   | "assignWheel"
+  | "mountPassiveWheel"
   | "removeWheel"
   | "selectBatteryCatalogueItem"
   | "installBattery"

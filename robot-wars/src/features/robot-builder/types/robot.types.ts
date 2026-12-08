@@ -143,6 +143,13 @@ export type RobotPart = {
   engineeringSpec?: ComponentEngineeringSpec;
   electricalSpec?: ElectricalComponentSpec;
   electricalCatalogueId?: string;
+  pricing?: {
+    readonly unitPriceUsd?: number;
+    readonly currency: string;
+    readonly sku?: string;
+    readonly vendor?: string;
+    readonly notes?: string;
+  };
   /** Optional runtime/inspector electrical hardware switch or fuse state (defaults: switchClosed=true, fuseTripped=false). */
   electricalState?: {
     readonly switchClosed?: boolean;
