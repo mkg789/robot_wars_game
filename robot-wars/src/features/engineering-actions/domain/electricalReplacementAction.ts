@@ -6,7 +6,8 @@ import {
   type ElectricalComponentSpec,
   type ElectricalConnection,
 } from "../../electrical/electricalApi";
-import { electricalCatalogue } from "../../electrical/data/electricalCatalogue";
+import { getElectricalCatalogue } from "../../../hardware";
+import type { ElectricalCatalogueItem } from "../../electrical/types/electrical.types";
 import { electricalGuideAdapter } from "../../engineering-guide/engineeringGuideApi";
 import type { RobotPart } from "../../robot-builder/mechanicalApi";
 import type {
@@ -504,7 +505,7 @@ export const electricalReplacementActionHandler: EngineeringActionHandler = {
 
     let bestChoice: {
       readonly existingPart: RobotPart;
-      readonly nextCatalogueItem: (typeof electricalCatalogue)[number];
+      readonly nextCatalogueItem: ElectricalCatalogueItem;
       readonly change: ElectricalComponentReplacementChange;
       readonly validation: ActionValidationResult;
       readonly postErrorCount: number;
@@ -518,7 +519,7 @@ export const electricalReplacementActionHandler: EngineeringActionHandler = {
       const currentItem = getElectricalCatalogueItem(part.electricalCatalogueId);
       if (!currentItem) continue;
 
-      const alternatives = electricalCatalogue.filter(
+      const alternatives = getElectricalCatalogue().filter(
         (item) =>
           item.id !== currentItem.id &&
           item.componentType === currentItem.componentType &&

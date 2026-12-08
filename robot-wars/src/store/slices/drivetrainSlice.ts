@@ -27,10 +27,13 @@ import {
   sanitizeAssemblyGraph,
 } from "../../features/robot-builder/mechanicalApi";
 import { validateMotorReplacementElectricalCompatibility } from "../../features/electrical/electricalApi";
-import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
-import { batteryCatalogue } from "../../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../../features/robot-builder/data/controllerCatalogue";
+import {
+  getBatteryCatalogue,
+  getControllerCatalogue,
+  getMotorCatalogue,
+  getSensorCatalogue,
+  getWheelCatalogue,
+} from "../../hardware";
 import type {
   DrivetrainSliceKeys,
   RobotStore,
@@ -39,6 +42,7 @@ import type {
 import {
   createBatteryPart,
   createControllerPart,
+  createSensorPart,
   resizeDrivetrainAssignments,
   resolveMotorShaftOutwardRotation,
   syncAssemblyTransforms,
@@ -161,7 +165,7 @@ export function createDrivetrainSlice(
       set({ selectedMountZoneId: zoneId }),
 
     selectWheelCatalogueItem: (wheelId) => {
-      const definition = wheelCatalogue.find((wheel) => wheel.id === wheelId);
+      const definition = getWheelCatalogue().find((wheel) => wheel.id === wheelId);
       if (!definition) return;
       set({
         selectedWheelCatalogueId: wheelId,
@@ -171,12 +175,12 @@ export function createDrivetrainSlice(
     },
 
     selectBatteryCatalogueItem: (batteryId) => {
-      if (!batteryCatalogue.some((battery) => battery.id === batteryId)) return;
+      if (!getBatteryCatalogue().some((battery) => battery.id === batteryId)) return;
       set({ selectedBatteryCatalogueId: batteryId });
     },
 
     installBattery: (batteryId) => {
-      const definition = batteryCatalogue.find(
+      const definition = getBatteryCatalogue().find(
         (battery) => battery.id === batteryId
       );
       if (!definition) return;
@@ -285,12 +289,12 @@ export function createDrivetrainSlice(
       }),
 
     selectControllerCatalogueItem: (controllerId) => {
-      if (!controllerCatalogue.some((item) => item.id === controllerId)) return;
+      if (!getControllerCatalogue().some((item) => item.id === controllerId)) return;
       set({ selectedControllerCatalogueId: controllerId });
     },
 
     installController: (controllerId) => {
-      const definition = controllerCatalogue.find(
+      const definition = getControllerCatalogue().find(
         (controller) => controller.id === controllerId
       );
       if (!definition) return;
@@ -400,6 +404,104 @@ export function createDrivetrainSlice(
         });
       }),
 
+    selectSensorCatalogueItem: (sensorId) => {
+      if (!getSensorCatalogue().some((item) => item.id === sensorId)) return;
+      set({ selectedSensorCatalogueId: sensorId });
+    },
+
+    installSensor: (sensorId) => {
+      const definition = getSensorCatalogue().find(
+        (sensor) => sensor.id === sensorId
+      );
+      if (!definition) return;
+
+      set((state) => {
+        if (!state.foundation || !state.foundation.confirmed) return state;
+
+        const existingSensors = state.parts.filter(
+          (part) => part.type === "Sensor"
+        );
+        const sensorPartId = crypto.randomUUID();
+        const connectionId = crypto.randomUUID();
+        const part = createSensorPart(
+          definition,
+          sensorPartId,
+          state.foundation,
+          connectionId,
+          existingSensors.length
+        );
+        const relativePosition: [number, number, number] = [
+          part.position[0],
+          part.position[1] -
+            ((state.foundation.rideHeightM ?? 0) + state.foundation.height * 0.5),
+          part.position[2],
+        ];
+        const connection: RobotConnection = {
+          id: connectionId,
+          sourceId: "foundation-chassis",
+          targetId: sensorPartId,
+          type: "Mechanical",
+          parentId: "foundation-chassis",
+          childId: sensorPartId,
+          parentMountPointId: "foundation-chassis",
+          childMountPointId: `sensor-mount:${sensorPartId}`,
+          relativePosition,
+          relativeRotation: [0, 0, 0],
+        };
+
+        const sanitized = sanitizeAssemblyGraph({
+          parts: [...state.parts, part],
+          connections: [...state.connections, connection],
+          electricalConnections: state.electricalConnections,
+          foundation: state.foundation,
+          foundationId: state.foundationId,
+          drivetrain: state.drivetrain,
+          hiddenPartIds: state.hiddenPartIds,
+          selectedId: sensorPartId,
+          selectedWheelMotorId: state.selectedWheelMotorId,
+          selectedElectricalConnectionId: state.selectedElectricalConnectionId,
+          selectedElectricalPinId: state.selectedElectricalPinId,
+        });
+
+        return {
+          ...sanitized,
+          parts: syncAssemblyTransforms(sanitized.parts, sanitized.connections),
+          selectedSensorCatalogueId: sensorId,
+          transformMode: "translate" as const,
+          moveAxis: "free" as const,
+        };
+      });
+    },
+
+    removeSensor: (partId) =>
+      set((state) => {
+        if (!state.parts.some((part) => part.id === partId && part.type === "Sensor")) {
+          return state;
+        }
+        const parts = state.parts.filter((part) => part.id !== partId);
+        const electricalConnections = state.electricalConnections.filter(
+          (connection) =>
+            connection.sourcePartId !== partId &&
+            connection.targetPartId !== partId
+        );
+        return sanitizeAssemblyGraph({
+          parts,
+          connections: state.connections,
+          electricalConnections,
+          foundation: state.foundation,
+          foundationId: state.foundationId,
+          drivetrain: state.drivetrain,
+          hiddenPartIds: state.hiddenPartIds,
+          selectedId:
+            state.selectedId === partId
+              ? state.foundationId
+              : state.selectedId,
+          selectedWheelMotorId: state.selectedWheelMotorId,
+          selectedElectricalConnectionId: state.selectedElectricalConnectionId,
+          selectedElectricalPinId: state.selectedElectricalPinId,
+        });
+      }),
+
     updateSelectedWheelDimensions: (dimensions) =>
       set((state) => {
         const diameterCm = clampWheelDimension(
@@ -419,7 +521,7 @@ export function createDrivetrainSlice(
         const selectedMotor = state.parts.find(
           (part) => part.id === state.selectedWheelMotorId && part.type === "Motor"
         );
-        const wheelDefinition = wheelCatalogue.find(
+        const wheelDefinition = getWheelCatalogue().find(
           (wheel) => wheel.id === state.selectedWheelCatalogueId
         );
         const mountedWheel = state.parts.find(
@@ -514,7 +616,7 @@ export function createDrivetrainSlice(
 
         const zones = generateMotorMountZones(state.foundation);
         const zone = zones.find((item) => item.id === state.selectedMountZoneId);
-        const definition = motorCatalogue.find(
+        const definition = getMotorCatalogue().find(
           (item) => item.id === state.selectedMotorCatalogueId
         );
         if (!zone || !definition) return state;
@@ -591,7 +693,7 @@ export function createDrivetrainSlice(
         const catalogueId = motorCatalogueId ?? state.selectedMotorCatalogueId;
         if (!state.foundation || !catalogueId) return state;
 
-        const definition = motorCatalogue.find((item) => item.id === catalogueId);
+        const definition = getMotorCatalogue().find((item) => item.id === catalogueId);
         const parentPart = state.parts.find((part) => part.id === parentId);
         if (
           !definition ||
@@ -709,7 +811,7 @@ export function createDrivetrainSlice(
     replaceMotor: (zoneId) =>
       set((state) => {
         if (!state.foundation || !state.selectedMotorCatalogueId) return state;
-        const definition = motorCatalogue.find(
+        const definition = getMotorCatalogue().find(
           (item) => item.id === state.selectedMotorCatalogueId
         );
         const zone = generateMotorMountZones(state.foundation).find(
@@ -734,7 +836,7 @@ export function createDrivetrainSlice(
                 (part) => part.id === connection.childId
               );
               const wheelDefinition = wheel?.wheelCatalogueId
-                ? wheelCatalogue.find(
+                ? getWheelCatalogue().find(
                     (item) => item.id === wheel.wheelCatalogueId
                   )
                 : undefined;
@@ -784,7 +886,7 @@ export function createDrivetrainSlice(
       }),
 
     replaceDrivetrainMotors: (motorIds, motorCatalogueId) => {
-      const definition = motorCatalogue.find(
+      const definition = getMotorCatalogue().find(
         (item) => item.id === motorCatalogueId
       );
       if (!definition || motorIds.length === 0) return false;
@@ -822,7 +924,7 @@ export function createDrivetrainSlice(
               (part) => part.id === (connection.childId ?? connection.targetId)
             );
             if (!wheel?.wheelCatalogueId) return state;
-            const wheelDefinition = wheelCatalogue.find(
+            const wheelDefinition = getWheelCatalogue().find(
               (item) => item.id === wheel.wheelCatalogueId
             );
             if (
@@ -1002,7 +1104,7 @@ export function createDrivetrainSlice(
     assignWheel: (motorId) =>
       set((state) => {
         const motor = state.parts.find((part) => part.id === motorId);
-        const definition = wheelCatalogue.find(
+        const definition = getWheelCatalogue().find(
           (wheel) => wheel.id === state.selectedWheelCatalogueId
         );
         if (

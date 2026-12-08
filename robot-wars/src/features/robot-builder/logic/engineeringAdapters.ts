@@ -37,11 +37,14 @@ import type {
   BatteryChemistryType,
   ControllerCategory,
 } from "../types/robot.types";
-import { type FoundationModel, foundationModels } from "../data/foundationModels";
-import { motorCatalogue } from "../data/motorCatalogue";
-import { wheelCatalogue } from "../data/wheelCatalogue";
-import { batteryCatalogue } from "../data/batteryCatalogue";
-import { controllerCatalogue } from "../data/controllerCatalogue";
+import {
+  getBatteryCatalogue,
+  getControllerCatalogue,
+  getFoundationModels,
+  getMotorCatalogue,
+  getWheelCatalogue,
+} from "../../../hardware";
+import type { FoundationModel } from "../types/robot.types";
 
 /**
  * Resolves an electric motor engineering specification.
@@ -59,7 +62,7 @@ export function resolveMotorEngineeringSpec(
   const catItem =
     catalogueMotor ??
     (part.motorCatalogueId
-      ? motorCatalogue.find((m) => m.id === part.motorCatalogueId)
+      ? getMotorCatalogue().find((m) => m.id === part.motorCatalogueId)
       : undefined);
 
   const runtimeSpec =
@@ -307,7 +310,7 @@ export function resolveWheelEngineeringSpec(
   const catItem =
     catalogueWheel ??
     (part.wheelCatalogueId
-      ? wheelCatalogue.find((w) => w.id === part.wheelCatalogueId)
+      ? getWheelCatalogue().find((w) => w.id === part.wheelCatalogueId)
       : undefined);
 
   const runtimeSpec =
@@ -389,7 +392,7 @@ export function resolveBatteryEngineeringSpec(
   const catItem =
     catalogueBattery ??
     (part.batteryCatalogueId
-      ? batteryCatalogue.find((b) => b.id === part.batteryCatalogueId)
+      ? getBatteryCatalogue().find((b) => b.id === part.batteryCatalogueId)
       : undefined);
 
   const runtimeSpec =
@@ -566,7 +569,9 @@ export function resolveControllerEngineeringSpec(
   const catItem =
     catalogueController ??
     (part.controllerCatalogueId
-      ? controllerCatalogue.find((c) => c.id === part.controllerCatalogueId)
+      ? getControllerCatalogue().find(
+          (c) => c.id === part.controllerCatalogueId
+        )
       : undefined);
 
   const runtimeSpec =
@@ -722,7 +727,7 @@ export function resolveStructuralEngineeringSpec(
 ): StructuralEngineeringSpec {
   const catItem =
     catalogueStructural ??
-    foundationModels.find(
+    getFoundationModels().find(
       (f) =>
         (part.foundationModelId && f.id === part.foundationModelId) ||
         f.id === part.id ||

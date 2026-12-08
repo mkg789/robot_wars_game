@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { foundationModels } from "../../features/robot-builder/data/foundationModels";
+import { useFoundationModels } from "../../hardware";
 import type { PoweredWheelAssembly } from "../../features/robot-builder/logic/drivetrain";
 import {
   formatAcceleration,
@@ -74,6 +74,7 @@ export function CompletedBuildSummary({
   getMotorLocationLabel,
   onSetStage,
 }: CompletedBuildSummaryProps) {
+  const foundationModels = useFoundationModels();
   return (
     <>
       <div className="section-label">ROBOT BUILD SUMMARY</div>

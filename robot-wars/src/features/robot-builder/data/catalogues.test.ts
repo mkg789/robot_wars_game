@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { batteryCatalogue } from "./batteryCatalogue";
-import { controllerCatalogue } from "./controllerCatalogue";
-import { foundationModels } from "./foundationModels";
-import { motorCatalogue } from "./motorCatalogue";
-import { wheelCatalogue } from "./wheelCatalogue";
+import {
+  batteryCatalogue,
+  controllerCatalogue,
+  foundationModels,
+  motorCatalogue,
+  wheelCatalogue,
+} from "../../../hardware";
 import { toBoundingBoxExtents } from "../logic/geometryAdapters";
 import { resolveComponentEngineeringSpec } from "../logic/engineeringAdapters";
 import type { RobotPart } from "../types/robot.types";

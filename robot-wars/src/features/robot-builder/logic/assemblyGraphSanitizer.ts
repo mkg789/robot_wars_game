@@ -1,8 +1,7 @@
 import { Euler, Quaternion, Vector3 } from "three";
-import { getElectricalCatalogueItem } from "../../electrical/data/electricalCatalogue";
+import { getElectricalCatalogueItem, getWheelCatalogue } from "../../../hardware";
 import { resolvePartElectricalSpec } from "../../electrical/logic/electricalComponentAdapters";
 import type { ElectricalConnection } from "../../electrical/types/electrical.types";
-import { wheelCatalogue } from "../data/wheelCatalogue";
 import type {
   BuildStage,
   DrivetrainConfiguration,
@@ -1043,7 +1042,7 @@ export function realignMotorWheelConnections(
       (part) => part.id === childId && part.type === "Wheel"
     );
     const wheelDefinition = attachedWheel?.wheelCatalogueId
-      ? wheelCatalogue.find((item) => item.id === attachedWheel.wheelCatalogueId)
+      ? getWheelCatalogue().find((item) => item.id === attachedWheel.wheelCatalogueId)
       : undefined;
     if (!parentMotor || !attachedWheel || !wheelDefinition) {
       return connection;

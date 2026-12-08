@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { batteryCatalogue } from "../../robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../../robot-builder/data/controllerCatalogue";
-import { foundationModels } from "../../robot-builder/data/foundationModels";
-import { motorCatalogue } from "../../robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../../robot-builder/data/wheelCatalogue";
+import {
+  batteryCatalogue,
+  controllerCatalogue,
+  foundationModels,
+  hardwareRegistry,
+  type HardwareComponentModule,
+  motorCatalogue,
+  wheelCatalogue,
+} from "../../../hardware";
 import { generateMotorMountZones } from "../../robot-builder/logic/mountingZones";
 import { getMotorShaftMountPosition } from "../../robot-builder/logic/mounting";
 import { getWheelWorldMountTransform } from "../../robot-builder/logic/wheelMounting";
@@ -636,6 +640,87 @@ describe("Phase 4.5: Assembly Visualization Fidelity & Spawn Validation", () => 
           topPlateBottom + 0.02
         );
         expect(Math.abs(motor.position[2])).toBeLessThan(chassis.size[2] * 0.5);
+      }
+    });
+
+    it("resolves dynamic custom controller variant metadata without falling back to arduino-uno", () => {
+      const customControllerId = "custom-teensy-41";
+      const customControllerModule: HardwareComponentModule = {
+        id: customControllerId,
+        name: "Teensy 4.1 Custom",
+        category: "controllers",
+        subcategory: "microcontroller",
+        description: "Dynamically registered controller without Arduino Uno fallback.",
+        specs: {
+          id: customControllerId,
+          name: "Teensy 4.1 Custom",
+          description: "Dynamically registered controller.",
+          category: "controllers",
+          subcategory: "microcontroller",
+          dimensions: { length: 0.061, width: 0.018, height: 0.008 },
+          massKg: 0.014,
+          color: "#16a34a",
+          geometry: { shape: "box", length: 0.061, height: 0.008, width: 0.018 },
+          controllerProfile: {
+            controllerType: "ARM Cortex-M7",
+            processor: "MIMXRT1062",
+            clockMHz: 600,
+            operatingVoltage: "5V / 3.3V",
+            boardVariant: "teensy-4.1",
+            workshopElectrical: { nominalVoltageV: 5 },
+          },
+        },
+        Graphics: () => null,
+        logic: {},
+        assets: { modelKind: "procedural" },
+      };
+
+      try {
+        hardwareRegistry.register(customControllerModule);
+
+        const fixture = buildWorkshopAssemblyFixture("2wd", false);
+        const partsWithCustomController: RobotPart[] = fixture.parts.map((part) =>
+          part.type === "Controller"
+            ? {
+                ...part,
+                name: "Teensy 4.1 Custom",
+                controllerCatalogueId: customControllerId,
+              }
+            : part
+        );
+
+        const compiled = SimulationWorld.fromAssembly({
+          ...fixture,
+          parts: partsWithCustomController,
+          arena: STANDARD_ROBOT_WARS_ARENA,
+        });
+        expect(compiled.success).toBe(true);
+
+        const spec = resolveAssemblySimulationVisualSpec({
+          parts: partsWithCustomController,
+          connections: fixture.connections,
+          drivetrain: fixture.drivetrain,
+        });
+
+        const controllerPart = spec.parts.find((p) => p.kind === "controller")!;
+        expect(controllerPart.hardwareModuleId).toBe(customControllerId);
+        expect(controllerPart.controllerMeta?.variant).toBe("teensy-4.1");
+        expect(controllerPart.controllerMeta?.variant).not.toBe("arduino-uno");
+
+        const summary = buildAssemblyInspectionSummary({
+          parts: partsWithCustomController,
+          connections: fixture.connections,
+          drivetrain: fixture.drivetrain,
+          foundation: fixture.foundation,
+          robotConfig: compiled.world!.getRobotConfig(),
+          footprint: compiled.world!.getRobotFootprint(),
+        });
+        const summaryController = summary.items.find(
+          (item) => item.kind === "controller"
+        )!;
+        expect(summaryController.detailTag).toBe("teensy-4.1");
+      } finally {
+        hardwareRegistry.unregister(customControllerId);
       }
     });
   });

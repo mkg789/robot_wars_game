@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { foundationModels } from "../../features/robot-builder/data/foundationModels";
+import { useFoundationModels } from "../../hardware";
 import { MOUNTING_PITCH_PRESETS } from "../../features/robot-builder/logic/mountingPatterns";
 import {
   PROCEDURAL_ARCHITECTURES,
@@ -43,6 +43,7 @@ export default function FoundationStagePanel({
   onResetProcedural,
   onImportFoundationStl,
 }: FoundationStagePanelProps) {
+  const foundationModels = useFoundationModels();
   const [workflowTab, setWorkflowTab] = useState<FoundationWorkflowMode>(
     foundation?.mode === "imported" ? "imported" : "procedural"
   );

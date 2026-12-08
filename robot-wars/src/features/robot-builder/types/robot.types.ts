@@ -30,7 +30,7 @@ import type { ElectricalComponentSpec } from "../../electrical/types/electrical.
 
 export * from "./foundation.types";
 
-export type StructuralCatalogueId =
+export type BuiltInStructuralCatalogueId =
   | "l-bracket"
   | "mounting-bracket"
   | "flat-plate"
@@ -42,7 +42,11 @@ export type StructuralCatalogueId =
   | "adjustable-bar"
   | "reinforced-bumper";
 
-export type StructuralCategory =
+export type StructuralCatalogueId =
+  | BuiltInStructuralCatalogueId
+  | (string & {});
+
+export type BuiltInStructuralCategory =
   | "bracket"
   | "plate"
   | "rail"
@@ -50,6 +54,8 @@ export type StructuralCategory =
   | "spacer"
   | "beam"
   | "bumper";
+
+export type StructuralCategory = BuiltInStructuralCategory | (string & {});
 
 export type StructuralVisualShape = StructuralCatalogueId;
 
@@ -112,6 +118,7 @@ export type RobotPart = {
   wheelWidth?: number;
   batteryCatalogueId?: BatteryCatalogueId;
   controllerCatalogueId?: ControllerCatalogueId;
+  sensorCatalogueId?: SensorCatalogueId;
   foundationModelId?: FoundationModelId;
   structuralCatalogueId?: StructuralCatalogueId;
   structuralCategory?: StructuralCategory;
@@ -177,12 +184,27 @@ export type ComponentType =
   | "Wheel"
   | "Motor"
   | "Battery"
-  | "Controller";
+  | "Controller"
+  | "Sensor";
 
-export type FoundationModelId =
+export type BuiltInFoundationModelId =
   | "compact-square"
   | "standard-rectangular"
   | "long-frame";
+
+export type FoundationModelId = BuiltInFoundationModelId | (string & {});
+
+export type FoundationModel = {
+  id: FoundationModelId;
+  name: string;
+  description: string;
+  length: number;
+  width: number;
+  height: number;
+  icon: string;
+  geometry: BoxGeometry;
+  engineeringSpec?: StructuralEngineeringSpec;
+};
 
 export type FoundationConfig = {
   modelId: FoundationModelId;
@@ -209,6 +231,7 @@ export type BuildStage =
   | "motors"
   | "wheels"
   | "drivetrain"
+  | "sensors"
   | "completed";
 
 export type StructuralDefinition = {
@@ -254,20 +277,24 @@ export type DrivetrainConfiguration = {
   mappingCustomized: boolean;
 };
 
-export type MotorCatalogueId =
+export type BuiltInMotorCatalogueId =
   | "small-dc"
   | "standard-dc"
   | "high-torque-dc";
 
-export type BatteryCatalogueId =
+export type MotorCatalogueId = BuiltInMotorCatalogueId | (string & {});
+
+export type BuiltInBatteryCatalogueId =
   | "compact-lipo"
   | "standard-lipo"
   | "heavy-duty-lipo";
 
+export type BatteryCatalogueId = BuiltInBatteryCatalogueId | (string & {});
+
 export type BatteryDefinition = {
   id: BatteryCatalogueId;
   name: string;
-  chemistry: "LiPo";
+  chemistry: "LiPo" | (string & {});
   voltage: number;
   capacityMah: number;
   dimensions: {
@@ -283,10 +310,14 @@ export type BatteryDefinition = {
   engineeringSpec?: BatteryEngineeringSpec;
 };
 
-export type ControllerCatalogueId =
+export type BuiltInControllerCatalogueId =
   | "arduino-uno"
   | "esp32-devkit"
   | "stm32-nucleo";
+
+export type ControllerCatalogueId =
+  | BuiltInControllerCatalogueId
+  | (string & {});
 
 export type ControllerDefinition = {
   id: ControllerCatalogueId;
@@ -294,7 +325,8 @@ export type ControllerDefinition = {
   controllerType:
     | "Microcontroller board"
     | "Wireless development board"
-    | "Development board";
+    | "Development board"
+    | (string & {});
   dimensions: {
     length: number;
     width: number;
@@ -309,6 +341,41 @@ export type ControllerDefinition = {
   massKg: number;
   electrical: ElectricalSpecs;
   engineeringSpec?: ControllerEngineeringSpec;
+};
+export type BuiltInSensorCatalogueId =
+  | "ultrasonic-hc-sr04"
+  | "lidar-rplidar-a1"
+  | "imu-mpu6050"
+  | "ir-line-array";
+
+export type SensorCatalogueId = BuiltInSensorCatalogueId | (string & {});
+
+export type SensorCategory =
+  | "Distance / Ultrasonic"
+  | "LiDAR"
+  | "IMU / Motion"
+  | "Line / Optical"
+  | (string & {});
+
+export type SensorDefinition = {
+  id: SensorCatalogueId;
+  name: string;
+  sensorType: SensorCategory;
+  description: string;
+  dimensions: {
+    length: number;
+    width: number;
+    height: number;
+  };
+  weight: number;
+  color: string;
+  interfaceProtocol: "GPIO" | "I2C" | "UART" | "Analog" | (string & {});
+  operatingVoltage: string;
+  rangeOrSpec: string;
+  geometry: BoxGeometry | CylinderGeometry;
+  massKg: number;
+  electrical: ElectricalSpecs;
+  engineeringSpec?: ComponentEngineeringSpec;
 };
 
 export type MotorDefinition = {
@@ -335,11 +402,13 @@ export type MotorMountZone = {
   accepts: MotorCatalogueId[];
 };
 
-export type WheelCatalogueId =
+export type BuiltInWheelCatalogueId =
   | "standard-rubber"
   | "heavy-duty"
   | "grip"
   | "small-omni";
+
+export type WheelCatalogueId = BuiltInWheelCatalogueId | (string & {});
 
 export type WheelDefinition = {
   id: WheelCatalogueId;
@@ -348,7 +417,7 @@ export type WheelDefinition = {
   diameter: number;
   width: number;
   weight: number;
-  category: "Rubber" | "Heavy-duty" | "Grip" | "Omni";
+  category: "Rubber" | "Heavy-duty" | "Grip" | "Omni" | (string & {});
   color: string;
   compatibleMotorIds: MotorCatalogueId[];
   geometry: CylinderGeometry;

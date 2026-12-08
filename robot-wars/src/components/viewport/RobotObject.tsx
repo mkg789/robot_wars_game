@@ -3,18 +3,18 @@ import { TransformControls, RoundedBox } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { Group } from "three";
 
-import BatteryModel from "./BatteryModel";
-import ControllerModel, {
-  type ControllerVariant,
-} from "./ControllerModel";
-import MotorModel from "./MotorModel";
-import { ChassisModel, TopPlateModel } from "./ChassisModel";
 import CustomMeshModel from "./CustomMeshModel";
-import StructuralModel from "./StructuralModel";
-import WheelModel from "./WheelModel";
-import { batteryCatalogue } from "../../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../../features/robot-builder/data/controllerCatalogue";
-import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
+import {
+  ChassisBaseGraphics,
+  hardwareRegistry,
+  TopPlateModel,
+  useHardwareRegistryVersion,
+} from "../../hardware";
+import {
+  DcGearMotorGraphics,
+  GenericElectronicModuleGraphics,
+  WheelBaseGraphics,
+} from "../../hardware/shared/graphicsPrimitives";
 import {
   getPartBoxExtents,
   getPartCylinderDimensions,
@@ -81,31 +81,8 @@ export default function RobotObject({
 
   const materialColor =
     selected || highlighted ? "#fbbf24" : part.color;
-  const batteryDefinition = batteryCatalogue.find(
-    (battery) => battery.id === part.batteryCatalogueId
-  );
-  const controllerDefinition = controllerCatalogue.find(
-    (controller) => controller.id === part.controllerCatalogueId
-  );
-  const controllerLookup = `${part.controllerCatalogueId ?? ""} ${controllerDefinition?.name ?? ""}`.toLowerCase();
-  const controllerVariant: ControllerVariant = controllerLookup.includes("esp")
-    ? "esp32"
-    : controllerLookup.includes("stm") || controllerLookup.includes("nucleo")
-      ? "stm32-nucleo"
-      : "arduino-uno";
-
-  const batteryDesign =
-    part.batteryCatalogueId === "standard-lipo"
-      ? "hardcase-3s"
-      : part.batteryCatalogueId === "heavy-duty-lipo"
-        ? "drone-6s"
-        : "soft-2s";
-  const batteryTypeLabel =
-    batteryDesign === "soft-2s"
-      ? "SOFT POUCH"
-      : batteryDesign === "hardcase-3s"
-        ? "HARDCASE"
-        : "DRONE PACK";
+  useHardwareRegistryVersion();
+  const componentModule = hardwareRegistry.resolveForPart(part);
 
   const geometry = (() => {
     switch (part.type) {
@@ -195,77 +172,57 @@ export default function RobotObject({
           customInterfaces={part.customMountingInterfaces}
           mountingPatterns={part.mountingPatterns}
         />
-      ) : part.id === "foundation-chassis" ? (
-        <ChassisModel
-          size={boxExtents}
-          color={part.color}
-          selected={selected || highlighted}
-          proceduralDatumOnly={hasProceduralMembers}
-          mountingPatterns={part.mountingPatterns}
-        />
       ) : part.id === "foundation-top-plate" ? (
         <TopPlateModel
           size={boxExtents}
           color={materialColor}
           selected={selected || highlighted}
         />
-      ) : part.structuralVisualShape ? (
-        <StructuralModel
+      ) : componentModule ? (
+        <componentModule.Graphics
+          size={
+            part.type === "Wheel"
+              ? [
+                  cylinderDimensions.width,
+                  cylinderDimensions.diameter,
+                  cylinderDimensions.diameter,
+                ]
+              : boxExtents
+          }
+          color={part.type === "Wheel" ? materialColor : part.color}
+          selected={selected || highlighted}
+          part={part}
+          specs={componentModule.specs}
+          proceduralDatumOnly={
+            part.id === "foundation-chassis" ? hasProceduralMembers : undefined
+          }
+        />
+      ) : part.id === "foundation-chassis" ? (
+        <ChassisBaseGraphics
           size={boxExtents}
-          shape={part.structuralVisualShape}
           color={part.color}
           selected={selected || highlighted}
+          proceduralDatumOnly={hasProceduralMembers}
+          mountingPatterns={part.mountingPatterns}
         />
       ) : part.type === "Motor" ? (
-        <MotorModel
+        <DcGearMotorGraphics
           size={boxExtents}
           housingColor={part.color}
           selected={selected || highlighted}
         />
-      ) : part.type === "Battery" ? (
-        <BatteryModel
-          size={boxExtents}
-          color={part.color}
-          selected={selected || highlighted}
-          design={batteryDesign}
-          label="RW POWER"
-          typeLabel={batteryTypeLabel}
-          voltage={batteryDefinition?.voltage}
-          capacityMah={batteryDefinition?.capacityMah}
-        />
-      ) : part.type === "Controller" ? (
-        <ControllerModel
-          size={boxExtents}
-          color={controllerDefinition?.color ?? part.color}
-          selected={selected || highlighted}
-          variant={controllerVariant}
-        />
       ) : part.electricalCatalogueId ? (
-        <group>
-          <mesh rotation={[0, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={boxExtents} />
-            <meshStandardMaterial
-              color={materialColor}
-              metalness={0.3}
-              roughness={0.55}
-            />
-          </mesh>
-          <mesh
-            position={[0, boxExtents[1] * 0.5 + 0.0025, -boxExtents[2] * 0.25]}
-            castShadow
-          >
-            <boxGeometry args={[boxExtents[0] * 0.68, 0.005, Math.max(0.004, boxExtents[2] * 0.16)]} />
-            <meshStandardMaterial color="#f59e0b" metalness={0.7} roughness={0.3} />
-          </mesh>
-        </group>
+        <GenericElectronicModuleGraphics
+          size={boxExtents}
+          color={materialColor}
+          selected={selected || highlighted}
+        />
       ) : part.type === "Wheel" ? (
-        <WheelModel
+        <WheelBaseGraphics
           radius={cylinderDimensions.radius}
           width={cylinderDimensions.width}
           color={materialColor}
-          category={wheelCatalogue.find(
-            (wheel) => wheel.id === part.wheelCatalogueId
-          )?.category ?? "Rubber"}
+          selected={selected || highlighted}
         />
       ) : part.geometry?.shape === "cylinder" ? (
         <mesh

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useRobotStore } from "../../../store/robotStore";
-import { batteryCatalogue } from "../data/batteryCatalogue";
-import { controllerCatalogue } from "../data/controllerCatalogue";
+import { batteryCatalogue, controllerCatalogue } from "../../../hardware";
 import {
   DEFAULT_TOP_PLATE_THICKNESS_M,
   TOP_PLATE_STANDOFF_GAP_M,

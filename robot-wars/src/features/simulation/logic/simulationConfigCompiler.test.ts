@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { motorCatalogue } from "../../robot-builder/data/motorCatalogue";
-import { batteryCatalogue } from "../../robot-builder/data/batteryCatalogue";
-import { wheelCatalogue } from "../../robot-builder/data/wheelCatalogue";
+import {
+  batteryCatalogue,
+  motorCatalogue,
+  wheelCatalogue,
+} from "../../../hardware";
 import type {
   ComponentType,
   DrivetrainConfiguration,

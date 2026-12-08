@@ -52,6 +52,7 @@ const VALID_BUILD_STAGES: ReadonlySet<BuildStage> = new Set([
   "motors",
   "wheels",
   "drivetrain",
+  "sensors",
   "completed",
 ]);
 
@@ -63,6 +64,7 @@ const VALID_COMPONENT_TYPES: ReadonlySet<ComponentType> = new Set([
   "Motor",
   "Battery",
   "Controller",
+  "Sensor",
 ]);
 
 const VALID_STL_UNITS: ReadonlySet<StlLengthUnit> = new Set([

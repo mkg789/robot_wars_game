@@ -1,0 +1,80 @@
+import type { HardwareComponentSpecs } from "../../../../contracts";
+import { estimatedProv } from "../../../../shared/electricalBuilders";
+
+export const i2cPullupSpecs: HardwareComponentSpecs = {
+  id: "elec-passive-pullup",
+  legacyIds: ["i2c-pullup"],
+  name: "I2C Pull-Up & Signal Conditioning Module",
+  description:
+    "Passive 4.7kΩ pull-up / series damping resistor network for shared signal buses.",
+  category: "communication-modules",
+  subcategory: "bus",
+  dimensions: { length: 0.02, height: 0.005, width: 0.015 },
+  massKg: 0.003,
+  color: "#0ea5e9",
+  geometry: {
+    shape: "box",
+    length: 0.02,
+    height: 0.005,
+    width: 0.015,
+  },
+  electricalCatalogueProfile: {
+    id: "elec-passive-pullup",
+    name: "I2C Pull-Up & Signal Conditioning Module",
+    category: "connectivity",
+    description:
+      "Passive 4.7kΩ pull-up / series damping resistor network for shared signal buses.",
+    partType: "Structural Block",
+    dimensions: { length: 0.02, height: 0.005, width: 0.015 },
+    massKg: 0.003,
+    color: "#0ea5e9",
+    mechanicalMountCategory: "inline-harness",
+    provenance: estimatedProv("Generic SMD passive pull-up network"),
+    assumptions: ["Passive conditioning network; does not regulate power."],
+    electricalSpecTemplate: {
+      componentType: "passive",
+      model: "Signal Pull-Up Network",
+      interfaces: [
+        {
+          interfaceId: "pu-bus-io",
+          name: "Conditioned Signal Bus",
+          role: "signal-bidirectional",
+          voltageSpec: { minV: 1.8, nominalV: 3.3, maxV: 5.5 },
+          supportedSignals: ["i2c", "digital"],
+          pinIds: ["pu-sda", "pu-scl"],
+          provenance: estimatedProv("4.7kΩ pull-up bus"),
+        },
+      ],
+      pins: [
+        {
+          pinId: "pu-sda",
+          pinName: "SDA",
+          pinNumber: 1,
+          pinType: "signal",
+          role: "signal-bidirectional",
+          direction: "bidirectional",
+          supportedVoltage: { minV: 1.8, maxV: 5.5 },
+          signalTypes: ["i2c", "digital"],
+          communicationCapabilities: ["i2c"],
+          provenance: estimatedProv("Pull-up bus"),
+        },
+        {
+          pinId: "pu-scl",
+          pinName: "SCL",
+          pinNumber: 2,
+          pinType: "signal",
+          role: "signal-bidirectional",
+          direction: "bidirectional",
+          supportedVoltage: { minV: 1.8, maxV: 5.5 },
+          signalTypes: ["i2c", "digital"],
+          communicationCapabilities: ["i2c"],
+          provenance: estimatedProv("Pull-up bus"),
+        },
+      ],
+      connectors: [],
+      assumptions: [],
+      unknownFields: ["pullUpResistanceOhm"],
+      provenance: estimatedProv("Passive Pull-Up Network"),
+    },
+  },
+};

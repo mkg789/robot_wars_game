@@ -64,6 +64,103 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
     ).toBe("unknown");
   });
 
+  it("adapts builder sensors as electrical loads and checks their supply voltage", () => {
+    const store = useRobotStore.getState();
+    store.installBattery("standard-lipo");
+    store.installSensor("imu-mpu6050");
+
+    const state = useRobotStore.getState();
+    const battery = state.parts.find((part) => part.type === "Battery")!;
+    const sensor = state.parts.find((part) => part.type === "Sensor")!;
+    const sensorSpec = resolvePartElectricalSpec(sensor);
+
+    expect(sensorSpec?.componentType).toBe("sensor");
+    expect(
+      sensorSpec?.interfaces.find(
+        (iface) => iface.interfaceId === "sensor-power-in"
+      )?.voltageSpec
+    ).toEqual({ nominalV: 3.3, minV: 3.3, maxV: 5 });
+
+    const report = validateElectricalAssembly({
+      parts: state.parts,
+      electricalConnections: [
+        {
+          id: "battery-to-sensor",
+          sourcePartId: battery.id,
+          sourceInterfaceId: "bat-power-out",
+          targetPartId: sensor.id,
+          targetInterfaceId: "sensor-power-in",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        },
+      ],
+    });
+
+    expect(
+      report.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "voltage-mismatch" &&
+          diagnostic.partId === sensor.id
+      )
+    ).toBe(true);
+    expect(
+      report.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "missing-electrical-spec" &&
+          diagnostic.partId === sensor.id
+      )
+    ).toBe(false);
+  });
+
+  it("allows multiple I2C sensors to share a controller bus without pin conflicts", () => {
+    const store = useRobotStore.getState();
+    store.installController("esp32-devkit");
+    store.installSensor("imu-mpu6050");
+    store.installSensor("imu-mpu6050");
+
+    const state = useRobotStore.getState();
+    const controller = state.parts.find((part) => part.type === "Controller")!;
+    const sensors = state.parts.filter((part) => part.type === "Sensor");
+    const electricalConnections = sensors.flatMap((sensor, index) =>
+      [
+        {
+          interfaceId: "sensor-i2c-sda",
+          pinId: "sensor-sda",
+        },
+        {
+          interfaceId: "sensor-i2c-scl",
+          pinId: "sensor-scl",
+        },
+      ].map((endpoint, portIndex) => ({
+        id: `i2c-${index}-${portIndex}`,
+        sourcePartId: controller.id,
+        sourceInterfaceId: "ctrl-gpio-signals",
+        sourcePinId: "pin-comm-bus",
+        targetPartId: sensor.id,
+        targetInterfaceId: endpoint.interfaceId,
+        targetPinId: endpoint.pinId,
+        connectionType: "bus" as const,
+        signalProtocol: "i2c",
+        provenance: { method: "user-supplied" as const },
+      }))
+    );
+
+    const report = validateElectricalAssembly({
+      parts: state.parts,
+      electricalConnections,
+    });
+
+    expect(Object.values(report.connectionResults)).toHaveLength(4);
+    expect(
+      Object.values(report.connectionResults).every(
+        (result) => result.status === "compatible"
+      )
+    ).toBe(true);
+    expect(
+      report.diagnostics.some((diagnostic) => diagnostic.code === "pin-conflict")
+    ).toBe(false);
+  });
+
   it("evaluates electrical compatibility across voltage, role, signal direction, pin capabilities, and connectors", () => {
     const prov = { method: "datasheet" as const, verified: true, source: "test:spec" };
 

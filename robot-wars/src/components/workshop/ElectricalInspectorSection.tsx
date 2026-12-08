@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useHardwareRegistryVersion } from "../../hardware";
 import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import type { RobotPart } from "../../features/robot-builder/types/robot.types";
@@ -20,7 +21,11 @@ export default function ElectricalInspectorSection({
   onToggleSwitch,
 }: ElectricalInspectorSectionProps) {
   const [showPinDetails, setShowPinDetails] = useState(false);
-  const spec = useMemo(() => resolvePartElectricalSpec(part), [part]);
+  const registryVersion = useHardwareRegistryVersion();
+  const spec = useMemo(() => {
+    void registryVersion;
+    return resolvePartElectricalSpec(part);
+  }, [part, registryVersion]);
   const setElectricalSwitchState = useRobotStore(
     (state) => state.setElectricalSwitchState
   );

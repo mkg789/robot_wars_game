@@ -5,7 +5,7 @@ import type {
   ImportedMeshTransform,
   ProceduralFoundationConfig,
 } from "../../features/robot-builder/types/robot.types";
-import { foundationModels } from "../../features/robot-builder/data/foundationModels";
+import { getFoundationModels } from "../../hardware";
 import {
   composeEulerRotations,
   computeAttachedChildTransform,
@@ -55,7 +55,8 @@ export function createFoundationSlice(
   void get;
   return {
     startNewBuild: () => {
-      const model = foundationModels[1];
+      const foundationModels = getFoundationModels();
+      const model = foundationModels[1] ?? foundationModels[0];
       const procedural = createDefaultProceduralFoundationConfig("perimeter-frame", {
         length: model.length,
         width: model.width,
@@ -115,7 +116,7 @@ export function createFoundationSlice(
     },
 
     selectFoundationModel: (modelId) => {
-      const model = foundationModels.find((item) => item.id === modelId);
+      const model = getFoundationModels().find((item) => item.id === modelId);
       if (!model) return;
 
       set((state) => {

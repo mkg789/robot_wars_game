@@ -5,11 +5,13 @@ import {
   DEFAULT_TOP_PLATE_THICKNESS_M,
   toBoundingBoxExtents,
 } from "../features/robot-builder/logic/geometryAdapters";
-import { motorCatalogue } from "../features/robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../features/robot-builder/data/wheelCatalogue";
-import { batteryCatalogue } from "../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../features/robot-builder/data/controllerCatalogue";
-import { foundationModels } from "../features/robot-builder/data/foundationModels";
+import {
+  batteryCatalogue,
+  controllerCatalogue,
+  foundationModels,
+  motorCatalogue,
+  wheelCatalogue,
+} from "../hardware";
 import { resolveComponentEngineeringSpec } from "../features/robot-builder/logic/engineeringAdapters";
 
 describe("Runtime Part Population (Phase 2.4C.4.2)", () => {

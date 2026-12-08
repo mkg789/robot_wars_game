@@ -196,6 +196,8 @@ export type {
   WheelEngineeringSpec,
 } from "./types/engineering.types";
 
-export { structuralCatalogue } from "./data/structuralCatalogue";
-export { motorCatalogue } from "./data/motorCatalogue";
-export { wheelCatalogue } from "./data/wheelCatalogue";
+export {
+  motorCatalogue,
+  structuralCatalogue,
+  wheelCatalogue,
+} from "../../hardware";

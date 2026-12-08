@@ -1,0 +1,61 @@
+import type { HardwareComponentSpecs } from "../../../../contracts";
+import { datasheetProv, makeRegulatorItem } from "../../../../shared/electricalBuilders";
+
+const DATASHEET_URL = "https://www.ti.com/lit/ds/symlink/lm2596.pdf";
+
+const electricalCatalogueItem = makeRegulatorItem({
+  id: "elec-buck-5v",
+  name: "DC-DC Buck Converter (5V 3A)",
+  description:
+    "Step-down switching regulator converting 7–35V battery bus to 5.0V rail.",
+  componentType: "voltage-regulator",
+  powerRole: "buck",
+  inMinV: 7,
+  inMaxV: 35,
+  outNomV: 5.0,
+  outMinV: 4.85,
+  outMaxV: 5.15,
+  maxContA: 3.0,
+  efficiency: 0.85,
+  dropoutVoltageV: 2.0,
+  datasheetUrl: DATASHEET_URL,
+  prov: datasheetProv(DATASHEET_URL, "TI LM2596 step-down datasheet"),
+  assumptions: [
+    "Continuous 3A rating assumes adequate airflow or heatsink above ~2A.",
+    "Assumes ~85% typical buck efficiency and 2.0V minimum dropout headroom.",
+  ],
+});
+
+export const buck5vSpecs: HardwareComponentSpecs = {
+  id: "elec-buck-5v",
+  legacyIds: ["buck-5v"],
+  name: electricalCatalogueItem.name,
+  description: electricalCatalogueItem.description,
+  category: "batteries",
+  subcategory: "regulators",
+  dimensions: { length: 0.044, height: 0.014, width: 0.024 },
+  massKg: 0.018,
+  color: "#15803d",
+  geometry: {
+    shape: "box",
+    length: 0.044,
+    height: 0.014,
+    width: 0.024,
+  },
+  datasheetUrl: DATASHEET_URL,
+  electricalCatalogueProfile: {
+    id: electricalCatalogueItem.id,
+    name: electricalCatalogueItem.name,
+    category: electricalCatalogueItem.category,
+    description: electricalCatalogueItem.description,
+    partType: electricalCatalogueItem.partType,
+    dimensions: electricalCatalogueItem.dimensions,
+    massKg: electricalCatalogueItem.massKg,
+    color: electricalCatalogueItem.color,
+    mechanicalMountCategory: electricalCatalogueItem.mechanicalMountCategory,
+    datasheetUrl: electricalCatalogueItem.datasheetUrl,
+    provenance: electricalCatalogueItem.provenance,
+    assumptions: electricalCatalogueItem.assumptions,
+    electricalSpecTemplate: electricalCatalogueItem.electricalSpecTemplate,
+  },
+};

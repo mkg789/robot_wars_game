@@ -8,11 +8,11 @@ import {
   resolveStructuralEngineeringSpec,
 } from "./engineeringAdapters";
 import type {
+  FoundationModel,
   RobotPart,
   MotorDefinition,
   ProvenanceMeta,
 } from "../types/robot.types";
-import type { FoundationModel } from "../data/foundationModels";
 
 describe("Phase 3.2 — Engineering Specification Resolver / Adapter", () => {
   describe("Precedence Tier 1: Runtime Engineering Specifications", () => {

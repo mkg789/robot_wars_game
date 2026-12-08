@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { structuralCatalogue } from "../../features/robot-builder/data/structuralCatalogue";
+import { useStructuralCatalogue } from "../../hardware";
 import type { AssemblyDiagnostic } from "../../features/robot-builder/logic/assemblyValidation";
 import { getPartBoxExtents } from "../../features/robot-builder/logic/geometryAdapters";
 import {
@@ -115,6 +115,7 @@ export default function PartInspectorPanel({
   electricalConnections = [],
   onRemoveElectricalConnection,
 }: PartInspectorPanelProps) {
+  const structuralCatalogue = useStructuralCatalogue();
   const [newIfaceLabel, setNewIfaceLabel] = useState("Custom Mount");
   const [newIfaceCategory, setNewIfaceCategory] = useState<
     NonNullable<AttachmentInterface["interfaceCategory"]>

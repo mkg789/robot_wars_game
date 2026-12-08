@@ -10,6 +10,7 @@ import type {
   ElectricalPinSpec,
   ElectricalProvenance,
   ElectricalSignalType,
+  ElectricalVoltageRange,
 } from "../types/electrical.types";
 
 export interface DirectedPowerEndpoints {
@@ -20,6 +21,58 @@ export interface DirectedPowerEndpoints {
   readonly targetInterfaceId: string;
   readonly targetPinId?: string;
   readonly wasReversed: boolean;
+}
+
+function isPowerRole(role: ElectricalInterfaceRole): boolean {
+  return (
+    role === "power-input" ||
+    role === "power-output" ||
+    role === "power-bidirectional"
+  );
+}
+
+function isSignalRole(role: ElectricalInterfaceRole): boolean {
+  return (
+    role === "signal-input" ||
+    role === "signal-output" ||
+    role === "signal-bidirectional"
+  );
+}
+
+function resolvePowerDirection(
+  sourceComponent: ElectricalComponentSpec,
+  sourceInterface: ElectricalInterfaceSpec,
+  targetComponent: ElectricalComponentSpec,
+  targetInterface: ElectricalInterfaceSpec
+): { valid: boolean; shouldReverse: boolean } {
+  const srcCanOut =
+    sourceInterface.role === "power-output" ||
+    sourceInterface.role === "power-bidirectional";
+  const dstCanIn =
+    targetInterface.role === "power-input" ||
+    targetInterface.role === "power-bidirectional";
+  const dstCanOut =
+    targetInterface.role === "power-output" ||
+    targetInterface.role === "power-bidirectional";
+  const srcCanIn =
+    sourceInterface.role === "power-input" ||
+    sourceInterface.role === "power-bidirectional";
+
+  const forwardValid = srcCanOut && dstCanIn;
+  const reverseValid = dstCanOut && srcCanIn;
+
+  if (!forwardValid && !reverseValid) {
+    return { valid: false, shouldReverse: false };
+  }
+
+  const shouldReverse =
+    (!forwardValid && reverseValid) ||
+    (forwardValid &&
+      reverseValid &&
+      targetComponent.componentType === "battery" &&
+      sourceComponent.componentType !== "battery");
+
+  return { valid: true, shouldReverse };
 }
 
 /**
@@ -52,34 +105,16 @@ export function resolveDirectedPowerEndpoints(params: {
 
   const isPowerEdge =
     connection.connectionType === "power" ||
-    (sourceInterface.role.startsWith("power") &&
-      targetInterface.role.startsWith("power"));
+    (isPowerRole(sourceInterface.role) && isPowerRole(targetInterface.role));
   if (!isPowerEdge) return null;
 
-  const srcCanOut =
-    sourceInterface.role === "power-output" ||
-    sourceInterface.role === "power-bidirectional";
-  const dstCanIn =
-    targetInterface.role === "power-input" ||
-    targetInterface.role === "power-bidirectional";
-  const dstCanOut =
-    targetInterface.role === "power-output" ||
-    targetInterface.role === "power-bidirectional";
-  const srcCanIn =
-    sourceInterface.role === "power-input" ||
-    sourceInterface.role === "power-bidirectional";
-
-  const forwardValid = srcCanOut && dstCanIn;
-  const reverseValid = dstCanOut && srcCanIn;
-
-  if (!forwardValid && !reverseValid) return null;
-
-  const shouldReverse =
-    (!forwardValid && reverseValid) ||
-    (forwardValid &&
-      reverseValid &&
-      targetComponent.componentType === "battery" &&
-      sourceComponent.componentType !== "battery");
+  const { valid, shouldReverse } = resolvePowerDirection(
+    sourceComponent,
+    sourceInterface,
+    targetComponent,
+    targetInterface
+  );
+  if (!valid) return null;
 
   if (shouldReverse) {
     return {
@@ -102,22 +137,6 @@ export function resolveDirectedPowerEndpoints(params: {
     targetPinId: connection.targetPinId,
     wasReversed: false,
   };
-}
-
-function isPowerRole(role: ElectricalInterfaceRole): boolean {
-  return (
-    role === "power-input" ||
-    role === "power-output" ||
-    role === "power-bidirectional"
-  );
-}
-
-function isSignalRole(role: ElectricalInterfaceRole): boolean {
-  return (
-    role === "signal-input" ||
-    role === "signal-output" ||
-    role === "signal-bidirectional"
-  );
 }
 
 function combineProvenance(
@@ -150,11 +169,15 @@ function combineProvenance(
     };
   }
   return {
-    method: "datasheet",
+    method: a.method,
     verified: false,
     source: `${a.source}; ${b.source}`,
     notes: "Derived from unverified catalogue preset specifications.",
   };
+}
+
+function getLogicHighVoltage(v?: ElectricalVoltageRange): number | undefined {
+  return v?.logicLevelV ?? v?.maxV ?? v?.nominalV;
 }
 
 function evaluatePinCapabilities(
@@ -162,34 +185,88 @@ function evaluatePinCapabilities(
   targetPin: ElectricalPinSpec,
   requestedSignal?: ElectricalSignalType
 ): ElectricalCompatibilityCheck {
-  if (sourcePin.isGround && targetPin.isGround) {
+  const srcIsGround = sourcePin.isGround || sourcePin.pinType === "ground";
+  const dstIsGround = targetPin.isGround || targetPin.pinType === "ground";
+
+  if (srcIsGround || dstIsGround) {
+    if (srcIsGround && dstIsGround) {
+      return {
+        id: "pin-ground-match",
+        aspect: "pin-capability",
+        status: "pass",
+        message: `Ground reference pins (${sourcePin.pinName} -> ${targetPin.pinName}) match.`,
+      };
+    }
     return {
-      id: "pin-ground-match",
+      id: "pin-ground-mismatch",
       aspect: "pin-capability",
-      status: "pass",
-      message: `Ground reference pins (${sourcePin.pinName} -> ${targetPin.pinName}) match.`,
+      status: "error",
+      message: `Cannot connect ground pin "${srcIsGround ? sourcePin.pinName : targetPin.pinName}" to non-ground pin "${srcIsGround ? targetPin.pinName : sourcePin.pinName}".`,
+      correctiveAction: "Connect ground pins only to ground reference pins.",
     };
   }
-  if (sourcePin.isPower && targetPin.isPower) {
+
+  const srcIsPower = sourcePin.isPower || sourcePin.pinType === "power";
+  const dstIsPower = targetPin.isPower || targetPin.pinType === "power";
+
+  if (srcIsPower || dstIsPower) {
+    if (srcIsPower && dstIsPower) {
+      if (sourcePin.direction === "output" && targetPin.direction === "output") {
+        return {
+          id: "pin-power-contention",
+          aspect: "pin-capability",
+          status: "error",
+          message: `Power output contention between "${sourcePin.pinName}" and "${targetPin.pinName}".`,
+          correctiveAction: "Connect a power output pin to a power input or bidirectional pin.",
+        };
+      }
+      return {
+        id: "pin-power-match",
+        aspect: "pin-capability",
+        status: "pass",
+        message: `Power terminals (${sourcePin.pinName} -> ${targetPin.pinName}) are electrically compatible in role.`,
+      };
+    }
     return {
-      id: "pin-power-match",
+      id: "pin-power-signal-mismatch",
       aspect: "pin-capability",
-      status: "pass",
-      message: `Power terminals (${sourcePin.pinName} -> ${targetPin.pinName}) are electrically compatible in role.`,
+      status: "error",
+      message: `Cannot connect power pin "${srcIsPower ? sourcePin.pinName : targetPin.pinName}" directly to signal pin "${srcIsPower ? targetPin.pinName : sourcePin.pinName}".`,
+      correctiveAction: "Wire power pins to power rails and signal pins to signal I/O.",
+    };
+  }
+
+  // Signal pin direction check
+  if (sourcePin.direction === "output" && targetPin.direction === "output") {
+    return {
+      id: "pin-signal-output-contention",
+      aspect: "pin-capability",
+      status: "error",
+      message: `Pin direction contention: both "${sourcePin.pinName}" and "${targetPin.pinName}" are signal outputs.`,
+      correctiveAction: "Connect an output pin to an input or bidirectional pin.",
+    };
+  }
+  if (sourcePin.direction === "input" && targetPin.direction === "input") {
+    return {
+      id: "pin-signal-input-to-input",
+      aspect: "pin-capability",
+      status: "warning",
+      message: `Both pins "${sourcePin.pinName}" and "${targetPin.pinName}" are inputs with no active driver.`,
+      correctiveAction: "Assign a bidirectional or output-capable pin on the driving endpoint.",
     };
   }
 
   if (requestedSignal) {
     const srcSupports =
       sourcePin.signalTypes.includes(requestedSignal) ||
-      (requestedSignal === "pwm" && sourcePin.pwmCapable) ||
-      (requestedSignal === "analog" && sourcePin.analogCapable) ||
-      (requestedSignal === "digital" && sourcePin.digitalCapable);
+      (requestedSignal === "pwm" && Boolean(sourcePin.pwmCapable)) ||
+      (requestedSignal === "analog" && Boolean(sourcePin.analogCapable)) ||
+      (requestedSignal === "digital" && Boolean(sourcePin.digitalCapable));
     const dstSupports =
       targetPin.signalTypes.includes(requestedSignal) ||
-      (requestedSignal === "pwm" && targetPin.pwmCapable) ||
-      (requestedSignal === "analog" && targetPin.analogCapable) ||
-      (requestedSignal === "digital" && targetPin.digitalCapable);
+      (requestedSignal === "pwm" && Boolean(targetPin.pwmCapable)) ||
+      (requestedSignal === "analog" && Boolean(targetPin.analogCapable)) ||
+      (requestedSignal === "digital" && Boolean(targetPin.digitalCapable));
 
     if (!srcSupports || !dstSupports) {
       return {
@@ -202,7 +279,9 @@ function evaluatePinCapabilities(
     }
   }
 
-  const shared = sourcePin.signalTypes.filter((s) => targetPin.signalTypes.includes(s));
+  const shared = sourcePin.signalTypes.filter((s) =>
+    targetPin.signalTypes.includes(s)
+  );
   if (
     sourcePin.pinType === "signal" &&
     targetPin.pinType === "signal" &&
@@ -238,13 +317,19 @@ function evaluateConnectorCompatibility(
       provenance: { method: "unknown", notes: "Connector metadata omitted." },
     };
   }
-  if (srcConn.connectorType === "unknown" || dstConn.connectorType === "unknown") {
+  if (
+    srcConn.connectorType === "unknown" ||
+    dstConn.connectorType === "unknown"
+  ) {
     return {
       id: "connector-unknown",
       aspect: "connector-physical",
       status: "unknown",
       message: `Physical connector (${srcConn.name} -> ${dstConn.name}) is unverified.`,
-      provenance: { method: "unknown", notes: "At least one connector type is unknown." },
+      provenance: {
+        method: "unknown",
+        notes: "At least one connector type is unknown.",
+      },
     };
   }
 
@@ -259,7 +344,8 @@ function evaluateConnectorCompatibility(
       aspect: "connector-physical",
       status: "warning",
       message: `Physical connector mismatch: "${srcConn.connectorType}" vs "${dstConn.connectorType}".`,
-      correctiveAction: "Use a physical harness adapter or matching connector termination.",
+      correctiveAction:
+        "Use a physical harness adapter or matching connector termination.",
       provenance: combineProvenance(srcConn.provenance, dstConn.provenance),
     };
   }
@@ -289,7 +375,9 @@ export function evaluateElectricalCompatibility(params: {
   readonly signalProtocol?: ElectricalSignalType;
 }): ElectricalCompatibilityResult {
   const {
+    sourceComponent,
     sourceInterface,
+    targetComponent,
     targetInterface,
     sourcePin,
     targetPin,
@@ -301,7 +389,12 @@ export function evaluateElectricalCompatibility(params: {
   const checks: ElectricalCompatibilityCheck[] = [];
   const conditionsEvaluated: string[] = [];
   const warnings: string[] = [];
-  const assumptions: string[] = [];
+  const assumptions: string[] = Array.from(
+    new Set([
+      ...(sourceComponent.assumptions ?? []),
+      ...(targetComponent.assumptions ?? []),
+    ])
+  );
   const missingInformation: string[] = [];
 
   // 1. Interface role compatibility
@@ -318,7 +411,8 @@ export function evaluateElectricalCompatibility(params: {
         aspect: "ground-reference",
         status: "error",
         message: `Cannot connect ${sRole} interface "${sourceInterface.name}" directly to ${tRole} "${targetInterface.name}" (short/reference fault).`,
-        correctiveAction: "Connect ground interfaces only to ground references and power outputs to power inputs.",
+        correctiveAction:
+          "Connect ground interfaces only to ground references and power outputs to power inputs.",
       });
     } else {
       checks.push({
@@ -335,7 +429,8 @@ export function evaluateElectricalCompatibility(params: {
       aspect: "interface-role",
       status: "error",
       message: `Cannot wire high-power interface "${sourceInterface.name}" directly into signal interface "${targetInterface.name}".`,
-      correctiveAction: "Use dedicated power supply pins (VIN/VCC) for power and GPIO pins for signals.",
+      correctiveAction:
+        "Use dedicated power supply pins (VIN/VCC) for power and GPIO pins for signals.",
     });
   } else if (isSignalRole(sRole) && isPowerRole(tRole)) {
     roleValid = false;
@@ -344,7 +439,8 @@ export function evaluateElectricalCompatibility(params: {
       aspect: "interface-role",
       status: "error",
       message: `Signal interface "${sourceInterface.name}" cannot directly power "${targetInterface.name}".`,
-      correctiveAction: "Drive power loads through a motor driver, ESC, relay, or power distribution bus.",
+      correctiveAction:
+        "Drive power loads through a motor driver, ESC, relay, or power distribution bus.",
     });
   } else if (
     (sRole === "power-output" && tRole === "power-output") ||
@@ -356,7 +452,8 @@ export function evaluateElectricalCompatibility(params: {
       aspect: "signal-direction",
       status: "error",
       message: `Direction contention: both "${sourceInterface.name}" and "${targetInterface.name}" are active ${sRole}s.`,
-      correctiveAction: "Connect an output interface to an input or bidirectional interface.",
+      correctiveAction:
+        "Connect an output interface to an input or bidirectional interface.",
     });
   } else if (
     (sRole === "power-input" && tRole === "power-input") ||
@@ -367,7 +464,8 @@ export function evaluateElectricalCompatibility(params: {
       aspect: "signal-direction",
       status: "warning",
       message: `Both "${sourceInterface.name}" and "${targetInterface.name}" are inputs with no active source driver.`,
-      correctiveAction: "Connect an output driver/source or specify bidirectional roles if shared bus.",
+      correctiveAction:
+        "Connect an output driver/source or specify bidirectional roles if shared bus.",
     });
   } else {
     checks.push({
@@ -378,30 +476,30 @@ export function evaluateElectricalCompatibility(params: {
     });
   }
 
-  // 2. Voltage & current compatibility (evaluate supply -> load even if wired target -> source)
-  const isReversedPowerDirection =
-    isPowerRole(sRole) &&
-    isPowerRole(tRole) &&
-    ((sRole === "power-input" &&
-      (tRole === "power-output" || tRole === "power-bidirectional")) ||
-      (sRole === "power-bidirectional" && tRole === "power-output") ||
-      (sRole === "power-bidirectional" &&
-        tRole === "power-bidirectional" &&
-        params.targetComponent.componentType === "battery" &&
-        params.sourceComponent.componentType !== "battery"));
+  // 2. Voltage compatibility
+  const isPowerPair = isPowerRole(sRole) && isPowerRole(tRole);
+  const isSignalPair = isSignalRole(sRole) && isSignalRole(tRole);
 
-  const supplyComponent = isReversedPowerDirection
-    ? params.targetComponent
-    : params.sourceComponent;
-  const supplyInterface = isReversedPowerDirection
+  const powerDir = isPowerPair
+    ? resolvePowerDirection(
+        sourceComponent,
+        sourceInterface,
+        targetComponent,
+        targetInterface
+      )
+    : { valid: false, shouldReverse: false };
+
+  const supplyComponent = powerDir.shouldReverse
+    ? targetComponent
+    : sourceComponent;
+  const supplyInterface = powerDir.shouldReverse
     ? targetInterface
     : sourceInterface;
-  const supplyPin = isReversedPowerDirection ? targetPin : sourcePin;
-  const loadInterface = isReversedPowerDirection
+  const supplyPin = powerDir.shouldReverse ? targetPin : sourcePin;
+  const loadInterface = powerDir.shouldReverse
     ? sourceInterface
     : targetInterface;
-  const loadPin = isReversedPowerDirection ? sourcePin : targetPin;
-  const supplyRole = supplyInterface.role;
+  const loadPin = powerDir.shouldReverse ? sourcePin : targetPin;
 
   const supplyPowerRole = supplyComponent.driverOrRegulatorSpec?.powerRole;
   const supplyIsPassThrough =
@@ -415,118 +513,242 @@ export function evaluateElectricalCompatibility(params: {
 
   if (roleValid && sRole !== "ground" && tRole !== "ground") {
     conditionsEvaluated.push("voltage");
-    const srcV = supplyPin?.supportedVoltage ?? supplyInterface.voltageSpec;
-    const dstV = loadPin?.supportedVoltage ?? loadInterface.voltageSpec;
 
-    const srcMin = srcV?.minV ?? srcV?.nominalV;
-    const srcMax = srcV?.maxV ?? srcV?.nominalV;
-    const dstMin = dstV?.minV ?? dstV?.nominalV;
-    const dstMax = dstV?.maxV ?? dstV?.nominalV;
+    if (isSignalPair) {
+      // Normalize signal driver -> receiver; check both directions for bidirectional buses
+      const reverseSignal =
+        (sRole === "signal-input" &&
+          (tRole === "signal-output" || tRole === "signal-bidirectional")) ||
+        (sRole === "signal-bidirectional" && tRole === "signal-output") ||
+        (sourcePin?.direction === "input" && targetPin?.direction === "output");
 
-    if (supplyIsPassThrough && supplyRole === "power-output") {
-      checks.push({
-        id: "voltage-passthrough-deferred",
-        aspect: "voltage",
-        status: "pass",
-        message:
-          "Pass-through branch propagates upstream supply voltage (verified in power-path analysis).",
-      });
-    } else if (
-      srcMax === undefined ||
-      srcMin === undefined ||
-      dstMax === undefined ||
-      dstMin === undefined
-    ) {
-      missingInformation.push("Operating voltage bounds missing on at least one endpoint.");
-      checks.push({
-        id: "voltage-unknown",
-        aspect: "voltage",
-        status: "unknown",
-        message: "Voltage compatibility unverified because operating voltage range is missing.",
-        correctiveAction: "Populate datasheet or measured voltage specifications for both components.",
-      });
-    } else if (srcMax > dstMax + 0.05) {
-      checks.push({
-        id: "voltage-overvoltage",
-        aspect: "voltage",
-        status: "error",
-        message: `Overvoltage hazard: source reaches ${srcMax.toFixed(1)}V, exceeding target max ${dstMax.toFixed(1)}V.`,
-        correctiveAction: "Insert a voltage regulator / DC-DC buck converter or select a compatible supply voltage.",
-      });
-    } else if (srcMin < dstMin - 0.05 && srcMax < dstMin) {
-      checks.push({
-        id: "voltage-undervoltage",
-        aspect: "voltage",
-        status: "error",
-        message: `Undervoltage mismatch: source max ${srcMax.toFixed(1)}V is below target minimum ${dstMin.toFixed(1)}V.`,
-        correctiveAction: "Use a higher-voltage battery/rail or step-up boost regulator.",
-      });
-    } else if (srcMin < dstMin - 0.05) {
-      checks.push({
-        id: "voltage-partial-sag",
-        aspect: "voltage",
-        status: "warning",
-        message: `Low-voltage margin: source minimum (${srcMin.toFixed(1)}V) dips below target minimum (${dstMin.toFixed(1)}V).`,
-        correctiveAction: "Monitor battery voltage cutoff or use a regulated rail.",
-      });
+      const drvV = reverseSignal
+        ? targetPin?.supportedVoltage ?? targetInterface.voltageSpec
+        : sourcePin?.supportedVoltage ?? sourceInterface.voltageSpec;
+      const rcvV = reverseSignal
+        ? sourcePin?.supportedVoltage ?? sourceInterface.voltageSpec
+        : targetPin?.supportedVoltage ?? targetInterface.voltageSpec;
+
+      const drvHigh = getLogicHighVoltage(drvV);
+      const rcvMax = rcvV?.maxV ?? rcvV?.logicLevelV ?? rcvV?.nominalV;
+      const rcvMinHigh =
+        rcvV?.minV !== undefined && rcvV.minV > 0 ? rcvV.minV : undefined;
+
+      const isBidirectional =
+        sRole === "signal-bidirectional" &&
+        tRole === "signal-bidirectional" &&
+        !reverseSignal &&
+        !(sourcePin?.direction === "output" && targetPin?.direction === "input");
+
+      const rcvHigh = getLogicHighVoltage(rcvV);
+      const drvMax = drvV?.maxV ?? drvV?.logicLevelV ?? drvV?.nominalV;
+
+      if (drvHigh === undefined || rcvMax === undefined) {
+        missingInformation.push(
+          "Logic voltage level missing on at least one signal endpoint."
+        );
+        checks.push({
+          id: "voltage-unknown",
+          aspect: "voltage",
+          status: "unknown",
+          message:
+            "Signal voltage compatibility unverified because logic level is missing.",
+          correctiveAction:
+            "Populate datasheet logic voltage levels for both signal endpoints.",
+        });
+      } else if (drvHigh > rcvMax + 0.05) {
+        checks.push({
+          id: "voltage-overvoltage",
+          aspect: "voltage",
+          status: "error",
+          message: `Logic overvoltage hazard: ${drvHigh.toFixed(1)}V signal exceeds receiver max ${rcvMax.toFixed(1)}V.`,
+          correctiveAction:
+            "Insert a logic-level shifter or voltage divider between 5V and 3.3V domains.",
+        });
+      } else if (
+        isBidirectional &&
+        rcvHigh !== undefined &&
+        drvMax !== undefined &&
+        rcvHigh > drvMax + 0.05
+      ) {
+        checks.push({
+          id: "voltage-overvoltage",
+          aspect: "voltage",
+          status: "error",
+          message: `Bidirectional bus overvoltage hazard: ${rcvHigh.toFixed(1)}V peer exceeds ${drvMax.toFixed(1)}V max.`,
+          correctiveAction:
+            "Insert a bidirectional logic-level shifter (e.g., MOSFET I2C level shifter).",
+        });
+      } else if (rcvMinHigh !== undefined && drvHigh < rcvMinHigh - 0.05) {
+        checks.push({
+          id: "voltage-undervoltage",
+          aspect: "voltage",
+          status: "warning",
+          message: `Logic HIGH (${drvHigh.toFixed(1)}V) may be below receiver threshold (${rcvMinHigh.toFixed(1)}V).`,
+          correctiveAction:
+            "Verify input VIH threshold or add a logic-level shifter.",
+        });
+      } else {
+        checks.push({
+          id: "voltage-ok",
+          aspect: "voltage",
+          status: "pass",
+          message: `Logic levels compatible (${drvHigh.toFixed(1)}V within ${rcvMax.toFixed(1)}V max).`,
+        });
+      }
     } else {
-      checks.push({
-        id: "voltage-ok",
-        aspect: "voltage",
-        status: "pass",
-        message: `Voltage envelope compatible (${srcMin.toFixed(1)}–${srcMax.toFixed(1)}V within ${dstMin.toFixed(1)}–${dstMax.toFixed(1)}V).`,
-      });
+      // Power / passive voltage window check
+      const srcV = supplyPin?.supportedVoltage ?? supplyInterface.voltageSpec;
+      const dstV = loadPin?.supportedVoltage ?? loadInterface.voltageSpec;
+
+      const srcMin = srcV?.minV ?? srcV?.nominalV;
+      const srcMax = srcV?.maxV ?? srcV?.nominalV;
+      const dstMin = dstV?.minV ?? dstV?.nominalV;
+      const dstMax = dstV?.maxV ?? dstV?.nominalV;
+
+      if (supplyIsPassThrough && supplyInterface.role === "power-output") {
+        checks.push({
+          id: "voltage-passthrough-deferred",
+          aspect: "voltage",
+          status: "pass",
+          message:
+            "Pass-through branch propagates upstream supply voltage (verified in power-path analysis).",
+        });
+      } else if (
+        srcMax === undefined ||
+        srcMin === undefined ||
+        dstMax === undefined ||
+        dstMin === undefined
+      ) {
+        missingInformation.push(
+          "Operating voltage bounds missing on at least one endpoint."
+        );
+        checks.push({
+          id: "voltage-unknown",
+          aspect: "voltage",
+          status: "unknown",
+          message:
+            "Voltage compatibility unverified because operating voltage range is missing.",
+          correctiveAction:
+            "Populate datasheet or measured voltage specifications for both components.",
+        });
+      } else if (srcMax > dstMax + 0.05) {
+        checks.push({
+          id: "voltage-overvoltage",
+          aspect: "voltage",
+          status: "error",
+          message: `Overvoltage hazard: source reaches ${srcMax.toFixed(1)}V, exceeding target max ${dstMax.toFixed(1)}V.`,
+          correctiveAction:
+            "Insert a voltage regulator / DC-DC buck converter or select a compatible supply voltage.",
+        });
+      } else if (srcMin < dstMin - 0.05 && srcMax < dstMin) {
+        checks.push({
+          id: "voltage-undervoltage",
+          aspect: "voltage",
+          status: "error",
+          message: `Undervoltage mismatch: source max ${srcMax.toFixed(1)}V is below target minimum ${dstMin.toFixed(1)}V.`,
+          correctiveAction:
+            "Use a higher-voltage battery/rail or step-up boost regulator.",
+        });
+      } else if (srcMin < dstMin - 0.05) {
+        checks.push({
+          id: "voltage-partial-sag",
+          aspect: "voltage",
+          status: "warning",
+          message: `Low-voltage margin: source minimum (${srcMin.toFixed(1)}V) dips below target minimum (${dstMin.toFixed(1)}V).`,
+          correctiveAction:
+            "Monitor battery voltage cutoff or use a regulated rail.",
+        });
+      } else {
+        checks.push({
+          id: "voltage-ok",
+          aspect: "voltage",
+          status: "pass",
+          message: `Voltage envelope compatible (${srcMin.toFixed(1)}–${srcMax.toFixed(1)}V within ${dstMin.toFixed(1)}–${dstMax.toFixed(1)}V).`,
+        });
+      }
     }
   }
 
-  // 3. Current limit compatibility (where supply output & load current exist)
-  if (roleValid && isPowerRole(sRole) && isPowerRole(tRole)) {
+  // 3. Current limit compatibility (continuous-to-continuous & peak-to-peak)
+  if (roleValid && isPowerPair) {
     conditionsEvaluated.push("current");
     const srcCap = supplyPin?.currentLimits ?? supplyInterface.currentSpec;
     const dstDraw = loadPin?.currentLimits ?? loadInterface.currentSpec;
-    const srcMaxA = srcCap?.maxContinuousA;
-    const dstReqA = dstDraw?.peakOrStallA ?? dstDraw?.maxContinuousA ?? dstDraw?.nominalA;
 
-    if (srcMaxA === undefined || dstReqA === undefined) {
-      missingInformation.push("Current limit / load draw unknown on one or both power endpoints.");
+    const srcContA = srcCap?.maxContinuousA;
+    const srcPeakA = srcCap?.peakOrStallA ?? srcContA;
+    const dstContA = dstDraw?.maxContinuousA ?? dstDraw?.nominalA;
+    const dstPeakA = dstDraw?.peakOrStallA;
+
+    if (
+      srcContA === undefined ||
+      (dstContA === undefined && dstPeakA === undefined)
+    ) {
+      missingInformation.push(
+        "Current limit / load draw unknown on one or both power endpoints."
+      );
       checks.push({
         id: "current-unknown",
         aspect: "current",
         status: "unknown",
-        message: "Current capacity margin is unknown due to missing continuous/peak current ratings.",
+        message:
+          "Current capacity margin is unknown due to missing continuous/peak current ratings.",
       });
-    } else if (dstReqA > srcMaxA) {
+    } else if (dstContA !== undefined && dstContA > srcContA) {
       checks.push({
         id: "current-overload",
         aspect: "current",
         status: "warning",
-        message: `Load peak/continuous current (${dstReqA.toFixed(2)}A) exceeds source limit (${srcMaxA.toFixed(2)}A).`,
-        correctiveAction: "Route high current through a battery PDB / high-current driver instead of logic rails.",
+        message: `Continuous load current (${dstContA.toFixed(2)}A) exceeds source continuous limit (${srcContA.toFixed(2)}A).`,
+        correctiveAction:
+          "Route high current through a battery PDB / high-current driver instead of logic rails.",
+      });
+    } else if (
+      dstPeakA !== undefined &&
+      srcPeakA !== undefined &&
+      dstPeakA > srcPeakA
+    ) {
+      checks.push({
+        id: "current-overload",
+        aspect: "current",
+        status: "warning",
+        message: `Load peak/stall current (${dstPeakA.toFixed(2)}A) exceeds source peak limit (${srcPeakA.toFixed(2)}A).`,
+        correctiveAction:
+          "Use a higher-current supply/driver or add current limiting for stall conditions.",
       });
     } else {
+      const displayReq = dstContA ?? dstPeakA ?? 0;
       checks.push({
         id: "current-ok",
         aspect: "current",
         status: "pass",
-        message: `Current demand (${dstReqA.toFixed(2)}A) is within supply capability (${srcMaxA.toFixed(2)}A).`,
+        message: `Current demand (${displayReq.toFixed(2)}A) is within supply capability (${srcContA.toFixed(2)}A cont).`,
       });
     }
   }
 
-  // 4. Signal / protocol compatibility
-  if (roleValid && (isSignalRole(sRole) || isSignalRole(tRole))) {
+  // 4. Signal / protocol compatibility (when specific pins aren't both provided, check at interface level)
+  const hasBothPins = Boolean(sourcePin && targetPin);
+  if (roleValid && (isSignalRole(sRole) || isSignalRole(tRole)) && !hasBothPins) {
     conditionsEvaluated.push("signal-protocol");
-    const srcSignals = sourcePin?.signalTypes ?? sourceInterface.supportedSignals ?? [];
-    const dstSignals = targetPin?.signalTypes ?? targetInterface.supportedSignals ?? [];
+    const srcSignals =
+      sourcePin?.signalTypes ?? sourceInterface.supportedSignals ?? [];
+    const dstSignals =
+      targetPin?.signalTypes ?? targetInterface.supportedSignals ?? [];
 
     if (signalProtocol) {
-      if (!srcSignals.includes(signalProtocol) || !dstSignals.includes(signalProtocol)) {
+      if (
+        !srcSignals.includes(signalProtocol) ||
+        !dstSignals.includes(signalProtocol)
+      ) {
         checks.push({
           id: "protocol-unsupported",
           aspect: "signal-protocol",
           status: "error",
           message: `Protocol "${signalProtocol}" not supported on both "${sourceInterface.name}" and "${targetInterface.name}".`,
-          correctiveAction: "Select matching protocol pins or add interface bridge hardware.",
+          correctiveAction:
+            "Select matching protocol pins or add interface bridge hardware.",
         });
       } else {
         checks.push({
@@ -544,7 +766,8 @@ export function evaluateElectricalCompatibility(params: {
           aspect: "signal-protocol",
           status: "error",
           message: `No overlapping signal type between "${srcSignals.join(",")}" and "${dstSignals.join(",")}".`,
-          correctiveAction: "Match signal domains or use compatible I/O ports.",
+          correctiveAction:
+            "Match signal domains or use compatible I/O ports.",
         });
       } else {
         checks.push({
@@ -563,49 +786,52 @@ export function evaluateElectricalCompatibility(params: {
     checks.push(evaluatePinCapabilities(sourcePin, targetPin, signalProtocol));
   }
 
-  // 6. Connector physical compatibility (distinguished from electrical compatibility!)
+  // 6. Connector physical compatibility (distinguished from electrical compatibility)
   if (sourceConnector || targetConnector) {
     conditionsEvaluated.push("connector-physical");
-    checks.push(evaluateConnectorCompatibility(sourceConnector, targetConnector));
+    checks.push(
+      evaluateConnectorCompatibility(sourceConnector, targetConnector)
+    );
   }
 
   for (const c of checks) {
     if (c.status === "warning") warnings.push(c.message);
   }
 
-  // Note: connector-only unknown shouldn't mask an electrical incompatibility error!
+  // Connector-only unknown must not mask electrical compatibility or warnings
   let status: ElectricalCompatibilityStatus = "compatible";
   if (checks.some((c) => c.status === "error")) {
     status = "incompatible";
   } else if (
     checks.some(
-      (c) =>
-        c.status === "unknown" &&
-        c.aspect !== "connector-physical"
+      (c) => c.status === "unknown" && c.aspect !== "connector-physical"
     )
   ) {
     status = "unknown";
   } else if (checks.some((c) => c.status === "warning")) {
     status = "compatible-with-warnings";
-  } else if (checks.every((c) => c.status === "unknown")) {
+  } else if (checks.length > 0 && checks.every((c) => c.status === "unknown")) {
     status = "unknown";
   }
 
   const primaryError = checks.find((c) => c.status === "error");
-  const primaryUnknown = checks.find((c) => c.status === "unknown");
+  const primaryUnknown = checks.find(
+    (c) => c.status === "unknown" && c.aspect !== "connector-physical"
+  );
   const primaryWarning = checks.find((c) => c.status === "warning");
 
   const reason =
     primaryError?.message ??
-    primaryUnknown?.message ??
+    (status === "unknown" ? primaryUnknown?.message : undefined) ??
     primaryWarning?.message ??
+    checks.find((c) => c.status === "pass")?.message ??
     checks[0]?.message ??
     "Electrical connection validated cleanly.";
 
   const correctiveAction =
     primaryError?.correctiveAction ??
     primaryWarning?.correctiveAction ??
-    primaryUnknown?.correctiveAction;
+    (status === "unknown" ? primaryUnknown?.correctiveAction : undefined);
 
   return {
     status,

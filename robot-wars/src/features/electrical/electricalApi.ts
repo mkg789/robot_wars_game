@@ -1,4 +1,4 @@
-export { getElectricalCatalogueItem } from "./data/electricalCatalogue";
+export { getElectricalCatalogueItem } from "../../hardware";
 export {
   evaluateElectricalCompatibility,
   resolveDirectedPowerEndpoints,

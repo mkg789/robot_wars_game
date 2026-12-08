@@ -1,6 +1,5 @@
 import { Euler, Vector3 } from "three";
-import { motorCatalogue } from "../data/motorCatalogue";
-import { wheelCatalogue } from "../data/wheelCatalogue";
+import { getMotorCatalogue, getWheelCatalogue } from "../../../hardware";
 import type { ProvenanceMeta } from "../types/engineering.types";
 import type {
   AttachmentCompatibilityStatus,
@@ -450,10 +449,10 @@ export function evaluateMotorWheelCompatibility(params: {
 
   // 1. Catalogue compatibility check (where catalogue IDs are known)
   const wheelDef = wheel.wheelCatalogueId
-    ? wheelCatalogue.find((w) => w.id === wheel.wheelCatalogueId)
+    ? getWheelCatalogue().find((w) => w.id === wheel.wheelCatalogueId)
     : undefined;
   const motorDef = motor.motorCatalogueId
-    ? motorCatalogue.find((m) => m.id === motor.motorCatalogueId)
+    ? getMotorCatalogue().find((m) => m.id === motor.motorCatalogueId)
     : undefined;
 
   if (wheelDef && motor.motorCatalogueId) {

@@ -13,13 +13,13 @@ import {
   type ResolvedAssemblyVisualPart,
 } from "../../features/simulation/logic/simulationAssembly";
 import type { SimulationRobotConfig } from "../../features/simulation/types/simulation.types";
-import BatteryModel from "../viewport/BatteryModel";
-import { ChassisModel, TopPlateModel } from "../viewport/ChassisModel";
-import ControllerModel from "../viewport/ControllerModel";
+import { hardwareRegistry, useHardwareRegistryVersion } from "../../hardware";
+import { ChassisBaseGraphics, TopPlateModel } from "../../hardware/shared/chassisPrimitives";
+import {
+  DcGearMotorGraphics,
+  WheelBaseGraphics,
+} from "../../hardware/shared/graphicsPrimitives";
 import CustomMeshModel from "../viewport/CustomMeshModel";
-import MotorModel from "../viewport/MotorModel";
-import StructuralModel from "../viewport/StructuralModel";
-import WheelModel from "../viewport/WheelModel";
 
 interface SimulationRobotMeshProps {
   readonly robotConfig: SimulationRobotConfig;
@@ -56,122 +56,112 @@ function renderNonWheelAssemblyPart(
     );
   }
 
-  switch (part.kind) {
-    case "chassis":
-      return (
-        <ChassisModel
-          size={boxExtents}
-          color={part.color}
-          selected={isSelected}
-          proceduralDatumOnly={part.hideSolidChassisShell}
-          mountingPatterns={part.mountingPatterns}
-        />
-      );
-    case "top-plate":
-      return (
-        <TopPlateModel
-          size={boxExtents}
-          color={part.color}
-          selected={isSelected}
-        />
-      );
-    case "motor":
-      return (
-        <MotorModel
-          size={boxExtents}
-          housingColor={part.color}
-          selected={isSelected}
-        />
-      );
-    case "battery":
-      return (
-        <BatteryModel
-          size={boxExtents}
-          color={part.color}
-          selected={isSelected}
-          design={part.batteryMeta?.design}
-          label="RW POWER"
-          typeLabel={part.batteryMeta?.typeLabel}
-          voltage={part.batteryMeta?.voltage}
-          capacityMah={part.batteryMeta?.capacityMah}
-        />
-      );
-    case "controller":
-      return (
-        <ControllerModel
-          size={boxExtents}
-          color={part.controllerMeta?.color ?? part.color}
-          selected={isSelected}
-          variant={part.controllerMeta?.variant}
-        />
-      );
-    case "bumper":
-    case "structural":
-    default:
-      if (part.structuralVisualShape) {
-        return (
-          <StructuralModel
-            size={boxExtents}
-            shape={part.structuralVisualShape}
-            color={part.color}
-            selected={isSelected}
-          />
-        );
-      }
-      if (part.geometryShape === "cylinder") {
-        const cylRot: [number, number, number] =
-          part.cylinderAxis === "x"
-            ? [0, 0, Math.PI / 2]
-            : part.cylinderAxis === "z"
-              ? [Math.PI / 2, 0, 0]
-              : [0, 0, 0];
-        const r = part.cylinderDimensions.radius;
-        const h = part.cylinderDimensions.width;
-        return (
-          <mesh rotation={cylRot} castShadow receiveShadow>
-            <cylinderGeometry args={[r, r, h, 28]} />
-            <meshStandardMaterial
-              color={part.color}
-              metalness={0.55}
-              roughness={0.38}
-              emissive={isSelected ? "#0284c7" : "#000000"}
-              emissiveIntensity={isSelected ? 0.25 : 0}
-            />
-          </mesh>
-        );
-      }
-      if (part.kind === "bumper") {
-        return (
-          <RoundedBox
-            args={boxExtents}
-            radius={Math.min(0.04, Math.min(...boxExtents) * 0.3)}
-            smoothness={3}
-            castShadow
-            receiveShadow
-          >
-            <meshStandardMaterial
-              color={part.color}
-              metalness={0.45}
-              roughness={0.38}
-              emissive={isSelected ? "#0284c7" : "#000000"}
-              emissiveIntensity={isSelected ? 0.25 : 0}
-            />
-          </RoundedBox>
-        );
-      }
-      return (
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={boxExtents} />
-          <meshStandardMaterial
-            color={part.color}
-            metalness={0.45}
-            roughness={0.42}
-            emissive={isSelected ? "#0284c7" : "#000000"}
-            emissiveIntensity={isSelected ? 0.25 : 0}
-          />
-        </mesh>
-      );
+  if (part.kind === "top-plate") {
+    return (
+      <TopPlateModel
+        size={boxExtents}
+        color={part.color}
+        selected={isSelected}
+      />
+    );
   }
+
+  const componentModule = part.hardwareModuleId
+    ? hardwareRegistry.get(part.hardwareModuleId)
+    : hardwareRegistry.resolveForPart(part.sourcePart);
+
+  if (componentModule) {
+    return (
+      <componentModule.Graphics
+        size={boxExtents}
+        color={part.color}
+        selected={isSelected}
+        part={part.sourcePart}
+        specs={componentModule.specs}
+        proceduralDatumOnly={
+          part.kind === "chassis" ? part.hideSolidChassisShell : undefined
+        }
+      />
+    );
+  }
+
+  if (part.kind === "chassis") {
+    return (
+      <ChassisBaseGraphics
+        size={boxExtents}
+        color={part.color}
+        selected={isSelected}
+        proceduralDatumOnly={part.hideSolidChassisShell}
+        mountingPatterns={part.mountingPatterns}
+      />
+    );
+  }
+
+  if (part.kind === "motor") {
+    return (
+      <DcGearMotorGraphics
+        size={boxExtents}
+        housingColor={part.color}
+        selected={isSelected}
+      />
+    );
+  }
+
+  if (part.geometryShape === "cylinder") {
+    const cylRot: [number, number, number] =
+      part.cylinderAxis === "x"
+        ? [0, 0, Math.PI / 2]
+        : part.cylinderAxis === "z"
+          ? [Math.PI / 2, 0, 0]
+          : [0, 0, 0];
+    const r = part.cylinderDimensions.radius;
+    const h = part.cylinderDimensions.width;
+    return (
+      <mesh rotation={cylRot} castShadow receiveShadow>
+        <cylinderGeometry args={[r, r, h, 28]} />
+        <meshStandardMaterial
+          color={part.color}
+          metalness={0.55}
+          roughness={0.38}
+          emissive={isSelected ? "#0284c7" : "#000000"}
+          emissiveIntensity={isSelected ? 0.25 : 0}
+        />
+      </mesh>
+    );
+  }
+
+  if (part.kind === "bumper") {
+    return (
+      <RoundedBox
+        args={boxExtents}
+        radius={Math.min(0.04, Math.min(...boxExtents) * 0.3)}
+        smoothness={3}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial
+          color={part.color}
+          metalness={0.45}
+          roughness={0.38}
+          emissive={isSelected ? "#0284c7" : "#000000"}
+          emissiveIntensity={isSelected ? 0.25 : 0}
+        />
+      </RoundedBox>
+    );
+  }
+
+  return (
+    <mesh castShadow receiveShadow>
+      <boxGeometry args={boxExtents} />
+      <meshStandardMaterial
+        color={part.color}
+        metalness={0.45}
+        roughness={0.42}
+        emissive={isSelected ? "#0284c7" : "#000000"}
+        emissiveIntensity={isSelected ? 0.25 : 0}
+      />
+    </mesh>
+  );
 }
 
 function SimulationRobotMesh({
@@ -186,6 +176,7 @@ function SimulationRobotMesh({
   footprint,
   selectedPartId = null,
 }: SimulationRobotMeshProps) {
+  const registryVersion = useHardwareRegistryVersion();
   const effectiveFootprint = useMemo(
     () => footprint ?? deriveRobotFootprintDimensions(robotConfig),
     [footprint, robotConfig]
@@ -196,17 +187,16 @@ function SimulationRobotMesh({
     [hasCollision]
   );
 
-  const visualSpec = useMemo(
-    () =>
-      assemblyParts && assemblyParts.length > 0
-        ? resolveAssemblySimulationVisualSpec({
-            parts: assemblyParts,
-            connections,
-            drivetrain,
-          })
-        : null,
-    [assemblyParts, connections, drivetrain]
-  );
+  const visualSpec = useMemo(() => {
+    void registryVersion;
+    return assemblyParts && assemblyParts.length > 0
+      ? resolveAssemblySimulationVisualSpec({
+          parts: assemblyParts,
+          connections,
+          drivetrain,
+        })
+      : null;
+  }, [assemblyParts, connections, drivetrain, registryVersion]);
 
   const leftWheelIndexMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -300,13 +290,30 @@ function SimulationRobotMesh({
                       }
                     }}
                   >
-                    <WheelModel
-                      radius={part.cylinderDimensions.radius}
-                      width={part.cylinderDimensions.width}
-                      color={part.color}
-                      selected={isSelected}
-                      category={part.wheelCategory}
-                    />
+                    {(() => {
+                      const wheelMod = part.hardwareModuleId
+                        ? hardwareRegistry.get(part.hardwareModuleId)
+                        : hardwareRegistry.resolveForPart(part.sourcePart);
+                      if (wheelMod) {
+                        return (
+                          <wheelMod.Graphics
+                            size={[w, d, d]}
+                            color={part.color}
+                            selected={isSelected}
+                            part={part.sourcePart}
+                            specs={wheelMod.specs}
+                          />
+                        );
+                      }
+                      return (
+                        <WheelBaseGraphics
+                          radius={part.cylinderDimensions.radius}
+                          width={part.cylinderDimensions.width}
+                          color={part.color}
+                          selected={isSelected}
+                        />
+                      );
+                    })()}
                   </group>
 
                   {isSelected && (
@@ -388,11 +395,11 @@ function SimulationRobotMesh({
                   }
                 }}
               >
-                <WheelModel
+                <WheelBaseGraphics
                   radius={wheelRadius}
                   width={wheelWidth}
                   color="#181c22"
-                  category="Rubber"
+                  variant="rubber"
                 />
               </group>
             </group>
@@ -412,11 +419,11 @@ function SimulationRobotMesh({
                   }
                 }}
               >
-                <WheelModel
+                <WheelBaseGraphics
                   radius={wheelRadius}
                   width={wheelWidth}
                   color="#181c22"
-                  category="Rubber"
+                  variant="rubber"
                 />
               </group>
             </group>

@@ -31,8 +31,15 @@ import {
   type MountCandidate,
 } from "../../features/robot-builder/logic/mounting";
 import { generateMotorMountZones } from "../../features/robot-builder/logic/mountingZones";
-import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
+import {
+  hardwareRegistry,
+  useMotorCatalogue,
+  useWheelCatalogue,
+} from "../../hardware";
+import {
+  DcGearMotorGraphics,
+  WheelBaseGraphics,
+} from "../../hardware/shared/graphicsPrimitives";
 import {
   getWheelWorldMountTransform,
   resolveWheelMountCandidate,
@@ -55,8 +62,6 @@ import {
   resolveHiddenMountedWheelId,
   type CameraFocusRequest,
 } from "../../features/robot-builder/logic/viewportFocus";
-import WheelModel from "./WheelModel";
-import MotorModel from "./MotorModel";
 
 const NO_RAYCAST = () => {};
 
@@ -585,12 +590,18 @@ export default function RobotScene({
       .filter((part) => part.type === "Motor" && part.mountingZoneId)
       .map((part) => part.mountingZoneId)
   );
-  const previewMotor = motorCatalogue.find(
+  const previewMotor = useMotorCatalogue().find(
     (motor) => motor.id === selectedMotorCatalogueId
   );
-  const previewWheel = wheelCatalogue.find(
+  const previewMotorModule = previewMotor
+    ? hardwareRegistry.get(previewMotor.id)
+    : undefined;
+  const previewWheel = useWheelCatalogue().find(
     (wheel) => wheel.id === selectedWheelCatalogueId
   );
+  const previewWheelModule = previewWheel
+    ? hardwareRegistry.get(previewWheel.id)
+    : undefined;
   const previewWheelDefinition = previewWheel
     ? {
         ...previewWheel,
@@ -839,11 +850,20 @@ export default function RobotScene({
                 ?.rotation ?? [0, 0, 0]
             }
           >
-            <MotorModel
-              size={previewMotor.dimensions}
-              housingColor={previewMotor.color}
-              preview
-            />
+            {previewMotorModule ? (
+              <previewMotorModule.Graphics
+                size={previewMotor.dimensions}
+                color={previewMotor.color}
+                preview
+                specs={previewMotorModule.specs}
+              />
+            ) : (
+              <DcGearMotorGraphics
+                size={previewMotor.dimensions}
+                housingColor={previewMotor.color}
+                preview
+              />
+            )}
           </group>
         )}
 
@@ -896,13 +916,25 @@ export default function RobotScene({
             position={previewWheelTransform.position}
             rotation={previewWheelTransform.rotation}
           >
-            <WheelModel
-              radius={previewWheelDefinition.diameter / 2}
-              width={previewWheelDefinition.width}
-              color={previewWheelDefinition.color}
-              preview
-              category={previewWheelDefinition.category}
-            />
+            {previewWheelModule ? (
+              <previewWheelModule.Graphics
+                size={[
+                  previewWheelDefinition.width,
+                  previewWheelDefinition.diameter,
+                  previewWheelDefinition.diameter,
+                ]}
+                color={previewWheelDefinition.color}
+                preview
+                specs={previewWheelModule.specs}
+              />
+            ) : (
+              <WheelBaseGraphics
+                radius={previewWheelDefinition.diameter / 2}
+                width={previewWheelDefinition.width}
+                color={previewWheelDefinition.color}
+                preview
+              />
+            )}
           </group>
         )}
 

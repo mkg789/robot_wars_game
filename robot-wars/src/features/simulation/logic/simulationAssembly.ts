@@ -1,6 +1,4 @@
-import { batteryCatalogue } from "../../robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../../robot-builder/data/controllerCatalogue";
-import { wheelCatalogue } from "../../robot-builder/data/wheelCatalogue";
+import { hardwareRegistry } from "../../../hardware";
 import {
   getPartBoxExtents,
   getPartCylinderDimensions,
@@ -25,7 +23,7 @@ import {
 } from "./collisionModel";
 
 export type BatteryVisualDesign = "soft-2s" | "hardcase-3s" | "drone-6s";
-export type ControllerVisualVariant = "arduino-uno" | "esp32" | "stm32-nucleo";
+export type ControllerVisualVariant = string;
 
 export type AssemblyVisualPartKind =
   | "chassis"
@@ -61,6 +59,8 @@ export interface ResolvedAssemblyVisualPart {
   readonly hideSolidChassisShell?: boolean;
   readonly geometryShape?: "box" | "cylinder";
   readonly cylinderAxis?: "x" | "y" | "z";
+  readonly hardwareModuleId?: string;
+  readonly sourcePart?: RobotPart;
   readonly batteryMeta?: {
     readonly design: BatteryVisualDesign;
     readonly typeLabel: string;
@@ -69,7 +69,7 @@ export interface ResolvedAssemblyVisualPart {
   };
   readonly controllerMeta?: {
     readonly color: string;
-    readonly variant: ControllerVisualVariant;
+    readonly variant?: ControllerVisualVariant;
   };
 }
 
@@ -186,19 +186,9 @@ function classifyAssemblyPartKind(part: RobotPart): AssemblyVisualPartKind {
 function resolveBatteryMetadata(
   part: RobotPart
 ): ResolvedAssemblyVisualPart["batteryMeta"] {
-  const batteryDef = batteryCatalogue.find(
-    (entry) =>
-      entry.id === part.batteryCatalogueId ||
-      part.name.toLowerCase().includes(entry.name.toLowerCase())
-  );
-
-  const design: BatteryVisualDesign =
-    part.batteryCatalogueId === "standard-lipo"
-      ? "hardcase-3s"
-      : part.batteryCatalogueId === "heavy-duty-lipo"
-      ? "drone-6s"
-      : "soft-2s";
-
+  const mod = hardwareRegistry.resolveForPart(part);
+  const profile = mod?.specs.batteryProfile;
+  const design: BatteryVisualDesign = profile?.visualDesign ?? "soft-2s";
   const typeLabel =
     design === "soft-2s"
       ? "SOFT POUCH"
@@ -209,39 +199,31 @@ function resolveBatteryMetadata(
   return {
     design,
     typeLabel,
-    voltage: batteryDef?.voltage ?? part.electrical?.nominalVoltageV,
-    capacityMah: batteryDef?.capacityMah ?? part.electrical?.capacityMah,
+    voltage: profile?.voltage ?? part.electrical?.nominalVoltageV,
+    capacityMah: profile?.capacityMah ?? part.electrical?.capacityMah,
   };
 }
 
 function resolveControllerMetadata(
   part: RobotPart
 ): ResolvedAssemblyVisualPart["controllerMeta"] {
-  const controllerDef = controllerCatalogue.find(
-    (entry) =>
-      entry.id === part.controllerCatalogueId ||
-      part.name.toLowerCase().includes(entry.name.toLowerCase())
-  );
-  const lookup =
-    `${part.controllerCatalogueId ?? ""} ${part.name}`.toLowerCase();
-
-  const variant: ControllerVisualVariant = lookup.includes("esp")
-    ? "esp32"
-    : lookup.includes("stm") || lookup.includes("nucleo")
-    ? "stm32-nucleo"
-    : "arduino-uno";
+  const mod = hardwareRegistry.resolveForPart(part);
+  const profile = mod?.specs.controllerProfile;
+  const variant =
+    profile?.boardVariant ??
+    mod?.id ??
+    part.controllerCatalogueId ??
+    part.electricalCatalogueId;
 
   return {
-    color: controllerDef?.color ?? part.color,
-    variant,
+    color: mod?.specs.color ?? part.color,
+    ...(variant !== undefined ? { variant } : {}),
   };
 }
 
 function resolveWheelCategory(part: RobotPart): WheelDefinition["category"] {
-  return (
-    wheelCatalogue.find((wheel) => wheel.id === part.wheelCatalogueId)
-      ?.category ?? "Rubber"
-  );
+  const mod = hardwareRegistry.resolveForPart(part);
+  return mod?.specs.wheelProfile?.wheelCategory ?? "Rubber";
 }
 
 /**
@@ -463,6 +445,8 @@ export function resolveAssemblySimulationVisualSpec(params: {
       geometryShape: part.geometry?.shape,
       cylinderAxis:
         part.geometry?.shape === "cylinder" ? part.geometry.axis : undefined,
+      hardwareModuleId: hardwareRegistry.resolveForPart(part)?.id,
+      sourcePart: part,
       batteryMeta:
         kind === "battery" ? resolveBatteryMetadata(part) : undefined,
       controllerMeta:

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { structuralCatalogue } from "../../features/robot-builder/data/structuralCatalogue";
+import { useStructuralCatalogue } from "../../hardware";
 import { evaluateComponentAttachmentCompatibility } from "../../features/robot-builder/logic/mechanicalCompatibility";
 import { resolvePartMountingInterfaces } from "../../features/robot-builder/logic/mountingInterfaces";
 import StlImportPanel from "./StlImportPanel";
@@ -67,6 +67,7 @@ export default function StructureStagePanel({
   onContinueToBattery,
   onBackToFoundation,
 }: StructureStagePanelProps) {
+  const structuralCatalogue = useStructuralCatalogue();
   const [searchQuery, setSearchQuery] = useState("");
   const [showStlImporter, setShowStlImporter] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
@@ -158,7 +159,7 @@ export default function StructureStagePanel({
         item.description.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, categoryFilter]);
+  }, [structuralCatalogue, searchQuery, categoryFilter]);
 
   const installedCounts = useMemo(() => {
     const counts = new Map<string, number>();

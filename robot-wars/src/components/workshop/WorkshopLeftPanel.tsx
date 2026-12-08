@@ -1,8 +1,12 @@
 import { useState } from "react";
-import { batteryCatalogue } from "../../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../../features/robot-builder/data/controllerCatalogue";
-import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
+import {
+  useBatteryCatalogue,
+  useControllerCatalogue,
+  useHardwareLibraryStatus,
+  useMotorCatalogue,
+  useSensorCatalogue,
+  useWheelCatalogue,
+} from "../../hardware";
 import type { AssemblyValidationReport } from "../../features/robot-builder/logic/assemblyValidation";
 import type { DrivetrainValidation } from "../../features/robot-builder/logic/drivetrain";
 import { formatLength } from "../../features/robot-builder/logic/formatters";
@@ -22,6 +26,7 @@ import type {
   RobotPart,
   BatteryCatalogueId,
   ControllerCatalogueId,
+  SensorCatalogueId,
   FoundationModelId,
   MotorCatalogueId,
   StructuralCatalogueId,
@@ -29,6 +34,7 @@ import type {
 } from "../../features/robot-builder/types/robot.types";
 import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
 import FoundationStagePanel from "./FoundationStagePanel";
+import { HardwareLibraryStatusBadge } from "./HardwareLibraryStatusBadge";
 import StructureStagePanel from "./StructureStagePanel";
 
 export interface WorkshopLeftPanelProps {
@@ -48,6 +54,7 @@ export interface WorkshopLeftPanelProps {
   readonly selectedStructuralCatalogueId: StructuralCatalogueId | null;
   readonly selectedBatteryCatalogueId: BatteryCatalogueId | null;
   readonly selectedControllerCatalogueId: ControllerCatalogueId | null;
+  readonly selectedSensorCatalogueId: SensorCatalogueId | null;
   readonly selectedMotorCatalogueId: MotorCatalogueId | null;
   readonly selectedWheelCatalogueId: WheelCatalogueId | null;
   readonly installedBatteryDefinition: BatteryDefinition | undefined;
@@ -97,6 +104,7 @@ export interface WorkshopLeftPanelProps {
   }) => string | null;
   readonly onSelectBatteryCatalogueItem: (id: BatteryCatalogueId) => void;
   readonly onSelectControllerCatalogueItem: (id: ControllerCatalogueId) => void;
+  readonly onSelectSensorCatalogueItem: (id: SensorCatalogueId) => void;
   readonly onSelectMotorCatalogueItem: (id: MotorCatalogueId) => void;
   readonly onSelectWheelCatalogueItem: (id: WheelCatalogueId) => void;
 }
@@ -109,6 +117,7 @@ const BUILD_STEPS = [
   { id: "motors", label: "Motors", num: 5 },
   { id: "wheels", label: "Wheels", num: 6 },
   { id: "drivetrain", label: "Drivetrain", num: 7 },
+  { id: "sensors", label: "Sensors", num: 8 },
 ] as const;
 
 const BUILD_STAGE_ORDER: readonly BuildStage[] = [
@@ -119,6 +128,7 @@ const BUILD_STAGE_ORDER: readonly BuildStage[] = [
   "motors",
   "wheels",
   "drivetrain",
+  "sensors",
   "completed",
 ];
 
@@ -139,6 +149,7 @@ export function WorkshopLeftPanel({
   selectedStructuralCatalogueId,
   selectedBatteryCatalogueId,
   selectedControllerCatalogueId,
+  selectedSensorCatalogueId,
   selectedMotorCatalogueId,
   selectedWheelCatalogueId,
   installedBatteryDefinition,
@@ -159,9 +170,16 @@ export function WorkshopLeftPanel({
   onImportStructuralStl,
   onSelectBatteryCatalogueItem,
   onSelectControllerCatalogueItem,
+  onSelectSensorCatalogueItem,
   onSelectMotorCatalogueItem,
   onSelectWheelCatalogueItem,
 }: WorkshopLeftPanelProps) {
+  const batteryCatalogue = useBatteryCatalogue();
+  const controllerCatalogue = useControllerCatalogue();
+  const motorCatalogue = useMotorCatalogue();
+  const sensorCatalogue = useSensorCatalogue();
+  const wheelCatalogue = useWheelCatalogue();
+  const libraryStatus = useHardwareLibraryStatus();
   const [collapsedPartIds, setCollapsedPartIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -206,7 +224,9 @@ export function WorkshopLeftPanel({
             onImportFoundationStl={onImportFoundationStl}
           />
         ) : stage === "structure" ? (
-          <StructureStagePanel
+          <>
+            <HardwareLibraryStatusBadge />
+            <StructureStagePanel
             parts={parts}
             foundation={foundation}
             selectedPart={selectedPart}
@@ -219,8 +239,10 @@ export function WorkshopLeftPanel({
             onContinueToBattery={() => onSetStage("battery")}
             onBackToFoundation={() => onSetStage("foundation")}
           />
+          </>
         ) : stage === "battery" ? (
           <>
+            <HardwareLibraryStatusBadge />
             <div className="section-label">BATTERY CATALOGUE</div>
             <p className="builder-intro">
               Choose an optional battery to install on the foundation.
@@ -273,35 +295,42 @@ export function WorkshopLeftPanel({
           </>
         ) : stage === "controller" ? (
           <>
+            <HardwareLibraryStatusBadge />
             <div className="section-label">CONTROLLER CATALOGUE</div>
             <p className="builder-intro">
               Choose an optional controller board for the robot.
             </p>
             <div className="motor-list">
-              {controllerCatalogue.map((controller) => (
-                <button
-                  key={controller.id}
-                  type="button"
-                  aria-pressed={selectedControllerCatalogueId === controller.id}
-                  className={`motor-card ${
-                    selectedControllerCatalogueId === controller.id
-                      ? "selected"
-                      : ""
-                  }`}
-                  onClick={() => onSelectControllerCatalogueItem(controller.id)}
-                >
-                  <span
-                    className="motor-card-icon"
-                    style={{ borderColor: controller.color }}
+              {controllerCatalogue.map((controller) => {
+                const remoteMeta = libraryStatus.remoteComponentsById[controller.id];
+                return (
+                  <button
+                    key={controller.id}
+                    type="button"
+                    aria-pressed={selectedControllerCatalogueId === controller.id}
+                    className={`motor-card ${
+                      selectedControllerCatalogueId === controller.id
+                        ? "selected"
+                        : ""
+                    }`}
+                    onClick={() => onSelectControllerCatalogueItem(controller.id)}
                   >
-                    ▤
-                  </span>
-                  <span>
-                    <strong>{controller.name}</strong>
-                    <small>{controller.controllerType}</small>
-                  </span>
-                </button>
-              ))}
+                    <span
+                      className="motor-card-icon"
+                      style={{ borderColor: controller.color }}
+                    >
+                      ▤
+                    </span>
+                    <span>
+                      <strong>{controller.name}</strong>
+                      <small>
+                        {controller.controllerType}
+                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <div className="controller-install-status" role="status">
               {installedControllerDefinition
@@ -318,6 +347,7 @@ export function WorkshopLeftPanel({
           </>
         ) : stage === "motors" ? (
           <>
+            <HardwareLibraryStatusBadge />
             <div className="section-label">MOTOR CATALOGUE</div>
             <div className="motor-list">
               {motorCatalogue.map((motor) => (
@@ -355,6 +385,7 @@ export function WorkshopLeftPanel({
           </>
         ) : stage === "wheels" ? (
           <>
+            <HardwareLibraryStatusBadge />
             <div className="section-label">WHEEL CATALOGUE</div>
             <div className="wheel-list">
               {wheelCatalogue.map((wheel) => (
@@ -410,6 +441,45 @@ export function WorkshopLeftPanel({
               onClick={() => onSetStage("wheels")}
             >
               ← Back to Wheels
+            </button>
+          </>
+        ) : stage === "sensors" ? (
+          <>
+            <HardwareLibraryStatusBadge />
+            <div className="section-label">SENSOR CATALOGUE</div>
+            <p className="builder-intro">
+              Choose sensors to add sensing capabilities to your robot.
+            </p>
+            <div className="motor-list">
+              {sensorCatalogue.map((sensor) => (
+                <button
+                  key={sensor.id}
+                  type="button"
+                  aria-pressed={selectedSensorCatalogueId === sensor.id}
+                  className={`motor-card ${
+                    selectedSensorCatalogueId === sensor.id ? "selected" : ""
+                  }`}
+                  onClick={() => onSelectSensorCatalogueItem(sensor.id)}
+                >
+                  <span
+                    className="motor-card-icon"
+                    style={{ borderColor: sensor.color }}
+                  >
+                    S
+                  </span>
+                  <span>
+                    <strong>{sensor.name}</strong>
+                    <small>{sensor.sensorType}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="stage-back-button"
+              onClick={() => onSetStage("drivetrain")}
+            >
+              ← Back to Drivetrain
             </button>
           </>
         ) : stage === "completed" ? (

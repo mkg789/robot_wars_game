@@ -1,6 +1,6 @@
 import { Euler, Vector3 } from "three";
 
-import { wheelCatalogue } from "../data/wheelCatalogue";
+import { getWheelCatalogue } from "../../../hardware";
 import type {
   RobotConnection,
   RobotPart,
@@ -20,7 +20,7 @@ export function isMotorWheelCatalogueCompatible(
   if (!wheel.wheelCatalogueId || !motor.motorCatalogueId) {
     return true;
   }
-  const wheelDef = wheelCatalogue.find((item) => item.id === wheel.wheelCatalogueId);
+  const wheelDef = getWheelCatalogue().find((item) => item.id === wheel.wheelCatalogueId);
   if (!wheelDef) {
     return true;
   }

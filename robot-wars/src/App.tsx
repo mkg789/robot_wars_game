@@ -30,6 +30,7 @@ import type {
   CameraFocusRequest,
 } from "./features/robot-builder/logic/viewportFocus";
 import type { EngineeringFinding } from "./features/engineering-guide/engineeringGuideApi";
+import { useHardwareLibraryLifecycle } from "./hardware";
 import { useEngineeringActions } from "./hooks/useEngineeringActions";
 import { useEngineeringGuide } from "./hooks/useEngineeringGuide";
 import { useWorkshopDerivedState } from "./hooks/useWorkshopDerivedState";
@@ -119,6 +120,7 @@ function App() {
       selectedWheelWidthCm: state.selectedWheelWidthCm,
       selectedBatteryCatalogueId: state.selectedBatteryCatalogueId,
       selectedControllerCatalogueId: state.selectedControllerCatalogueId,
+      selectedSensorCatalogueId: state.selectedSensorCatalogueId,
       selectedStructuralCatalogueId: state.selectedStructuralCatalogueId,
       lastReplacementWarning: state.lastReplacementWarning,
       setSelectedId: state.setSelectedId,
@@ -151,6 +153,9 @@ function App() {
       selectControllerCatalogueItem: state.selectControllerCatalogueItem,
       installController: state.installController,
       removeController: state.removeController,
+      selectSensorCatalogueItem: state.selectSensorCatalogueItem,
+      installSensor: state.installSensor,
+      removeSensor: state.removeSensor,
       setStage: state.setStage,
       setDrivetrainType: state.setDrivetrainType,
       setDrivetrainAssignment: state.setDrivetrainAssignment,
@@ -200,11 +205,14 @@ function App() {
     selectedWheelMotorId: store.selectedWheelMotorId,
     selectedBatteryCatalogueId: store.selectedBatteryCatalogueId,
     selectedControllerCatalogueId: store.selectedControllerCatalogueId,
+    selectedSensorCatalogueId: store.selectedSensorCatalogueId,
   });
 
   const engineeringGuide = useEngineeringGuide({
     enabled: workspaceMode !== "simulation",
   });
+
+  useHardwareLibraryLifecycle();
 
   const engineeringActions = useEngineeringActions({
     report: engineeringGuide.report,
@@ -577,6 +585,7 @@ function App() {
             selectedStructuralCatalogueId={store.selectedStructuralCatalogueId}
             selectedBatteryCatalogueId={store.selectedBatteryCatalogueId}
             selectedControllerCatalogueId={store.selectedControllerCatalogueId}
+            selectedSensorCatalogueId={store.selectedSensorCatalogueId}
             selectedMotorCatalogueId={store.selectedMotorCatalogueId}
             selectedWheelCatalogueId={store.selectedWheelCatalogueId}
             installedBatteryDefinition={derived.installedBatteryDefinition}
@@ -597,6 +606,7 @@ function App() {
             onImportStructuralStl={store.importStructuralStl}
             onSelectBatteryCatalogueItem={store.selectBatteryCatalogueItem}
             onSelectControllerCatalogueItem={store.selectControllerCatalogueItem}
+            onSelectSensorCatalogueItem={store.selectSensorCatalogueItem}
             onSelectMotorCatalogueItem={store.selectMotorCatalogueItem}
             onSelectWheelCatalogueItem={store.selectWheelCatalogueItem}
           />
@@ -803,6 +813,9 @@ function App() {
                   selectedControllerDefinition={derived.selectedControllerDefinition}
                   installedController={derived.installedController}
                   installedControllerDefinition={derived.installedControllerDefinition}
+                  selectedSensorCatalogueId={store.selectedSensorCatalogueId}
+                  selectedSensorDefinition={derived.selectedSensorDefinition}
+                  installedSensors={derived.installedSensors}
                   performanceProfile={derived.performanceProfile}
                   stabilityProfile={derived.stabilityProfile}
                   inertiaProfile={derived.inertiaProfile}
@@ -821,6 +834,8 @@ function App() {
                   onRemoveBattery={store.removeBattery}
                   onInstallController={store.installController}
                   onRemoveController={store.removeController}
+                  onInstallSensor={store.installSensor}
+                  onRemoveSensor={store.removeSensor}
                   onSelectMountZone={store.selectMountZone}
                   onPlaceMotor={store.placeMotor}
                   onMountMotorToParent={store.mountMotorToParent}

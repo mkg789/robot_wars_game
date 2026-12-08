@@ -1,3 +1,4 @@
+import { hardwareRegistry } from "../../../hardware";
 import { validateElectricalAssembly } from "../../electrical/logic/electricalValidation";
 import { resolvePartElectricalSpec } from "../../electrical/logic/electricalComponentAdapters";
 import type {
@@ -17,16 +18,13 @@ import type {
 export function classifyPartSensorKind(
   part: RobotPart
 ): SupportedSensorKind | null {
-  const catId = part.electricalCatalogueId?.toLowerCase() ?? "";
-  if (catId.includes("hcsr04") || catId.includes("ultrasonic")) return "ultrasonic";
-  if (catId.includes("vl53l0x") || catId.includes("tof")) return "tof-distance";
-  if (catId.includes("ir-obstacle")) return "ir-proximity";
-  if (catId.includes("line-follower")) return "line-sensor";
-  if (catId.includes("mpu6050") || catId.includes("imu")) return "imu";
-  if (catId.includes("adxl345") || catId.includes("accel")) return "accelerometer";
-  if (catId.includes("l3gd20") || catId.includes("gyro")) return "gyroscope";
-  if (catId.includes("encoder")) return "encoder";
-  if (catId.includes("temp")) return "temperature";
+  const registered = hardwareRegistry.resolveForPart(part);
+  if (registered?.logic.sensorBehavior) {
+    return registered.logic.sensorBehavior.sensorKind;
+  }
+  if (registered?.specs.sensorProfile?.simulationKind) {
+    return registered.specs.sensorProfile.simulationKind;
+  }
 
   const spec = resolvePartElectricalSpec(part);
   if (!spec || spec.componentType !== "sensor") return null;
@@ -157,7 +155,14 @@ export function resolveRobotSensors(params: {
       }
     }
 
-    if (sensorKind === "temperature") {
+    const registeredModule = hardwareRegistry.resolveForPart(part);
+    const sensorBehavior = registeredModule?.logic.sensorBehavior;
+    if (sensorBehavior && !sensorBehavior.isSupportedInSimulation) {
+      availability = "unavailable-unsupported";
+      availabilityReason =
+        sensorBehavior.unsupportedReason ??
+        "Sensor simulation model is not yet implemented.";
+    } else if (sensorKind === "temperature") {
       availability = "unavailable-unsupported";
       availabilityReason =
         "Thermal simulation model is not yet implemented; temperature reading unavailable.";
@@ -170,7 +175,7 @@ export function resolveRobotSensors(params: {
       sensorId: part.id,
       name: part.name,
       sensorKind,
-      catalogueId: part.electricalCatalogueId,
+      catalogueId: part.electricalCatalogueId ?? part.sensorCatalogueId,
       localMountOffset: {
         x: part.position[0],
         y: part.position[1],

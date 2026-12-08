@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import {
   ELECTRICAL_CATALOGUE_CATEGORY_LABELS,
-  electricalCatalogue,
-} from "../../features/electrical/data/electricalCatalogue";
+  useElectricalCatalogue,
+} from "../../hardware";
+import { HardwareLibraryStatusBadge } from "../workshop/HardwareLibraryStatusBadge";
 import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
 import type {
   ElectricalCatalogueCategory,
@@ -145,6 +146,7 @@ export default function ElectricalCataloguePanel({
   onReplaceElectricalComponent,
   onRemovePart,
 }: ElectricalCataloguePanelProps) {
+  const electricalCatalogue = useElectricalCatalogue();
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<
     "all" | ElectricalCatalogueCategory
@@ -229,7 +231,7 @@ export default function ElectricalCataloguePanel({
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, categoryFilter]);
+  }, [electricalCatalogue, searchQuery, categoryFilter]);
 
   const effectiveParentId = mechanicalParents.some((p) => p.id === mountParentId)
     ? mountParentId
@@ -360,6 +362,7 @@ export default function ElectricalCataloguePanel({
       </div>
       <div className="panel-content ecp-catalogue-section">
         <div className="ecp-controls">
+          <HardwareLibraryStatusBadge compact />
           <input
             type="search"
             aria-label="Search electrical catalogue"

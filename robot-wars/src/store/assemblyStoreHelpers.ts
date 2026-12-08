@@ -9,13 +9,18 @@ import type {
   FoundationConfig,
   BatteryDefinition,
   ControllerDefinition,
+  SensorDefinition,
   DrivetrainConfiguration,
   DrivetrainType,
   StructuralDefinition,
 } from "../features/robot-builder/types/robot.types";
-import { foundationModels } from "../features/robot-builder/data/foundationModels";
-import { batteryCatalogue } from "../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../features/robot-builder/data/controllerCatalogue";
+import {
+  builtInHardwareComponents,
+  getBatteryCatalogue,
+  getControllerCatalogue,
+  getFoundationModels,
+  hardwareRegistry,
+} from "../hardware";
 import { generateMotorMountZones } from "../features/robot-builder/logic/mountingZones";
 import { getBatteryMountingTransform } from "../features/robot-builder/logic/batteryMounting";
 import { getControllerMountingTransform } from "../features/robot-builder/logic/controllerMounting";
@@ -338,7 +343,7 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
 }
 
 export function createFoundationParts(config: FoundationConfig): RobotPart[] {
-  const model = foundationModels.find((m) => m.id === config.modelId);
+  const model = getFoundationModels().find((m) => m.id === config.modelId);
   const material = resolveStructuralMaterial(
     config.procedural?.materialId ?? config.materialId
   );
@@ -539,6 +544,26 @@ export function syncSizeFromGeometry(
   };
 }
 
+const BUILT_IN_COMPONENT_ID_SET = new Set<string>(
+  builtInHardwareComponents.map((mod) => mod.id)
+);
+
+function maybeSnapshotRemoteElectricalSpec(
+  catalogueId: string,
+  part: RobotPart
+): RobotPart {
+  if (BUILT_IN_COMPONENT_ID_SET.has(catalogueId)) {
+    return part;
+  }
+  const mod = hardwareRegistry.get(catalogueId);
+  const resolved = mod?.logic.resolveElectricalSpec?.(part, mod.specs);
+  if (!resolved) return part;
+  return {
+    ...part,
+    electricalSpec: structuredClone(resolved),
+  };
+}
+
 export function createBatteryPart(
   definition: BatteryDefinition,
   id: string,
@@ -546,7 +571,7 @@ export function createBatteryPart(
   connectionId: string
 ): RobotPart {
   const mount = getBatteryMountingTransform(definition, foundation);
-  return {
+  return maybeSnapshotRemoteElectricalSpec(definition.id, {
     id,
     name: definition.name,
     type: "Battery",
@@ -569,7 +594,7 @@ export function createBatteryPart(
     engineeringSpec: definition.engineeringSpec
       ? structuredClone(definition.engineeringSpec)
       : undefined,
-  };
+  });
 }
 
 export function createControllerPart(
@@ -579,7 +604,7 @@ export function createControllerPart(
   connectionId: string
 ): RobotPart {
   const mount = getControllerMountingTransform(definition, foundation);
-  return {
+  return maybeSnapshotRemoteElectricalSpec(definition.id, {
     id,
     name: definition.name,
     type: "Controller",
@@ -602,7 +627,64 @@ export function createControllerPart(
     engineeringSpec: definition.engineeringSpec
       ? structuredClone(definition.engineeringSpec)
       : undefined,
-  };
+  });
+}
+
+export function createSensorPart(
+  definition: SensorDefinition,
+  id: string,
+  foundation: FoundationConfig,
+  connectionId: string,
+  existingSensorCount = 0
+): RobotPart {
+  const rideHeightM = resolveFoundationRideHeightM(foundation);
+  const topPlateThickness = foundation.includeTopPlate
+    ? (foundation.topPlateThickness ?? 0.006)
+    : 0;
+  const topY =
+    rideHeightM +
+    foundation.height +
+    topPlateThickness +
+    definition.dimensions.height * 0.5;
+
+  const frontX = Math.max(
+    0,
+    foundation.length * 0.5 - definition.dimensions.length * 0.5 - 0.015
+  );
+  const zOffset =
+    existingSensorCount === 0
+      ? 0
+      : (existingSensorCount % 2 === 1 ? 1 : -1) *
+        Math.ceil(existingSensorCount / 2) *
+        0.045;
+
+  return maybeSnapshotRemoteElectricalSpec(definition.id, {
+    id,
+    name:
+      existingSensorCount > 0
+        ? `${definition.name} #${existingSensorCount + 1}`
+        : definition.name,
+    type: "Sensor",
+    sensorCatalogueId: definition.id,
+    position: [frontX, topY, zOffset],
+    rotation: [0, 0, 0],
+    size: [
+      definition.dimensions.length,
+      definition.dimensions.height,
+      definition.dimensions.width,
+    ],
+    color: definition.color,
+    mass: definition.weight,
+    parentAttachmentId: connectionId,
+    geometry: structuredClone(definition.geometry),
+    massKg: definition.massKg,
+    electrical: definition.electrical
+      ? structuredClone(definition.electrical)
+      : undefined,
+    engineeringSpec: definition.engineeringSpec
+      ? structuredClone(definition.engineeringSpec)
+      : undefined,
+  });
 }
 
 function isParametricElectronicDefaultMount(
@@ -623,7 +705,7 @@ function isParametricElectronicDefaultMount(
     return false;
   }
   if (part.type === "Battery" && part.batteryCatalogueId) {
-    const def = batteryCatalogue.find((b) => b.id === part.batteryCatalogueId);
+    const def = getBatteryCatalogue().find((b) => b.id === part.batteryCatalogueId);
     if (!def) return false;
     return tupleNearlyEqual(
       part.position,
@@ -632,7 +714,7 @@ function isParametricElectronicDefaultMount(
     );
   }
   if (part.type === "Controller" && part.controllerCatalogueId) {
-    const def = controllerCatalogue.find((c) => c.id === part.controllerCatalogueId);
+    const def = getControllerCatalogue().find((c) => c.id === part.controllerCatalogueId);
     if (!def) return false;
     return tupleNearlyEqual(
       part.position,
@@ -717,7 +799,7 @@ export function preserveMountedComponents(
   const preservedBatteries = existingParts
     .filter((part) => part.type === "Battery")
     .map((part) => {
-      const definition = batteryCatalogue.find(
+      const definition = getBatteryCatalogue().find(
         (item) => item.id === part.batteryCatalogueId
       );
       const connection = incomingConnectionByChildId.get(part.id);
@@ -755,7 +837,7 @@ export function preserveMountedComponents(
   const preservedControllers = existingParts
     .filter((part) => part.type === "Controller")
     .map((part) => {
-      const definition = controllerCatalogue.find(
+      const definition = getControllerCatalogue().find(
         (item) => item.id === part.controllerCatalogueId
       );
       const connection = incomingConnectionByChildId.get(part.id);
@@ -837,7 +919,7 @@ export function remapFoundationConnections(
 
     if (childPart.type === "Battery") {
       const prevChild = prevById.get(childId) ?? childPart;
-      const definition = batteryCatalogue.find(
+      const definition = getBatteryCatalogue().find(
         (battery) => battery.id === childPart.batteryCatalogueId
       );
       if (
@@ -857,7 +939,7 @@ export function remapFoundationConnections(
 
     if (childPart.type === "Controller") {
       const prevChild = prevById.get(childId) ?? childPart;
-      const definition = controllerCatalogue.find(
+      const definition = getControllerCatalogue().find(
         (controller) =>
           controller.id === childPart.controllerCatalogueId
       );

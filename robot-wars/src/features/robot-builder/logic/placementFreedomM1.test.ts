@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useRobotStore } from "../../../store/robotStore";
-import { wheelCatalogue } from "../data/wheelCatalogue";
+import { wheelCatalogue } from "../../../hardware";
 import { validateRobotAssembly } from "./assemblyValidation";
 import { syncAssemblyTransforms } from "./assemblyGraphSanitizer";
 import { getMotorShaftMountOffset } from "./mounting";

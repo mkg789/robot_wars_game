@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeElectricalSchematicLayout } from "../../features/electrical/logic/electricalSchematicLayout";
 import type {
   ElectricalCompatibilityResult,
@@ -31,6 +31,20 @@ interface ElectricalSchematicCanvasProps {
   readonly onClearDraftSource: () => void;
 }
 
+const MIN_ZOOM = 0.4;
+const MAX_ZOOM = 2.2;
+const BUTTON_ZOOM_STEP = 0.15;
+const WHEEL_ZOOM_STEP = 0.08;
+const FIT_PADDING = 48;
+const DRAG_THRESHOLD_PX = 4;
+
+const clampZoom = (z: number) =>
+  Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(z.toFixed(2))));
+
+function truncateLabel(text: string, maxLen: number): string {
+  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+}
+
 export default function ElectricalSchematicCanvas({
   parts,
   electricalConnections,
@@ -46,15 +60,31 @@ export default function ElectricalSchematicCanvas({
   onPortClick,
   onClearDraftSource,
 }: ElectricalSchematicCanvasProps) {
-  const [zoom, setZoom] = useState(0.95);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 18, y: 18 });
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [view, setView] = useState({ zoom: 0.95, x: 18, y: 18 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [draftPointerWorld, setDraftPointerWorld] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+
   const dragStateRef = useRef<{
     active: boolean;
+    didDrag: boolean;
+    pointerId: number | null;
     startX: number;
     startY: number;
     origX: number;
     origY: number;
-  }>({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+  }>({
+    active: false,
+    didDrag: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
 
   const layout = useMemo(
     () =>
@@ -68,9 +98,122 @@ export default function ElectricalSchematicCanvas({
     [parts, electricalConnections, connectionResults, diagnostics, powerAnalysis]
   );
 
-  const resetView = () => {
-    setZoom(0.95);
-    setPan({ x: 18, y: 18 });
+  // Resolve exact coordinates of the active draft source port from layout.nodes[].ports
+  const draftOriginCoords = useMemo(() => {
+    if (!draftSourcePort) return null;
+    const node = layout.nodes.find((n) => n.part.id === draftSourcePort.partId);
+    if (!node) return null;
+    const port = node.ports.find(
+      (p) =>
+        p.interfaceId === draftSourcePort.interfaceId &&
+        p.pinId === draftSourcePort.pinId
+    );
+    return port ? { x: port.x, y: port.y } : null;
+  }, [draftSourcePort, layout.nodes]);
+
+  // Render the selected wire last so its highlight halo sits above crossing wires
+  const orderedWires = useMemo(() => {
+    if (!selectedConnectionId) return layout.wires;
+    return [...layout.wires].sort((a, b) => {
+      if (a.connection.id === selectedConnectionId) return 1;
+      if (b.connection.id === selectedConnectionId) return -1;
+      return 0;
+    });
+  }, [layout.wires, selectedConnectionId]);
+
+  // Real Fit-to-View based on node bounds and SVG viewport size
+  const fitToView = useCallback(() => {
+    const svg = svgRef.current;
+    if (!svg || layout.nodes.length === 0) {
+      setView({ zoom: 0.95, x: 18, y: 18 });
+      return;
+    }
+
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      setView({ zoom: 0.95, x: 18, y: 18 });
+      return;
+    }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const node of layout.nodes) {
+      if (node.x < minX) minX = node.x;
+      if (node.y < minY) minY = node.y;
+      if (node.x + node.width > maxX) maxX = node.x + node.width;
+      if (node.y + node.height > maxY) maxY = node.y + node.height;
+    }
+
+    const contentW = Math.max(1, maxX - minX);
+    const contentH = Math.max(1, maxY - minY);
+    const availW = Math.max(1, rect.width - FIT_PADDING * 2);
+    const availH = Math.max(1, rect.height - FIT_PADDING * 2);
+
+    const nextZoom = clampZoom(Math.min(availW / contentW, availH / contentH, 1.15));
+    const x = (rect.width - contentW * nextZoom) / 2 - minX * nextZoom;
+    const y = (rect.height - contentH * nextZoom) / 2 - minY * nextZoom;
+
+    setView({ zoom: nextZoom, x, y });
+  }, [layout.nodes]);
+
+  // Non-passive wheel listener for cursor-centred zoom
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      const delta = e.deltaY < 0 ? WHEEL_ZOOM_STEP : -WHEEL_ZOOM_STEP;
+
+      setView((prev) => {
+        const nextZoom = clampZoom(prev.zoom + delta);
+        if (nextZoom === prev.zoom) return prev;
+        const scaleRatio = nextZoom / prev.zoom;
+        return {
+          zoom: nextZoom,
+          x: mouseX - (mouseX - prev.x) * scaleRatio,
+          y: mouseY - (mouseY - prev.y) * scaleRatio,
+        };
+      });
+    };
+
+    svg.addEventListener("wheel", handleWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", handleWheel);
+  }, [layout.nodes.length]);
+
+  // Escape key cancels active draft wire
+  useEffect(() => {
+    if (!draftSourcePort) {
+      setDraftPointerWorld(null);
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClearDraftSource();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [draftSourcePort, onClearDraftSource]);
+
+  const stopPanning = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (
+      dragStateRef.current.active &&
+      dragStateRef.current.pointerId === e.pointerId
+    ) {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      dragStateRef.current.active = false;
+      dragStateRef.current.pointerId = null;
+      setIsPanning(false);
+    }
   };
 
   return (
@@ -83,7 +226,7 @@ export default function ElectricalSchematicCanvas({
             {layout.nodes.length} component{layout.nodes.length === 1 ? "" : "s"} ·{" "}
             {layout.wires.length} wire{layout.wires.length === 1 ? "" : "s"} ·{" "}
             {draftSourcePort
-              ? `Wiring from ${draftSourcePort.label} — click target port`
+              ? `Wiring from ${draftSourcePort.label} — click target port (Esc to cancel)`
               : "Click any component pin/port to wire"}
           </div>
         </div>
@@ -103,21 +246,31 @@ export default function ElectricalSchematicCanvas({
         <div className="viewport-focus-actions">
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))))}
+            onClick={() =>
+              setView((prev) => ({
+                ...prev,
+                zoom: clampZoom(prev.zoom - BUTTON_ZOOM_STEP),
+              }))
+            }
             title="Zoom out schematic"
           >
             −
           </button>
           <button
             type="button"
-            onClick={resetView}
-            title="Reset schematic zoom & pan"
+            onClick={fitToView}
+            title="Fit all schematic components in view"
           >
-            {Math.round(zoom * 100)}% · Fit
+            {Math.round(view.zoom * 100)}% · Fit
           </button>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(2.0, Number((z + 0.15).toFixed(2))))}
+            onClick={() =>
+              setView((prev) => ({
+                ...prev,
+                zoom: clampZoom(prev.zoom + BUTTON_ZOOM_STEP),
+              }))
+            }
             title="Zoom in schematic"
           >
             +
@@ -152,41 +305,67 @@ export default function ElectricalSchematicCanvas({
           <span className="foundation-start-icon">⚡</span>
           <h2>Electrical Workspace Ready</h2>
           <p>
-            Install batteries, controllers, motor drivers, sensors, or connectors from the left catalogue to begin wiring.
+            Install batteries, controllers, motor drivers, sensors, or connectors
+            from the left catalogue to begin wiring.
           </p>
         </div>
       ) : (
         <svg
+          ref={svgRef}
           className="electrical-schematic-svg"
-          onWheel={(e) => {
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.08 : -0.08;
-            setZoom((z) => Math.min(2.2, Math.max(0.4, Number((z + delta).toFixed(2)))));
-          }}
+          style={{ userSelect: "none" }}
           onPointerDown={(e) => {
-            if ((e.target as SVGElement).tagName === "svg" || (e.target as SVGElement).dataset.bg === "true") {
+            const target = e.target as SVGElement;
+            if (target.tagName === "svg" || target.dataset.bg === "true") {
+              e.currentTarget.setPointerCapture(e.pointerId);
               dragStateRef.current = {
                 active: true,
+                didDrag: false,
+                pointerId: e.pointerId,
                 startX: e.clientX,
                 startY: e.clientY,
-                origX: pan.x,
-                origY: pan.y,
+                origX: view.x,
+                origY: view.y,
               };
+              setIsPanning(true);
             }
           }}
           onPointerMove={(e) => {
-            if (!dragStateRef.current.active) return;
-            const dx = e.clientX - dragStateRef.current.startX;
-            const dy = e.clientY - dragStateRef.current.startY;
-            setPan({
-              x: dragStateRef.current.origX + dx,
-              y: dragStateRef.current.origY + dy,
-            });
+            if (dragStateRef.current.active) {
+              const dx = e.clientX - dragStateRef.current.startX;
+              const dy = e.clientY - dragStateRef.current.startY;
+              if (
+                !dragStateRef.current.didDrag &&
+                Math.hypot(dx, dy) > DRAG_THRESHOLD_PX
+              ) {
+                dragStateRef.current.didDrag = true;
+              }
+              setView((prev) => ({
+                ...prev,
+                x: dragStateRef.current.origX + dx,
+                y: dragStateRef.current.origY + dy,
+              }));
+              return;
+            }
+
+            if (draftSourcePort && svgRef.current) {
+              const rect = svgRef.current.getBoundingClientRect();
+              setDraftPointerWorld({
+                x: (e.clientX - rect.left - view.x) / view.zoom,
+                y: (e.clientY - rect.top - view.y) / view.zoom,
+              });
+            }
           }}
-          onPointerUp={() => {
-            dragStateRef.current.active = false;
+          onPointerUp={stopPanning}
+          onPointerCancel={stopPanning}
+          onPointerLeave={() => {
+            if (draftSourcePort) setDraftPointerWorld(null);
           }}
           onClick={(e) => {
+            if (dragStateRef.current.didDrag) {
+              dragStateRef.current.didDrag = false;
+              return;
+            }
             if ((e.target as SVGElement).dataset.bg === "true") {
               onSelectConnection(null);
             }
@@ -198,6 +377,7 @@ export default function ElectricalSchematicCanvas({
               width="24"
               height="24"
               patternUnits="userSpaceOnUse"
+              patternTransform={`translate(${view.x}, ${view.y}) scale(${view.zoom})`}
             >
               <path
                 d="M 24 0 L 0 0 0 24"
@@ -215,11 +395,12 @@ export default function ElectricalSchematicCanvas({
             width="100%"
             height="100%"
             fill="url(#elec-grid-pattern)"
+            style={{ cursor: isPanning ? "grabbing" : "grab" }}
           />
 
-          <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+          <g transform={`translate(${view.x}, ${view.y}) scale(${view.zoom})`}>
             {/* Wires Layer */}
-            {layout.wires.map((wire) => {
+            {orderedWires.map((wire) => {
               const isSelected = selectedConnectionId === wire.connection.id;
               return (
                 <g
@@ -257,8 +438,18 @@ export default function ElectricalSchematicCanvas({
                     style={{ cursor: "pointer" }}
                   />
                   {/* Terminal endpoint dots */}
-                  <circle cx={wire.startX} cy={wire.startY} r={3.5} fill={wire.strokeColor} />
-                  <circle cx={wire.endX} cy={wire.endY} r={3.5} fill={wire.strokeColor} />
+                  <circle
+                    cx={wire.startX}
+                    cy={wire.startY}
+                    r={3.5}
+                    fill={wire.strokeColor}
+                  />
+                  <circle
+                    cx={wire.endX}
+                    cy={wire.endY}
+                    r={3.5}
+                    fill={wire.strokeColor}
+                  />
 
                   {/* Midpoint connection tag */}
                   <g
@@ -283,7 +474,7 @@ export default function ElectricalSchematicCanvas({
                       fontWeight={700}
                       fill={isSelected ? "#0f172a" : "#e2e8f0"}
                     >
-                      {wire.label.slice(0, 14)}
+                      {truncateLabel(wire.label, 14)}
                     </text>
                   </g>
                 </g>
@@ -303,7 +494,10 @@ export default function ElectricalSchematicCanvas({
                       : "#22c55e";
 
               return (
-                <g key={node.part.id} transform={`translate(${node.x}, ${node.y})`}>
+                <g
+                  key={node.part.id}
+                  transform={`translate(${node.x}, ${node.y})`}
+                >
                   <rect
                     x={0}
                     y={0}
@@ -343,9 +537,7 @@ export default function ElectricalSchematicCanvas({
                     fill="#f8fafc"
                     style={{ pointerEvents: "none" }}
                   >
-                    {node.part.name.length > 24
-                      ? `${node.part.name.slice(0, 23)}…`
-                      : node.part.name}
+                    {truncateLabel(node.part.name, 24)}
                   </text>
                   <text
                     x={26}
@@ -354,7 +546,8 @@ export default function ElectricalSchematicCanvas({
                     fill="#94a3b8"
                     style={{ pointerEvents: "none" }}
                   >
-                    {node.spec.componentType} · {node.connectedPinCount}/{node.totalPinCount}
+                    {node.spec.componentType} · {node.connectedPinCount}/
+                    {node.totalPinCount}
                     {node.powerBadge ? ` · ${node.powerBadge}` : ""}
                   </text>
 
@@ -410,7 +603,9 @@ export default function ElectricalSchematicCanvas({
                           cy={relY}
                           r={isDraftOrigin || isFocusedPin ? 6.5 : 5}
                           fill={port.isConnected ? portColor : "#10151d"}
-                          stroke={isDraftOrigin || isFocusedPin ? "#ffffff" : portColor}
+                          stroke={
+                            isDraftOrigin || isFocusedPin ? "#ffffff" : portColor
+                          }
                           strokeWidth={isDraftOrigin || isFocusedPin ? 2.2 : 1.8}
                         />
                         <text
@@ -421,9 +616,7 @@ export default function ElectricalSchematicCanvas({
                           fontWeight={port.isConnected ? 700 : 500}
                           fill={isFocusedPin ? "#fbbf24" : "#e2e8f0"}
                         >
-                          {port.label.length > 14
-                            ? `${port.label.slice(0, 13)}…`
-                            : port.label}
+                          {truncateLabel(port.label, 14)}
                         </text>
                       </g>
                     );
@@ -431,6 +624,29 @@ export default function ElectricalSchematicCanvas({
                 </g>
               );
             })}
+
+            {/* Live Rubber-Band Draft Wire Preview */}
+            {draftOriginCoords && draftPointerWorld && (
+              <g style={{ pointerEvents: "none" }}>
+                <line
+                  x1={draftOriginCoords.x}
+                  y1={draftOriginCoords.y}
+                  x2={draftPointerWorld.x}
+                  y2={draftPointerWorld.y}
+                  stroke="#f59e0b"
+                  strokeWidth={2.2}
+                  strokeDasharray="6 4"
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={draftPointerWorld.x}
+                  cy={draftPointerWorld.y}
+                  r={4}
+                  fill="#f59e0b"
+                  fillOpacity={0.85}
+                />
+              </g>
+            )}
           </g>
         </svg>
       )}

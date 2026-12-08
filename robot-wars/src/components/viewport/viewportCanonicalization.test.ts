@@ -5,7 +5,7 @@ import {
   getPartCylinderDimensions,
   getPartBoundingExtents,
 } from "../../features/robot-builder/logic/geometryAdapters";
-import { wheelCatalogue } from "../../features/robot-builder/data/wheelCatalogue";
+import { wheelCatalogue } from "../../hardware";
 
 describe("Phase 2.4C.4.4: Viewport Consumer Canonicalization", () => {
   describe("Model Box Extent Resolution (RobotObject)", () => {

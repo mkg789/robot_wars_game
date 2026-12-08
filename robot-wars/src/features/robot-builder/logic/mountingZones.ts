@@ -1,8 +1,8 @@
 import { resolveFoundationRideHeightM } from "./geometryAdapters";
+import { getMotorCatalogue } from "../../../hardware";
 import type {
   FoundationConfig,
   MotorMountZone,
-  MotorCatalogueId,
 } from "../types/robot.types";
 
 export function generateMotorMountZones(
@@ -54,13 +54,11 @@ export function generateMotorMountZones(
     },
   ];
 
+  const acceptedMotorIds = getMotorCatalogue().map((motor) => motor.id);
+
   return positions.map((zone) => ({
     ...zone,
-    accepts: [
-      "small-dc",
-      "standard-dc",
-      "high-torque-dc",
-    ] as MotorCatalogueId[],
+    accepts: [...acceptedMotorIds],
   }));
 }
 

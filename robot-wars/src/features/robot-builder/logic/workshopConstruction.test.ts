@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { batteryCatalogue } from "../data/batteryCatalogue";
-import { controllerCatalogue } from "../data/controllerCatalogue";
-import { structuralCatalogue } from "../data/structuralCatalogue";
+import {
+  batteryCatalogue,
+  controllerCatalogue,
+  structuralCatalogue,
+} from "../../../hardware";
 import { initialParts } from "../data/initialRobot";
 import { validateRobotAssembly } from "./assemblyValidation";
 import {

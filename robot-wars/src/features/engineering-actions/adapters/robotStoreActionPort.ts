@@ -1,5 +1,5 @@
 import { useRobotStore } from "../../../store/robotStore";
-import { structuralCatalogue } from "../../robot-builder/data/structuralCatalogue";
+import { getStructuralCatalogue } from "../../../hardware";
 import {
   prepareStructuralPartReplacement,
   type MotorCatalogueId,
@@ -145,7 +145,7 @@ export function createRobotStoreActionPort(
           error: `"${target.name}" (${target.type}) cannot be replaced as a structural component.`,
         };
       }
-      const definition = structuralCatalogue.find(
+      const definition = getStructuralCatalogue().find(
         (item) => item.id === structuralId
       );
       if (!definition) {

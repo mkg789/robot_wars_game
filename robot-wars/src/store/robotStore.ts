@@ -197,6 +197,7 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
         selectedWheelWidthCm: 7,
         selectedBatteryCatalogueId: "standard-lipo",
         selectedControllerCatalogueId: "arduino-uno",
+        selectedSensorCatalogueId: "ultrasonic-hc-sr04",
         selectedStructuralCatalogueId: "structural-rail",
         selectedElectricalConnectionId: null,
         selectedElectricalPinId: null,
@@ -230,6 +231,7 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
     selectedWheelWidthCm: 7,
     selectedBatteryCatalogueId: "standard-lipo",
     selectedControllerCatalogueId: "arduino-uno",
+    selectedSensorCatalogueId: "ultrasonic-hc-sr04",
     selectedStructuralCatalogueId: "structural-rail",
     selectedElectricalConnectionId: null,
     selectedElectricalPinId: null,
@@ -337,7 +339,8 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
           stage === "structure" ||
           stage === "battery" ||
           stage === "controller" ||
-          stage === "motors";
+          stage === "motors" ||
+          stage === "sensors";
 
         return {
           stage,

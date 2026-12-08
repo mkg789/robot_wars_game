@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { foundationModels } from "../../features/robot-builder/data/foundationModels";
-import { motorCatalogue } from "../../features/robot-builder/data/motorCatalogue";
+import {
+  hardwareRegistry,
+  useFoundationModels,
+  useHardwareLibraryStatus,
+  useMotorCatalogue,
+} from "../../hardware";
 import {
   getDrivetrainAssignmentKey,
   getDrivetrainSlotCount,
@@ -46,6 +50,8 @@ import type {
   ProceduralFoundationArchitectureId,
   ProceduralFoundationConfig,
   RobotPart,
+  SensorCatalogueId,
+  SensorDefinition,
   WheelDefinition,
   WheelDimensionDraft,
 } from "../../features/robot-builder/types/robot.types";
@@ -84,6 +90,9 @@ export interface WorkshopStageRightPanelProps {
   readonly selectedControllerDefinition: ControllerDefinition | undefined;
   readonly installedController: RobotPart | undefined;
   readonly installedControllerDefinition: ControllerDefinition | undefined;
+  readonly selectedSensorCatalogueId: SensorCatalogueId | null;
+  readonly selectedSensorDefinition: SensorDefinition | undefined;
+  readonly installedSensors: RobotPart[];
   readonly performanceProfile: RobotPerformanceProfile;
   readonly stabilityProfile: RobotStabilityProfile;
   readonly inertiaProfile: RobotInertiaProfile;
@@ -116,6 +125,8 @@ export interface WorkshopStageRightPanelProps {
   readonly onRemoveBattery: () => void;
   readonly onInstallController: (id: ControllerCatalogueId) => void;
   readonly onRemoveController: () => void;
+  readonly onInstallSensor: (id: SensorCatalogueId) => void;
+  readonly onRemoveSensor: (partId: string) => void;
   readonly onSelectMountZone: (zoneId: string) => void;
   readonly onPlaceMotor: () => void;
   readonly onMountMotorToParent: (
@@ -177,6 +188,9 @@ export function WorkshopStageRightPanel({
   selectedControllerDefinition,
   installedController,
   installedControllerDefinition,
+  selectedSensorCatalogueId,
+  selectedSensorDefinition,
+  installedSensors,
   performanceProfile,
   stabilityProfile,
   inertiaProfile,
@@ -192,6 +206,8 @@ export function WorkshopStageRightPanel({
   onRemoveBattery,
   onInstallController,
   onRemoveController,
+  onInstallSensor,
+  onRemoveSensor,
   onSelectMountZone,
   onPlaceMotor,
   onMountMotorToParent,
@@ -207,6 +223,9 @@ export function WorkshopStageRightPanel({
   onApplySuggestedDrivetrainMapping,
   onFinishBuild,
 }: WorkshopStageRightPanelProps) {
+  const foundationModels = useFoundationModels();
+  const motorCatalogue = useMotorCatalogue();
+  const libraryStatus = useHardwareLibraryStatus();
   const [confirmAutoMap, setConfirmAutoMap] = useState(false);
   const [pendingDrivetrainType, setPendingDrivetrainType] =
     useState<DrivetrainType | null>(null);
@@ -909,6 +928,20 @@ export function WorkshopStageRightPanel({
   }
 
   if (stage === "controller" && foundation) {
+    const selectedControllerModule = selectedControllerDefinition
+      ? hardwareRegistry.get(selectedControllerDefinition.id)
+      : undefined;
+    const selectedControllerElecTemplate =
+      selectedControllerModule?.specs.electricalCatalogueProfile
+        ?.electricalSpecTemplate;
+    const selectedRemoteMeta = selectedControllerDefinition
+      ? libraryStatus.remoteComponentsById[selectedControllerDefinition.id]
+      : undefined;
+    const controllerInterfaces =
+      selectedControllerDefinition?.engineeringSpec?.interfaces;
+    const controllerElec =
+      selectedControllerDefinition?.engineeringSpec?.electrical;
+
     return (
       <>
         <div className="section-label">CONTROLLER SPECIFICATIONS</div>
@@ -923,7 +956,12 @@ export function WorkshopStageRightPanel({
               </span>
               <div>
                 <strong>{selectedControllerDefinition.name}</strong>
-                <small>{selectedControllerDefinition.controllerType}</small>
+                <small>
+                  {selectedControllerDefinition.controllerType}
+                  {selectedRemoteMeta
+                    ? ` · Hardware Library v${selectedRemoteMeta.version}`
+                    : ""}
+                </small>
               </div>
             </div>
             <div className="property-row">
@@ -938,6 +976,39 @@ export function WorkshopStageRightPanel({
               <span>Operating voltage</span>
               <span>{selectedControllerDefinition.operatingVoltage}</span>
             </div>
+            {controllerElec?.inputVoltageRangeV && (
+              <div className="property-row">
+                <span>VIN range</span>
+                <span>
+                  {controllerElec.inputVoltageRangeV.minV}–
+                  {controllerElec.inputVoltageRangeV.maxV}V
+                </span>
+              </div>
+            )}
+            {controllerInterfaces &&
+              (controllerInterfaces.digitalIoPins !== undefined ||
+                controllerInterfaces.pwmOutputs !== undefined ||
+                controllerInterfaces.analogInputs !== undefined) && (
+                <div className="property-row">
+                  <span>I/O (Digital / PWM / ADC)</span>
+                  <span>
+                    {controllerInterfaces.digitalIoPins ?? 0} /{" "}
+                    {controllerInterfaces.pwmOutputs ?? 0} /{" "}
+                    {controllerInterfaces.analogInputs ?? 0}
+                  </span>
+                </div>
+              )}
+            {controllerInterfaces?.supportedProtocols &&
+              controllerInterfaces.supportedProtocols.length > 0 && (
+                <div className="property-row">
+                  <span>Protocols</span>
+                  <span>
+                    {controllerInterfaces.supportedProtocols
+                      .map((p) => p.toUpperCase())
+                      .join(", ")}
+                  </span>
+                </div>
+              )}
             <div className="property-row">
               <span>Dimensions (L × W × H)</span>
               <span>
@@ -954,6 +1025,38 @@ export function WorkshopStageRightPanel({
                 })}
               </span>
             </div>
+            {selectedControllerElecTemplate &&
+              selectedControllerElecTemplate.pins.length > 0 && (
+                <div className="property-row">
+                  <span>Defined pins</span>
+                  <span>
+                    {selectedControllerElecTemplate.pins
+                      .slice(0, 6)
+                      .map((p) => p.pinName)
+                      .join(", ")}
+                    {selectedControllerElecTemplate.pins.length > 6
+                      ? ` (+${selectedControllerElecTemplate.pins.length - 6})`
+                      : ""}
+                  </span>
+                </div>
+              )}
+            {selectedControllerElecTemplate &&
+              selectedControllerElecTemplate.connectors.length > 0 && (
+                <div className="property-row">
+                  <span>Connectors</span>
+                  <span>
+                    {selectedControllerElecTemplate.connectors
+                      .map((c) => c.name)
+                      .join(", ")}
+                  </span>
+                </div>
+              )}
+            {selectedRemoteMeta &&
+              selectedRemoteMeta.unsupportedCapabilities.length > 0 && (
+                <div className="hwlib-capability-warning" role="note">
+                  {selectedRemoteMeta.unsupportedCapabilities.join(" ")}
+                </div>
+              )}
           </div>
         ) : (
           <p className="builder-intro">
@@ -998,6 +1101,100 @@ export function WorkshopStageRightPanel({
         >
           ← Back to Battery
         </button>
+      </>
+    );
+  }
+
+  if (stage === "sensors" && foundation) {
+    return (
+      <>
+        <div className="section-label">SENSOR SPECIFICATIONS</div>
+        {selectedSensorDefinition ? (
+          <div className="motor-spec-card">
+            <div className="motor-spec-title">
+              <span
+                className="motor-card-icon"
+                style={{ borderColor: selectedSensorDefinition.color }}
+              >
+                S
+              </span>
+              <div>
+                <strong>{selectedSensorDefinition.name}</strong>
+                <small>{selectedSensorDefinition.sensorType}</small>
+              </div>
+            </div>
+            <p className="builder-intro">
+              {selectedSensorDefinition.description}
+            </p>
+            <div className="property-row">
+              <span>Interface</span>
+              <span>{selectedSensorDefinition.interfaceProtocol}</span>
+            </div>
+            <div className="property-row">
+              <span>Operating voltage</span>
+              <span>{selectedSensorDefinition.operatingVoltage}</span>
+            </div>
+            <div className="property-row">
+              <span>Range / specification</span>
+              <span>{selectedSensorDefinition.rangeOrSpec}</span>
+            </div>
+            <div className="property-row">
+              <span>Dimensions (L × W × H)</span>
+              <span>
+                {formatDimensions(selectedSensorDefinition.dimensions, "mm", {
+                  decimals: 1,
+                })}
+              </span>
+            </div>
+            <div className="property-row">
+              <span>Weight</span>
+              <span>
+                {formatMass(selectedSensorDefinition.weight, "g", {
+                  decimals: 0,
+                })}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <p className="builder-intro">
+            Select a sensor from the catalogue.
+          </p>
+        )}
+
+        <button
+          className="primary-button foundation-confirm"
+          disabled={!selectedSensorDefinition}
+          onClick={() => {
+            if (selectedSensorCatalogueId) {
+              onInstallSensor(selectedSensorCatalogueId);
+            }
+          }}
+        >
+          Install Sensor
+        </button>
+
+        <div className="section-label">
+          INSTALLED SENSORS ({installedSensors.length})
+        </div>
+        {installedSensors.length > 0 ? (
+          <div className="installed-sensor-list">
+            {installedSensors.map((sensor) => (
+              <div className="installed-motor" key={sensor.id}>
+                <span>{sensor.name}</span>
+                <button
+                  type="button"
+                  className="danger-button"
+                  aria-label={`Remove ${sensor.name}`}
+                  onClick={() => onRemoveSensor(sensor.id)}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="builder-intro">No sensors installed.</p>
+        )}
       </>
     );
   }

@@ -6,9 +6,15 @@ import {
   generateMotorMountZones,
   isMountZoneInsideFoundation,
 } from "../features/robot-builder/logic/mountingZones";
-import { wheelCatalogue } from "../features/robot-builder/data/wheelCatalogue";
-import { batteryCatalogue } from "../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../features/robot-builder/data/controllerCatalogue";
+import {
+  batteryCatalogue,
+  controllerCatalogue,
+  wheelCatalogue,
+} from "../hardware";
+import {
+  exportProjectFromStore,
+  importProjectIntoStore,
+} from "./projectStoreAdapter";
 import { getWheelWorldMountTransform } from "../features/robot-builder/logic/wheelMounting";
 import { getMotorShaftMountPosition } from "../features/robot-builder/logic/mounting";
 import {
@@ -312,6 +318,98 @@ describe("robot assembly store", () => {
     expect(state.connections).toHaveLength(0);
     expect(state.hiddenPartIds).toHaveLength(0);
     expect(state.selectedId).toBeNull();
+  });
+
+  it("removes only the electrical connections attached to a removed sensor", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+    store.installController("arduino-uno");
+    store.installSensor("ultrasonic-hc-sr04");
+    store.installSensor("imu-mpu6050");
+
+    const state = useRobotStore.getState();
+    const controller = state.parts.find((part) => part.type === "Controller")!;
+    const [removedSensor, retainedSensor] = state.parts.filter(
+      (part) => part.type === "Sensor"
+    );
+    const removedWireId = state.addElectricalConnection({
+      sourcePartId: controller.id,
+      sourceInterfaceId: "ctrl-gpio-signals",
+      sourcePinId: "pin-pwm-0",
+      targetPartId: removedSensor.id,
+      targetInterfaceId: "sensor-gpio-in",
+      targetPinId: "sensor-gpio-in",
+      connectionType: "signal",
+      signalProtocol: "digital",
+      provenance: { method: "user-supplied" },
+    });
+    const retainedWireId = useRobotStore.getState().addElectricalConnection({
+      sourcePartId: controller.id,
+      sourceInterfaceId: "ctrl-gpio-signals",
+      sourcePinId: "pin-comm-bus",
+      targetPartId: retainedSensor.id,
+      targetInterfaceId: "sensor-i2c-sda",
+      targetPinId: "sensor-sda",
+      connectionType: "bus",
+      signalProtocol: "i2c",
+      provenance: { method: "user-supplied" },
+    });
+    expect(removedWireId).toBeTruthy();
+    expect(retainedWireId).toBeTruthy();
+
+    useRobotStore.getState().removeSensor(removedSensor.id);
+    const nextState = useRobotStore.getState();
+    expect(
+      nextState.electricalConnections.some(
+        (connection) =>
+          connection.sourcePartId === removedSensor.id ||
+          connection.targetPartId === removedSensor.id
+      )
+    ).toBe(false);
+    expect(
+      nextState.electricalConnections.map((connection) => connection.id)
+    ).toEqual([retainedWireId]);
+  });
+
+  it("supports sensor undo/redo and project save/load round trips", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+    store.installSensor("ultrasonic-hc-sr04");
+    store.installSensor("ultrasonic-hc-sr04");
+
+    const twoSensors = useRobotStore
+      .getState()
+      .parts.filter((part) => part.type === "Sensor");
+    expect(twoSensors).toHaveLength(2);
+    expect(twoSensors[0].position).not.toEqual(twoSensors[1].position);
+
+    store.undo();
+    expect(
+      useRobotStore.getState().parts.filter((part) => part.type === "Sensor")
+    ).toHaveLength(1);
+    store.redo();
+
+    const expectedSensorData = useRobotStore
+      .getState()
+      .parts.filter((part) => part.type === "Sensor")
+      .map((part) => ({
+        sensorCatalogueId: part.sensorCatalogueId,
+        position: part.position,
+      }));
+    const project = exportProjectFromStore();
+    useRobotStore.getState().startNewBuild();
+    expect(importProjectIntoStore(project).success).toBe(true);
+
+    const loadedSensorData = useRobotStore
+      .getState()
+      .parts.filter((part) => part.type === "Sensor")
+      .map((part) => ({
+        sensorCatalogueId: part.sensorCatalogueId,
+        position: part.position,
+      }));
+    expect(loadedSensorData).toEqual(expectedSensorData);
   });
 
   it("preserves and repositions an installed controller during foundation rebuilds", () => {

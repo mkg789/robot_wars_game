@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { batteryCatalogue } from "../../robot-builder/data/batteryCatalogue";
-import { foundationModels } from "../../robot-builder/data/foundationModels";
-import { motorCatalogue } from "../../robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../../robot-builder/data/wheelCatalogue";
+import {
+  batteryCatalogue,
+  foundationModels,
+  motorCatalogue,
+  wheelCatalogue,
+} from "../../../hardware";
 import { generateMotorMountZones } from "../../robot-builder/logic/mountingZones";
 import type {
   DrivetrainConfiguration,

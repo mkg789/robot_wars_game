@@ -4,12 +4,16 @@ import type {
   FoundationConfig,
   RobotConnection,
   RobotPart,
+  SensorCatalogueId,
 } from "../features/robot-builder/types/robot.types";
 import type { ElectricalConnection } from "../features/electrical/types/electrical.types";
-import { batteryCatalogue } from "../features/robot-builder/data/batteryCatalogue";
-import { controllerCatalogue } from "../features/robot-builder/data/controllerCatalogue";
-import { motorCatalogue } from "../features/robot-builder/data/motorCatalogue";
-import { wheelCatalogue } from "../features/robot-builder/data/wheelCatalogue";
+import {
+  useBatteryCatalogue,
+  useControllerCatalogue,
+  useMotorCatalogue,
+  useSensorCatalogue,
+  useWheelCatalogue,
+} from "../hardware";
 import { validateRobotAssembly } from "../features/robot-builder/mechanicalApi";
 import {
   getDrivetrainSlotCount,
@@ -36,6 +40,7 @@ export interface UseWorkshopDerivedStateInput {
   readonly selectedWheelMotorId: string | null;
   readonly selectedBatteryCatalogueId: string | null;
   readonly selectedControllerCatalogueId: string | null;
+  readonly selectedSensorCatalogueId: SensorCatalogueId | null;
 }
 
 /**
@@ -55,7 +60,13 @@ export function useWorkshopDerivedState({
   selectedWheelMotorId,
   selectedBatteryCatalogueId,
   selectedControllerCatalogueId,
+  selectedSensorCatalogueId,
 }: UseWorkshopDerivedStateInput) {
+  const batteryCatalogue = useBatteryCatalogue();
+  const controllerCatalogue = useControllerCatalogue();
+  const motorCatalogue = useMotorCatalogue();
+  const sensorCatalogue = useSensorCatalogue();
+  const wheelCatalogue = useWheelCatalogue();
   const hiddenPartIdSet = useMemo(() => new Set(hiddenPartIds), [hiddenPartIds]);
 
   const visibleParts = useMemo(
@@ -180,15 +191,15 @@ export function useWorkshopDerivedState({
 
   const selectedMotorDefinition = useMemo(
     () => motorCatalogue.find((motor) => motor.id === selectedMotorCatalogueId),
-    [selectedMotorCatalogueId]
+    [motorCatalogue, selectedMotorCatalogueId]
   );
   const selectedWheelDefinition = useMemo(
     () => wheelCatalogue.find((wheel) => wheel.id === selectedWheelCatalogueId),
-    [selectedWheelCatalogueId]
+    [wheelCatalogue, selectedWheelCatalogueId]
   );
   const selectedBatteryDefinition = useMemo(
     () => batteryCatalogue.find((battery) => battery.id === selectedBatteryCatalogueId),
-    [selectedBatteryCatalogueId]
+    [batteryCatalogue, selectedBatteryCatalogueId]
   );
   const installedBattery = useMemo(
     () => parts.find((part) => part.type === "Battery"),
@@ -199,14 +210,14 @@ export function useWorkshopDerivedState({
       batteryCatalogue.find(
         (battery) => battery.id === installedBattery?.batteryCatalogueId
       ),
-    [installedBattery]
+    [batteryCatalogue, installedBattery]
   );
   const selectedControllerDefinition = useMemo(
     () =>
       controllerCatalogue.find(
         (controller) => controller.id === selectedControllerCatalogueId
       ),
-    [selectedControllerCatalogueId]
+    [controllerCatalogue, selectedControllerCatalogueId]
   );
   const installedController = useMemo(
     () => parts.find((part) => part.type === "Controller"),
@@ -217,7 +228,15 @@ export function useWorkshopDerivedState({
       controllerCatalogue.find(
         (controller) => controller.id === installedController?.controllerCatalogueId
       ),
-    [installedController]
+    [controllerCatalogue, installedController]
+  );
+  const selectedSensorDefinition = useMemo(
+    () => sensorCatalogue.find((item) => item.id === selectedSensorCatalogueId),
+    [sensorCatalogue, selectedSensorCatalogueId]
+  );
+  const installedSensors = useMemo(
+    () => parts.filter((part) => part.type === "Sensor"),
+    [parts]
   );
 
   const selectedWheelMotor = useMemo(
@@ -229,7 +248,7 @@ export function useWorkshopDerivedState({
       motorCatalogue.find(
         (motor) => motor.id === selectedWheelMotor?.motorCatalogueId
       ),
-    [selectedWheelMotor]
+    [motorCatalogue, selectedWheelMotor]
   );
   const selectedMotorWheel = selectedWheelMotor
     ? wheelByMotorId.get(selectedWheelMotor.id)
@@ -330,6 +349,8 @@ export function useWorkshopDerivedState({
     selectedControllerDefinition,
     installedController,
     installedControllerDefinition,
+    selectedSensorDefinition,
+    installedSensors,
     selectedWheelMotor,
     selectedWheelMotorDefinition,
     selectedMotorWheel,

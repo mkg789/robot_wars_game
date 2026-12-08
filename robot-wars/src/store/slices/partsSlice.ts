@@ -4,7 +4,7 @@ import type {
   RobotConnection,
   FoundationConfig,
 } from "../../features/robot-builder/types/robot.types";
-import { structuralCatalogue } from "../../features/robot-builder/data/structuralCatalogue";
+import { getStructuralCatalogue } from "../../hardware";
 import {
   getMotorShaftMountOffset,
   getWheelRelativeMountPositionForWidth,
@@ -912,12 +912,12 @@ export function createPartsSlice(
     },
 
     selectStructuralCatalogueItem: (structuralId) => {
-      if (!structuralCatalogue.some((item) => item.id === structuralId)) return;
+      if (!getStructuralCatalogue().some((item) => item.id === structuralId)) return;
       set({ selectedStructuralCatalogueId: structuralId });
     },
 
     addStructuralPart: (structuralId, options) => {
-      const definition = structuralCatalogue.find(
+      const definition = getStructuralCatalogue().find(
         (item) => item.id === structuralId
       );
       if (!definition) return null;
@@ -1023,7 +1023,7 @@ export function createPartsSlice(
     },
 
     replaceStructuralPart: (partId, structuralId) => {
-      const definition = structuralCatalogue.find(
+      const definition = getStructuralCatalogue().find(
         (item) => item.id === structuralId
       );
       if (!definition) return false;

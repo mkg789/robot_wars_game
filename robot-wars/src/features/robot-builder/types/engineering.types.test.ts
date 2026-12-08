@@ -15,8 +15,8 @@ import type {
   WheelDefinition,
   BatteryDefinition,
   ControllerDefinition,
+  FoundationModel,
 } from "./robot.types";
-import type { FoundationModel } from "../data/foundationModels";
 
 describe("Phase 3.1 — Engineering Specification Types", () => {
   describe("Discriminated Union & Category Integrity", () => {

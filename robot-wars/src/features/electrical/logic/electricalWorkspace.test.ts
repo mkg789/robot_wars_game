@@ -6,7 +6,7 @@ import {
   ELECTRICAL_CATALOGUE_CATEGORY_LABELS,
   electricalCatalogue,
   getElectricalCatalogueItem,
-} from "../data/electricalCatalogue";
+} from "../../../hardware";
 import { resolvePartElectricalSpec } from "./electricalComponentAdapters";
 import { computeElectricalSchematicLayout } from "./electricalSchematicLayout";
 import { validateElectricalAssembly } from "./electricalValidation";

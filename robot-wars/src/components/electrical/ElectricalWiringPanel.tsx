@@ -8,6 +8,7 @@ import type {
   ElectricalConnectionKind,
   ElectricalConnectorCategory,
   ElectricalConnectorSpec,
+  ElectricalInterfaceSpec,
   ElectricalSignalType,
 } from "../../features/electrical/types/electrical.types";
 import type { RobotPart } from "../../features/robot-builder/types/robot.types";
@@ -102,12 +103,65 @@ function suggestConnectionKind(
   ) {
     return "power";
   }
-  const sigs = srcIface?.supportedSignals ?? dstIface?.supportedSignals ?? [];
-  if (sigs.includes("i2c") || sigs.includes("spi") || sigs.includes("can") || sigs.includes("uart")) {
+
+  const srcSigs = srcIface?.supportedSignals ?? [];
+  const dstSigs = dstIface?.supportedSignals ?? [];
+  const sigs =
+    srcSigs.length > 0 && dstSigs.length > 0
+      ? srcSigs.filter((s) => dstSigs.includes(s))
+      : srcSigs.length > 0
+        ? srcSigs
+        : dstSigs;
+
+  if (
+    sigs.includes("i2c") ||
+    sigs.includes("spi") ||
+    sigs.includes("can") ||
+    sigs.includes("uart")
+  ) {
     return "bus";
   }
   if (sigs.includes("pwm")) return "pwm";
   return "signal";
+}
+
+function resolveEndpointLabel(
+  spec: ElectricalComponentSpec | undefined,
+  interfaceId: string,
+  pinId?: string
+): string {
+  if (pinId) {
+    const pin = spec?.pins.find((p) => p.pinId === pinId);
+    if (pin) return pin.pinName;
+  }
+  const iface = spec?.interfaces.find((i) => i.interfaceId === interfaceId);
+  return iface?.name ?? pinId ?? interfaceId;
+}
+
+function buildConnectorSpec(
+  partId: string,
+  iface: ElectricalInterfaceSpec | undefined,
+  spec: ElectricalComponentSpec | undefined,
+  connectorType: ElectricalConnectorCategory
+): ElectricalConnectorSpec {
+  const pinIds = iface?.pinIds ?? [];
+  const pinDefinitions = pinIds.map((pid, idx) => {
+    const pin = spec?.pins.find((p) => p.pinId === pid);
+    return {
+      pinNumber: pin?.pinNumber ?? idx + 1,
+      pinId: pid,
+      label: pin?.pinName ?? pid,
+    };
+  });
+
+  return {
+    connectorId: `conn-${partId}-${iface?.interfaceId ?? "iface"}-${connectorType}`,
+    connectorType,
+    name: `${connectorType.toUpperCase()} Termination`,
+    pinCount: Math.max(pinDefinitions.length, 2),
+    pinDefinitions,
+    provenance: { method: "user-supplied" },
+  };
 }
 
 export default function ElectricalWiringPanel({
@@ -129,9 +183,10 @@ export default function ElectricalWiringPanel({
   const [connFilter, setConnFilter] = useState<
     "all" | "power" | "ground" | "signal" | "issues"
   >("all");
-  const [connectorPickerTarget, setConnectorPickerTarget] = useState<
-    ElectricalConnectorCategory
-  >("dupont-header");
+  const [connectorPickerTarget, setConnectorPickerTarget] =
+    useState<ElectricalConnectorCategory>("dupont-header");
+  const [showOptionalWireFields, setShowOptionalWireFields] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const electricalEntries = useMemo(
     () =>
@@ -184,6 +239,9 @@ export default function ElectricalWiringPanel({
     ? dstSpec?.connectors.find((c) => c.connectorId === dstIface.connectorId)
     : undefined;
 
+  const isSelfConnection =
+    Boolean(draft.sourcePartId) && draft.sourcePartId === draft.targetPartId;
+
   const liveCompatibility = useMemo(() => {
     if (!srcSpec || !srcIface || !dstSpec || !dstIface) return null;
     return evaluateElectricalCompatibility({
@@ -199,14 +257,25 @@ export default function ElectricalWiringPanel({
         ? (draft.signalProtocol as ElectricalSignalType)
         : undefined,
     });
-  }, [srcSpec, srcIface, dstSpec, dstIface, srcPin, dstPin, srcConnSpec, dstConnSpec, draft.signalProtocol]);
+  }, [
+    srcSpec,
+    srcIface,
+    dstSpec,
+    dstIface,
+    srcPin,
+    dstPin,
+    srcConnSpec,
+    dstConnSpec,
+    draft.signalProtocol,
+  ]);
 
   const filteredConnections = useMemo(() => {
     const q = connSearch.trim().toLowerCase();
     return electricalConnections.filter((conn) => {
       const compat = connectionResults[conn.id];
       if (connFilter === "power" && conn.connectionType !== "power") return false;
-      if (connFilter === "ground" && conn.connectionType !== "ground") return false;
+      if (connFilter === "ground" && conn.connectionType !== "ground")
+        return false;
       if (
         connFilter === "signal" &&
         conn.connectionType !== "signal" &&
@@ -233,14 +302,46 @@ export default function ElectricalWiringPanel({
         (conn.signalProtocol ?? "").toLowerCase().includes(q)
       );
     });
-  }, [electricalConnections, connectionResults, connFilter, connSearch, partById]);
+  }, [
+    electricalConnections,
+    connectionResults,
+    connFilter,
+    connSearch,
+    partById,
+  ]);
 
   const selectedConn = electricalConnections.find(
     (c) => c.id === selectedConnectionId
   );
+  const selectedSrcSpec = selectedConn
+    ? specByPartId.get(selectedConn.sourcePartId)
+    : undefined;
+  const selectedDstSpec = selectedConn
+    ? specByPartId.get(selectedConn.targetPartId)
+    : undefined;
+  const selectedSrcIface = selectedSrcSpec?.interfaces.find(
+    (i) => i.interfaceId === selectedConn?.sourceInterfaceId
+  );
+  const selectedDstIface = selectedDstSpec?.interfaces.find(
+    (i) => i.interfaceId === selectedConn?.targetInterfaceId
+  );
+
+  const handleSwapEndpoints = () => {
+    setCreateError(null);
+    onDraftChange({
+      sourcePartId: draft.targetPartId,
+      sourceInterfaceId: draft.targetInterfaceId,
+      sourcePinId: draft.targetPinId,
+      targetPartId: draft.sourcePartId,
+      targetInterfaceId: draft.sourceInterfaceId,
+      targetPinId: draft.sourcePinId,
+    });
+  };
 
   const handleCreate = () => {
-    if (!srcSpec || !srcIface || !dstSpec || !dstIface) return;
+    if (!srcSpec || !srcIface || !dstSpec || !dstIface || isSelfConnection) {
+      return;
+    }
     const gaugeNum = Number(draft.wireGaugeAwg);
     const createdId = onCreateConnection({
       sourcePartId: draft.sourcePartId,
@@ -258,7 +359,7 @@ export default function ElectricalWiringPanel({
           ? {
               wireGaugeAwg:
                 Number.isFinite(gaugeNum) && gaugeNum > 0 ? gaugeNum : undefined,
-              color: draft.wireColor || undefined,
+              color: draft.wireColor.trim() || undefined,
             }
           : undefined,
       notes: draft.notes.trim() || undefined,
@@ -269,9 +370,29 @@ export default function ElectricalWiringPanel({
       validationStatus: liveCompatibility?.status,
     });
     if (createdId) {
+      setCreateError(null);
       onSelectConnection(createdId);
       onDraftChange({ notes: "" });
+    } else {
+      setCreateError(
+        "Could not create connection (duplicate wire or invalid endpoints)."
+      );
     }
+  };
+
+  const clearConnectionFilters = () => {
+    setConnSearch("");
+    setConnFilter("all");
+  };
+
+  const renderPinOptionLabel = (
+    partId: string,
+    spec: ElectricalComponentSpec | null | undefined,
+    pid: string
+  ) => {
+    const pin = spec?.pins.find((p) => p.pinId === pid);
+    const count = pinUsageCounts.get(`${partId}:${pid}`) ?? 0;
+    return `${pin?.pinName ?? pid} ${count === 0 ? "[Free]" : `[Wired ×${count}]`}`;
   };
 
   return (
@@ -281,7 +402,8 @@ export default function ElectricalWiringPanel({
 
       {electricalEntries.length < 2 ? (
         <p className="builder-intro">
-          Install at least two electrical components to wire connections between endpoints.
+          Install at least two electrical components to wire connections between
+          endpoints.
         </p>
       ) : (
         <div className="electrical-builder-form">
@@ -291,6 +413,7 @@ export default function ElectricalWiringPanel({
               aria-label="Source component"
               value={draft.sourcePartId}
               onChange={(e) => {
+                setCreateError(null);
                 const nextPartId = e.target.value;
                 const nextSpec = specByPartId.get(nextPartId) ?? null;
                 const nextIface = nextSpec?.interfaces[0];
@@ -306,6 +429,7 @@ export default function ElectricalWiringPanel({
                   sourceInterfaceId: nextIface?.interfaceId ?? "",
                   sourcePinId: nextPinId,
                   connectionType: suggested,
+                  signalProtocol: "",
                 });
               }}
             >
@@ -322,6 +446,7 @@ export default function ElectricalWiringPanel({
                 aria-label="Source interface"
                 value={draft.sourceInterfaceId}
                 onChange={(e) => {
+                  setCreateError(null);
                   const nextIfaceId = e.target.value;
                   const iface = srcSpec.interfaces.find(
                     (i) => i.interfaceId === nextIfaceId
@@ -336,6 +461,7 @@ export default function ElectricalWiringPanel({
                     sourceInterfaceId: nextIfaceId,
                     sourcePinId: iface?.pinIds[0] ?? "",
                     connectionType: suggested,
+                    signalProtocol: "",
                   });
                 }}
               >
@@ -352,28 +478,41 @@ export default function ElectricalWiringPanel({
               <select
                 aria-label="Source pin"
                 value={draft.sourcePinId}
-                onChange={(e) => onDraftChange({ sourcePinId: e.target.value })}
+                onChange={(e) => {
+                  setCreateError(null);
+                  onDraftChange({ sourcePinId: e.target.value });
+                }}
               >
                 <option value="">Interface default (any pin)</option>
-                {srcIface.pinIds.map((pid) => {
-                  const p = srcSpec?.pins.find((pin) => pin.pinId === pid);
-                  const count = pinUsageCounts.get(`${draft.sourcePartId}:${pid}`) ?? 0;
-                  return (
-                    <option key={pid} value={pid}>
-                      {p?.pinName ?? pid} {count === 0 ? "[Free]" : `[Wired ×${count}]`}
-                    </option>
-                  );
-                })}
+                {srcIface.pinIds.map((pid) => (
+                  <option key={pid} value={pid}>
+                    {renderPinOptionLabel(draft.sourcePartId, srcSpec, pid)}
+                  </option>
+                ))}
               </select>
             )}
           </div>
 
+          {(draft.sourcePartId || draft.targetPartId) && (
+            <button
+              type="button"
+              className="top-button"
+              onClick={handleSwapEndpoints}
+              title="Swap source and destination endpoints"
+            >
+              ⇅ Swap Source ↔ Target
+            </button>
+          )}
+
           <div className="electrical-endpoint-group">
-            <small className="electrical-step-label">2. DESTINATION ENDPOINT</small>
+            <small className="electrical-step-label">
+              2. DESTINATION ENDPOINT
+            </small>
             <select
               aria-label="Target component"
               value={draft.targetPartId}
               onChange={(e) => {
+                setCreateError(null);
                 const nextPartId = e.target.value;
                 const nextSpec = specByPartId.get(nextPartId) ?? null;
                 const nextIface = nextSpec?.interfaces[0];
@@ -389,6 +528,7 @@ export default function ElectricalWiringPanel({
                   targetInterfaceId: nextIface?.interfaceId ?? "",
                   targetPinId: nextPinId,
                   connectionType: suggested,
+                  signalProtocol: "",
                 });
               }}
             >
@@ -405,6 +545,7 @@ export default function ElectricalWiringPanel({
                 aria-label="Target interface"
                 value={draft.targetInterfaceId}
                 onChange={(e) => {
+                  setCreateError(null);
                   const nextIfaceId = e.target.value;
                   const iface = dstSpec.interfaces.find(
                     (i) => i.interfaceId === nextIfaceId
@@ -419,6 +560,7 @@ export default function ElectricalWiringPanel({
                     targetInterfaceId: nextIfaceId,
                     targetPinId: iface?.pinIds[0] ?? "",
                     connectionType: suggested,
+                    signalProtocol: "",
                   });
                 }}
               >
@@ -435,24 +577,25 @@ export default function ElectricalWiringPanel({
               <select
                 aria-label="Target pin"
                 value={draft.targetPinId}
-                onChange={(e) => onDraftChange({ targetPinId: e.target.value })}
+                onChange={(e) => {
+                  setCreateError(null);
+                  onDraftChange({ targetPinId: e.target.value });
+                }}
               >
                 <option value="">Interface default (any pin)</option>
-                {dstIface.pinIds.map((pid) => {
-                  const p = dstSpec?.pins.find((pin) => pin.pinId === pid);
-                  const count = pinUsageCounts.get(`${draft.targetPartId}:${pid}`) ?? 0;
-                  return (
-                    <option key={pid} value={pid}>
-                      {p?.pinName ?? pid} {count === 0 ? "[Free]" : `[Wired ×${count}]`}
-                    </option>
-                  );
-                })}
+                {dstIface.pinIds.map((pid) => (
+                  <option key={pid} value={pid}>
+                    {renderPinOptionLabel(draft.targetPartId, dstSpec, pid)}
+                  </option>
+                ))}
               </select>
             )}
           </div>
 
           <div className="electrical-endpoint-group">
-            <small className="electrical-step-label">3. WIRE CONFIGURATION</small>
+            <small className="electrical-step-label">
+              3. WIRE CONFIGURATION
+            </small>
             <div className="electrical-meta-grid">
               <label className="inspector-inline-field">
                 <span>Kind</span>
@@ -461,7 +604,8 @@ export default function ElectricalWiringPanel({
                   value={draft.connectionType}
                   onChange={(e) =>
                     onDraftChange({
-                      connectionType: e.target.value as ElectricalConnectionKind,
+                      connectionType: e.target
+                        .value as ElectricalConnectionKind,
                     })
                   }
                 >
@@ -477,7 +621,9 @@ export default function ElectricalWiringPanel({
                 <select
                   aria-label="Signal protocol"
                   value={draft.signalProtocol}
-                  onChange={(e) => onDraftChange({ signalProtocol: e.target.value })}
+                  onChange={(e) =>
+                    onDraftChange({ signalProtocol: e.target.value })
+                  }
                 >
                   <option value="">Auto / None</option>
                   {PROTOCOL_CHOICES.map((proto) => (
@@ -489,39 +635,65 @@ export default function ElectricalWiringPanel({
               </label>
             </div>
 
-            <div className="electrical-meta-grid">
-              <label className="inspector-inline-field">
-                <span>Gauge (AWG)</span>
-                <input
-                  type="number"
-                  min={8}
-                  max={32}
-                  placeholder="e.g. 22"
-                  value={draft.wireGaugeAwg}
-                  onChange={(e) => onDraftChange({ wireGaugeAwg: e.target.value })}
-                />
-              </label>
-              <label className="inspector-inline-field">
-                <span>Color</span>
+            <button
+              type="button"
+              className="top-button"
+              aria-expanded={showOptionalWireFields}
+              onClick={() => setShowOptionalWireFields((prev) => !prev)}
+            >
+              {showOptionalWireFields
+                ? "Hide Wire Metadata (AWG / Color / Notes)"
+                : "Wire Metadata (AWG / Color / Notes)"}
+            </button>
+
+            {showOptionalWireFields && (
+              <>
+                <div className="electrical-meta-grid">
+                  <label className="inspector-inline-field">
+                    <span>Gauge (AWG)</span>
+                    <input
+                      type="number"
+                      min={8}
+                      max={32}
+                      placeholder="e.g. 22"
+                      value={draft.wireGaugeAwg}
+                      onChange={(e) =>
+                        onDraftChange({ wireGaugeAwg: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="inspector-inline-field">
+                    <span>Color</span>
+                    <input
+                      type="text"
+                      placeholder="Red / Black"
+                      value={draft.wireColor}
+                      onChange={(e) =>
+                        onDraftChange({ wireColor: e.target.value })
+                      }
+                    />
+                  </label>
+                </div>
+
                 <input
                   type="text"
-                  placeholder="Red / Black"
-                  value={draft.wireColor}
-                  onChange={(e) => onDraftChange({ wireColor: e.target.value })}
+                  aria-label="Connection note"
+                  className="electrical-search-input"
+                  placeholder="Connection note (optional)..."
+                  value={draft.notes}
+                  onChange={(e) => onDraftChange({ notes: e.target.value })}
                 />
-              </label>
-            </div>
-
-            <input
-              type="text"
-              className="electrical-search-input"
-              placeholder="Connection note (optional)..."
-              value={draft.notes}
-              onChange={(e) => onDraftChange({ notes: e.target.value })}
-            />
+              </>
+            )}
           </div>
 
-          {liveCompatibility && (
+          {isSelfConnection && (
+            <p role="alert" className="workshop-compat-hint" style={{ color: "#f87171" }}>
+              Source and destination cannot be the same component.
+            </p>
+          )}
+
+          {liveCompatibility && !isSelfConnection && (
             <div
               className={`workshop-subsystem-card ${
                 liveCompatibility.status === "incompatible"
@@ -545,10 +717,18 @@ export default function ElectricalWiringPanel({
             </div>
           )}
 
+          {createError && (
+            <p role="alert" className="workshop-compat-hint" style={{ color: "#f87171" }}>
+              {createError}
+            </p>
+          )}
+
           <button
             type="button"
             className="build-button"
-            disabled={!srcSpec || !srcIface || !dstSpec || !dstIface}
+            disabled={
+              !srcSpec || !srcIface || !dstSpec || !dstIface || isSelfConnection
+            }
             onClick={handleCreate}
           >
             + Create Electrical Connection
@@ -570,7 +750,10 @@ export default function ElectricalWiringPanel({
         onChange={(e) => setConnSearch(e.target.value)}
       />
 
-      <div className="workshop-filter-chips" style={{ marginTop: 6, marginBottom: 8 }}>
+      <div
+        className="workshop-filter-chips"
+        style={{ marginTop: 6, marginBottom: 8 }}
+      >
         {(
           [
             { id: "all", label: `All (${electricalConnections.length})` },
@@ -583,6 +766,7 @@ export default function ElectricalWiringPanel({
           <button
             key={tab.id}
             type="button"
+            aria-pressed={connFilter === tab.id}
             className={`workshop-chip ${connFilter === tab.id ? "active" : ""}`}
             onClick={() => setConnFilter(tab.id)}
           >
@@ -592,25 +776,52 @@ export default function ElectricalWiringPanel({
       </div>
 
       {filteredConnections.length === 0 ? (
-        <p className="builder-intro">No electrical connections match the active filter.</p>
+        <div className="builder-intro">
+          <p>No electrical connections match the active filter.</p>
+          {(connSearch || connFilter !== "all") && (
+            <button
+              type="button"
+              className="top-button"
+              onClick={clearConnectionFilters}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       ) : (
         <div className="workshop-compat-checks">
           {filteredConnections.map((conn) => {
-            const srcName = partById.get(conn.sourcePartId)?.name ?? conn.sourcePartId;
-            const dstName = partById.get(conn.targetPartId)?.name ?? conn.targetPartId;
+            const srcName =
+              partById.get(conn.sourcePartId)?.name ?? conn.sourcePartId;
+            const dstName =
+              partById.get(conn.targetPartId)?.name ?? conn.targetPartId;
+            const srcLabel = resolveEndpointLabel(
+              specByPartId.get(conn.sourcePartId),
+              conn.sourceInterfaceId,
+              conn.sourcePinId
+            );
+            const dstLabel = resolveEndpointLabel(
+              specByPartId.get(conn.targetPartId),
+              conn.targetInterfaceId,
+              conn.targetPinId
+            );
             const compat = connectionResults[conn.id];
             const statusClass =
               compat?.status === "incompatible"
                 ? "fail"
                 : compat?.status === "compatible-with-warnings"
                   ? "warn"
-                  : "pass";
+                  : compat?.status === "unknown"
+                    ? "unknown"
+                    : "pass";
             const isSelected = selectedConnectionId === conn.id;
 
             return (
               <div
                 key={conn.id}
-                className={`electrical-conn-row ${statusClass} ${isSelected ? "selected" : ""}`}
+                className={`electrical-conn-row ${statusClass} ${
+                  isSelected ? "selected" : ""
+                }`}
               >
                 <button
                   type="button"
@@ -621,8 +832,7 @@ export default function ElectricalWiringPanel({
                     [{conn.connectionType.toUpperCase()}] {srcName} → {dstName}
                   </strong>
                   <small className="workshop-compat-hint">
-                    {conn.sourcePinId ?? conn.sourceInterfaceId} →{" "}
-                    {conn.targetPinId ?? conn.targetInterfaceId}
+                    {srcLabel} → {dstLabel}
                     {conn.wireMetadata?.wireGaugeAwg
                       ? ` · ${conn.wireMetadata.wireGaugeAwg} AWG`
                       : ""}
@@ -634,6 +844,7 @@ export default function ElectricalWiringPanel({
                   className="sim-clear-selection-btn"
                   onClick={() => onRemoveConnection(conn.id)}
                   title="Remove connection"
+                  aria-label={`Unwire ${srcName} to ${dstName}`}
                 >
                   Unwire
                 </button>
@@ -696,7 +907,9 @@ export default function ElectricalWiringPanel({
                     wireMetadata: {
                       ...selectedConn.wireMetadata,
                       wireGaugeAwg:
-                        e.target.value && Number.isFinite(val) ? val : undefined,
+                        e.target.value && Number.isFinite(val) && val > 0
+                          ? val
+                          : undefined,
                     },
                   });
                 }}
@@ -705,64 +918,60 @@ export default function ElectricalWiringPanel({
           </div>
 
           {/* Pin Reassignment */}
-          {(() => {
-            const sSpec = specByPartId.get(selectedConn.sourcePartId);
-            const dSpec = specByPartId.get(selectedConn.targetPartId);
-            const sIface = sSpec?.interfaces.find(
-              (i) => i.interfaceId === selectedConn.sourceInterfaceId
-            );
-            const dIface = dSpec?.interfaces.find(
-              (i) => i.interfaceId === selectedConn.targetInterfaceId
-            );
-            return (
-              <div className="electrical-meta-grid" style={{ marginTop: 6 }}>
-                {sIface && sIface.pinIds.length > 0 && (
-                  <label className="inspector-inline-field">
-                    <span>Source Pin</span>
-                    <select
-                      value={selectedConn.sourcePinId ?? ""}
-                      onChange={(e) =>
-                        onAssignPin(
-                          selectedConn.id,
-                          "source",
-                          e.target.value || undefined
-                        )
-                      }
-                    >
-                      <option value="">Default</option>
-                      {sIface.pinIds.map((pid) => (
-                        <option key={pid} value={pid}>
-                          {sSpec?.pins.find((p) => p.pinId === pid)?.pinName ?? pid}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {dIface && dIface.pinIds.length > 0 && (
-                  <label className="inspector-inline-field">
-                    <span>Target Pin</span>
-                    <select
-                      value={selectedConn.targetPinId ?? ""}
-                      onChange={(e) =>
-                        onAssignPin(
-                          selectedConn.id,
-                          "target",
-                          e.target.value || undefined
-                        )
-                      }
-                    >
-                      <option value="">Default</option>
-                      {dIface.pinIds.map((pid) => (
-                        <option key={pid} value={pid}>
-                          {dSpec?.pins.find((p) => p.pinId === pid)?.pinName ?? pid}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-            );
-          })()}
+          <div className="electrical-meta-grid" style={{ marginTop: 6 }}>
+            {selectedSrcIface && selectedSrcIface.pinIds.length > 0 && (
+              <label className="inspector-inline-field">
+                <span>Source Pin</span>
+                <select
+                  value={selectedConn.sourcePinId ?? ""}
+                  onChange={(e) =>
+                    onAssignPin(
+                      selectedConn.id,
+                      "source",
+                      e.target.value || undefined
+                    )
+                  }
+                >
+                  <option value="">Default</option>
+                  {selectedSrcIface.pinIds.map((pid) => (
+                    <option key={pid} value={pid}>
+                      {renderPinOptionLabel(
+                        selectedConn.sourcePartId,
+                        selectedSrcSpec,
+                        pid
+                      )}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {selectedDstIface && selectedDstIface.pinIds.length > 0 && (
+              <label className="inspector-inline-field">
+                <span>Target Pin</span>
+                <select
+                  value={selectedConn.targetPinId ?? ""}
+                  onChange={(e) =>
+                    onAssignPin(
+                      selectedConn.id,
+                      "target",
+                      e.target.value || undefined
+                    )
+                  }
+                >
+                  <option value="">Default</option>
+                  {selectedDstIface.pinIds.map((pid) => (
+                    <option key={pid} value={pid}>
+                      {renderPinOptionLabel(
+                        selectedConn.targetPartId,
+                        selectedDstSpec,
+                        pid
+                      )}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
 
           {/* Inline Connector Termination Assignment */}
           <div className="electrical-meta-grid" style={{ marginTop: 6 }}>
@@ -783,31 +992,49 @@ export default function ElectricalWiringPanel({
                 ))}
               </select>
             </label>
-            <button
-              type="button"
-              className="top-button"
-              style={{ alignSelf: "end" }}
-              onClick={() => {
-                onAssignConnector(
-                  selectedConn.targetPartId,
-                  selectedConn.targetInterfaceId,
-                  {
-                    connectorId: `conn-${selectedConn.targetPartId}-${connectorPickerTarget}`,
-                    connectorType: connectorPickerTarget,
-                    name: `${connectorPickerTarget.toUpperCase()} Termination`,
-                    pinCount: 2,
-                    pinDefinitions: [],
-                    provenance: { method: "user-supplied" },
-                  }
-                );
-              }}
-            >
-              Apply to Target
-            </button>
+            <div className="electrical-quick-nav" style={{ alignSelf: "end" }}>
+              <button
+                type="button"
+                className="top-button"
+                onClick={() =>
+                  onAssignConnector(
+                    selectedConn.sourcePartId,
+                    selectedConn.sourceInterfaceId,
+                    buildConnectorSpec(
+                      selectedConn.sourcePartId,
+                      selectedSrcIface,
+                      selectedSrcSpec,
+                      connectorPickerTarget
+                    )
+                  )
+                }
+              >
+                Source
+              </button>
+              <button
+                type="button"
+                className="top-button"
+                onClick={() =>
+                  onAssignConnector(
+                    selectedConn.targetPartId,
+                    selectedConn.targetInterfaceId,
+                    buildConnectorSpec(
+                      selectedConn.targetPartId,
+                      selectedDstIface,
+                      selectedDstSpec,
+                      connectorPickerTarget
+                    )
+                  )
+                }
+              >
+                Target
+              </button>
+            </div>
           </div>
 
           <input
             type="text"
+            aria-label="Selected connection notes"
             className="electrical-search-input"
             style={{ marginTop: 6 }}
             placeholder="Wire notes..."

@@ -22,6 +22,7 @@ import type {
   WheelDimensionDraft,
   BatteryCatalogueId,
   ControllerCatalogueId,
+  SensorCatalogueId,
   DrivetrainAssignment,
   DrivetrainConfiguration,
   DrivetrainSide,
@@ -226,6 +227,7 @@ export type RobotStore = {
   selectedWheelWidthCm: number;
   selectedBatteryCatalogueId: BatteryCatalogueId | null;
   selectedControllerCatalogueId: ControllerCatalogueId | null;
+  selectedSensorCatalogueId: SensorCatalogueId | null;
   selectedStructuralCatalogueId: StructuralCatalogueId | null;
   lastReplacementWarning: string | null;
   clearReplacementWarning: () => void;
@@ -259,6 +261,9 @@ export type RobotStore = {
   ) => void;
   installController: (controllerId: ControllerCatalogueId) => void;
   removeController: () => void;
+  selectSensorCatalogueItem: (sensorId: SensorCatalogueId) => void;
+  installSensor: (sensorId: SensorCatalogueId) => void;
+  removeSensor: (partId: string) => void;
   selectMotorCatalogueItem: (motorId: MotorCatalogueId) => void;
   selectMountZone: (zoneId: string) => void;
   placeMotor: () => void;
@@ -422,6 +427,9 @@ export type DrivetrainSliceKeys =
   | "selectControllerCatalogueItem"
   | "installController"
   | "removeController"
+  | "selectSensorCatalogueItem"
+  | "installSensor"
+  | "removeSensor"
   | "finishBuild";
 
 export type ElectricalSliceKeys =
