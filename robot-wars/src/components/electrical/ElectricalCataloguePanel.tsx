@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import {
   ELECTRICAL_CATALOGUE_CATEGORY_LABELS,
+  hardwareRegistry,
   useElectricalCatalogue,
+  useHardwareLibraryStatus,
 } from "../../hardware";
 import { HardwareLibraryStatusBadge } from "../workshop/HardwareLibraryStatusBadge";
 import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
@@ -147,6 +149,7 @@ export default function ElectricalCataloguePanel({
   onRemovePart,
 }: ElectricalCataloguePanelProps) {
   const electricalCatalogue = useElectricalCatalogue();
+  const libraryStatus = useHardwareLibraryStatus();
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<
     "all" | ElectricalCatalogueCategory
@@ -426,6 +429,10 @@ export default function ElectricalCataloguePanel({
             filteredCatalogue.map((item) => {
               const isDetailsOpen = expandedDetailsId === item.id;
               const tpl = item.electricalSpecTemplate;
+              const registeredModule = hardwareRegistry.get(item.id);
+              const remoteMeta = registeredModule
+                ? libraryStatus.remoteComponentsById[registeredModule.id]
+                : undefined;
 
               return (
                 <article key={item.id} className="ecp-card">
@@ -446,6 +453,11 @@ export default function ElectricalCataloguePanel({
                       <span className="ecp-pill ecp-pill-muted">
                         {tpl.pins.length} pins
                       </span>
+                      {remoteMeta && (
+                        <span className="ecp-pill ecp-pill-muted">
+                          v{remoteMeta.version}
+                        </span>
+                      )}
                     </div>
                   </header>
 
@@ -514,6 +526,12 @@ export default function ElectricalCataloguePanel({
                           {tpl.unknownFields.join(", ")}
                         </div>
                       )}
+                      {remoteMeta &&
+                        remoteMeta.unsupportedCapabilities.length > 0 && (
+                          <div className="hwlib-capability-warning" role="note">
+                            {remoteMeta.unsupportedCapabilities.join(" ")}
+                          </div>
+                        )}
                       {item.datasheetUrl && (
                         <a
                           className="ecp-datasheet-link"

@@ -818,6 +818,12 @@ export function validateCanonicalComponentPayload(
           if (!isPositiveInt(conn.pinCount)) {
             errors.push(`electrical.connectors[${index}].pinCount must be a positive integer.`);
           }
+          if (conn.pitchMm !== undefined && !isPositiveFinite(conn.pitchMm)) {
+            errors.push(`electrical.connectors[${index}].pitchMm must be positive.`);
+          }
+          if (conn.positionM !== undefined && !isNumberTuple(conn.positionM, 3)) {
+            errors.push(`electrical.connectors[${index}].positionM must be [x, y, z].`);
+          }
         });
       }
     }
@@ -864,6 +870,41 @@ export function validateCanonicalComponentPayload(
             !pin.signalTypes.every((sig) => typeof sig === "string" && SIGNAL_TYPE_SET.has(sig))
           ) {
             errors.push(`electrical.pins[${index}].signalTypes contains invalid signals.`);
+          }
+          if (pin.supportedVoltage !== undefined) {
+            if (!isRecord(pin.supportedVoltage)) {
+              errors.push(`electrical.pins[${index}].supportedVoltage must be an object.`);
+            } else {
+              const sv = pin.supportedVoltage;
+              if (sv.nominalV !== undefined && !isNonNegativeFinite(sv.nominalV)) {
+                errors.push(`electrical.pins[${index}].supportedVoltage.nominalV must be non-negative.`);
+              }
+              if (sv.minV !== undefined && !isNonNegativeFinite(sv.minV)) {
+                errors.push(`electrical.pins[${index}].supportedVoltage.minV must be non-negative.`);
+              }
+              if (sv.maxV !== undefined && !isNonNegativeFinite(sv.maxV)) {
+                errors.push(`electrical.pins[${index}].supportedVoltage.maxV must be non-negative.`);
+              }
+              if (sv.logicLevelV !== undefined && !isNonNegativeFinite(sv.logicLevelV)) {
+                errors.push(`electrical.pins[${index}].supportedVoltage.logicLevelV must be non-negative.`);
+              }
+            }
+          }
+          if (pin.currentLimits !== undefined) {
+            if (!isRecord(pin.currentLimits)) {
+              errors.push(`electrical.pins[${index}].currentLimits must be an object.`);
+            } else {
+              const cl = pin.currentLimits;
+              if (cl.nominalA !== undefined && !isNonNegativeFinite(cl.nominalA)) {
+                errors.push(`electrical.pins[${index}].currentLimits.nominalA must be non-negative.`);
+              }
+              if (cl.maxContinuousA !== undefined && !isNonNegativeFinite(cl.maxContinuousA)) {
+                errors.push(`electrical.pins[${index}].currentLimits.maxContinuousA must be non-negative.`);
+              }
+              if (cl.peakOrStallA !== undefined && !isNonNegativeFinite(cl.peakOrStallA)) {
+                errors.push(`electrical.pins[${index}].currentLimits.peakOrStallA must be non-negative.`);
+              }
+            }
           }
         });
       }
@@ -925,6 +966,18 @@ export function validateCanonicalComponentPayload(
         }
         if (!isNonEmptyString(sp.simulationKind)) {
           errors.push("electrical.sensorProfile.simulationKind is required.");
+        }
+        if (sp.minRangeMeters !== undefined && !isNonNegativeFinite(sp.minRangeMeters)) {
+          errors.push("electrical.sensorProfile.minRangeMeters must be non-negative.");
+        }
+        if (sp.maxRangeMeters !== undefined && !isPositiveFinite(sp.maxRangeMeters)) {
+          errors.push("electrical.sensorProfile.maxRangeMeters must be positive.");
+        }
+        if (sp.thresholdMeters !== undefined && !isPositiveFinite(sp.thresholdMeters)) {
+          errors.push("electrical.sensorProfile.thresholdMeters must be positive.");
+        }
+        if (sp.ticksPerRevolution !== undefined && !isPositiveInt(sp.ticksPerRevolution)) {
+          errors.push("electrical.sensorProfile.ticksPerRevolution must be a positive integer.");
         }
         validateWorkshopElectrical(
           sp.workshopElectrical,
@@ -1019,6 +1072,86 @@ export function validateCanonicalComponentPayload(
         validateWorkshopElectrical(
           bp.workshopElectrical,
           "electrical.batteryProfile.workshopElectrical",
+          errors
+        );
+      }
+    }
+
+    if (el.motorDriverProfile !== undefined) {
+      const md = el.motorDriverProfile;
+      if (!isRecord(md)) {
+        errors.push("electrical.motorDriverProfile must be an object.");
+      } else {
+        if (!isPositiveInt(md.channelCount)) {
+          errors.push("motorDriverProfile.channelCount must be a positive integer.");
+        }
+        if (!isNonEmptyString(md.driverTopology)) {
+          errors.push("motorDriverProfile.driverTopology is required.");
+        }
+        if (!isPositiveFinite(md.continuousCurrentPerChannelA)) {
+          errors.push("motorDriverProfile.continuousCurrentPerChannelA must be positive.");
+        }
+        if (!isPositiveFinite(md.peakCurrentPerChannelA)) {
+          errors.push("motorDriverProfile.peakCurrentPerChannelA must be positive.");
+        }
+        if (!isPositiveFinite(md.maxSupplyVoltageV)) {
+          errors.push("motorDriverProfile.maxSupplyVoltageV must be positive.");
+        }
+        validateWorkshopElectrical(
+          md.workshopElectrical,
+          "electrical.motorDriverProfile.workshopElectrical",
+          errors
+        );
+      }
+    }
+
+    if (el.communicationProfile !== undefined) {
+      const comm = el.communicationProfile;
+      if (!isRecord(comm)) {
+        errors.push("electrical.communicationProfile must be an object.");
+      } else {
+        if (!isNonEmptyString(comm.protocol)) {
+          errors.push("communicationProfile.protocol is required.");
+        }
+        if (comm.dataRateKbps !== undefined && !isPositiveFinite(comm.dataRateKbps)) {
+          errors.push("communicationProfile.dataRateKbps must be positive.");
+        }
+        if (comm.frequencyBand !== undefined && typeof comm.frequencyBand !== "string") {
+          errors.push("communicationProfile.frequencyBand must be a string.");
+        }
+        if (!isPositiveFinite(comm.logicVoltageV)) {
+          errors.push("communicationProfile.logicVoltageV must be positive.");
+        }
+        validateWorkshopElectrical(
+          comm.workshopElectrical,
+          "electrical.communicationProfile.workshopElectrical",
+          errors
+        );
+      }
+    }
+
+    if (el.structuralProfile !== undefined) {
+      const st = el.structuralProfile;
+      if (!isRecord(st)) {
+        errors.push("electrical.structuralProfile must be an object.");
+      } else {
+        if (!isNonEmptyString(st.structuralCategory)) {
+          errors.push("structuralProfile.structuralCategory is required.");
+        }
+        if (!isNonEmptyString(st.material)) {
+          errors.push("structuralProfile.material is required.");
+        }
+        if (!isNonEmptyString(st.visualShape)) {
+          errors.push("structuralProfile.visualShape is required.");
+        }
+        validateDimensions(
+          st.minDimensions,
+          "electrical.structuralProfile.minDimensions",
+          errors
+        );
+        validateDimensions(
+          st.maxDimensions,
+          "electrical.structuralProfile.maxDimensions",
           errors
         );
       }
@@ -1206,6 +1339,13 @@ export function validatePublishedSnapshot(
   const componentRes = validateCanonicalComponentPayload(input.component);
   if (!componentRes.ok) {
     errors.push(...componentRes.errors.map((err) => `snapshot.component.${err}`));
+  } else if (
+    isNonEmptyString(input.componentId) &&
+    input.componentId.trim() !== componentRes.data.id
+  ) {
+    errors.push(
+      `snapshot.componentId "${input.componentId}" does not match snapshot.component.id "${componentRes.data.id}".`
+    );
   }
 
   if (!Array.isArray(input.assets)) {

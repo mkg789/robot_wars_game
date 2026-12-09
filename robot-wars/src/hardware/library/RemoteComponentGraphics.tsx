@@ -179,7 +179,7 @@ export function createRemoteComponentGraphics(
     const [length, height, width] = size;
 
     if (descriptor.modelKind === "stl" && descriptor.stlAssetId) {
-      return (
+      const meshNode = (
         <CustomMeshModel
           assetId={descriptor.stlAssetId}
           meshTransform={importedTransform}
@@ -188,6 +188,17 @@ export function createRemoteComponentGraphics(
           preview={preview}
         />
       );
+      if (importedTransform) {
+        return (
+          <group
+            position={importedTransform.positionOffset}
+            rotation={importedTransform.orientationRotation}
+          >
+            {meshNode}
+          </group>
+        );
+      }
+      return meshNode;
     }
 
     if (
@@ -241,17 +252,26 @@ export function createRemoteComponentGraphics(
     }
 
     if (specs.geometry.shape === "cylinder") {
+      const axis = specs.geometry.axis;
       const rot: [number, number, number] =
-        specs.geometry.axis === "x"
+        axis === "x"
           ? [0, 0, Math.PI / 2]
-          : specs.geometry.axis === "z"
+          : axis === "z"
             ? [Math.PI / 2, 0, 0]
             : [0, 0, 0];
-      const radius = Math.max(0.002, Math.min(length, width) * 0.5);
+      const axialLength =
+        axis === "x" ? length : axis === "z" ? width : height;
+      const radialDiameter =
+        axis === "x"
+          ? Math.min(height, width)
+          : axis === "z"
+            ? Math.min(length, height)
+            : Math.min(length, width);
+      const radius = Math.max(0.002, radialDiameter * 0.5);
       return (
         <group>
           <mesh rotation={rot} castShadow receiveShadow>
-            <cylinderGeometry args={[radius, radius, height, 24]} />
+            <cylinderGeometry args={[radius, radius, Math.max(0.002, axialLength), 24]} />
             <meshStandardMaterial
               color={selected ? "#fbbf24" : color || descriptor.primaryColor}
               metalness={0.45}

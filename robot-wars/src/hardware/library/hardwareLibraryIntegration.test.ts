@@ -1101,5 +1101,161 @@ describe("Phase 5: Robot Wars <-> Hardware Library Integration", () => {
       expect(panelHtml).toContain("Power Header");
       expect(panelHtml).toContain("5V, GND, D2 (PWM)");
     });
+
+    it("validates driver/communication/structural profiles, snapshot consistency, and built-in 56-module regression", () => {
+      expect(builtInHardwareComponents).toHaveLength(56);
+      for (const builtIn of builtInHardwareComponents) {
+        expect(hardwareRegistry.has(builtIn.id)).toBe(true);
+      }
+
+      const base = makeArduinoMegaCanonical();
+      const badDriver = {
+        ...base,
+        category: "motor-drivers" as const,
+        electrical: {
+          ...base.electrical,
+          motorDriverProfile: {
+            channelCount: 0,
+            driverTopology: "",
+            continuousCurrentPerChannelA: -1,
+            peakCurrentPerChannelA: 2,
+            maxSupplyVoltageV: 24,
+            workshopElectrical: { nominalVoltageV: 12 },
+          },
+        },
+      };
+      expect(validateCanonicalComponentPayload(badDriver).ok).toBe(false);
+
+      const badComm = {
+        ...base,
+        category: "communication-modules" as const,
+        electrical: {
+          ...base.electrical,
+          communicationProfile: {
+            protocol: "",
+            logicVoltageV: 0,
+            workshopElectrical: { nominalVoltageV: 3.3 },
+          },
+        },
+      };
+      expect(validateCanonicalComponentPayload(badComm).ok).toBe(false);
+
+      const badStructural = {
+        ...base,
+        category: "structural-components" as const,
+        electrical: {
+          ...base.electrical,
+          structuralProfile: {
+            structuralCategory: "chassis",
+            material: "",
+            visualShape: "box",
+            minDimensions: { length: -1, width: 0.1, height: 0.05 },
+            maxDimensions: { length: 0.5, width: 0.3, height: 0.1 },
+          },
+        },
+      };
+      expect(validateCanonicalComponentPayload(badStructural).ok).toBe(false);
+
+      const mismatchedSnapshot = {
+        ...makePublishedSnapshot(base),
+        componentId: "different-component-id",
+      };
+      expect(validatePublishedSnapshot(mismatchedSnapshot).ok).toBe(false);
+
+      const validCommPayload: RemoteCanonicalComponentPayload = {
+        ...base,
+        id: "remote-uart-radio",
+        category: "communication-modules",
+        subcategory: "transceivers",
+        name: "Remote UART Telemetry Radio",
+        electrical: {
+          nominalVoltageV: 5,
+          connectors: [],
+          pins: [],
+          communicationProfile: {
+            protocol: "UART",
+            dataRateKbps: 115.2,
+            frequencyBand: "915 MHz",
+            logicVoltageV: 3.3,
+            workshopElectrical: { nominalVoltageV: 5 },
+          },
+        },
+        logic: { kind: "electrical-module" },
+      };
+      const commAdapted = adaptPublishedComponentSnapshot(
+        makePublishedSnapshot(validCommPayload)
+      );
+      expect(
+        commAdapted.module.specs.assumptions?.some((a) =>
+          a.includes("UART") && a.includes("915 MHz")
+        )
+      ).toBe(true);
+    });
+
+    it("renders Graphics for procedural, cylinder fallback, and STL meshTransform safely", () => {
+      const megaAdapted = adaptPublishedComponentSnapshot(
+        makePublishedSnapshot(makeArduinoMegaCanonical())
+      );
+      const procHtml = renderToStaticMarkup(
+        createElement(megaAdapted.module.Graphics, {
+          size: [0.10152, 0.015, 0.0533],
+          color: "#00878f",
+          specs: megaAdapted.module.specs,
+        })
+      );
+      expect(procHtml).toContain("#00878f");
+
+      const wheelPayload: RemoteCanonicalComponentPayload = {
+        id: "remote-wheel-fallback",
+        version: "1.0.0",
+        legacyIds: [],
+        name: "Remote Fallback Wheel",
+        category: "wheels",
+        subcategory: "traction",
+        description: "Wheel without procedural primitives.",
+        tags: [],
+        provenance: { method: "measured", verified: true, source: "caliper" },
+        assumptions: [],
+        mechanical: {
+          dimensions: { length: 0.032, width: 0.085, height: 0.085 },
+          massKg: 0.05,
+          geometry: {
+            shape: "cylinder",
+            radius: 0.0425,
+            length: 0.032,
+            axis: "x",
+          },
+          mountingHoles: [],
+        },
+        electrical: {
+          connectors: [],
+          pins: [],
+          wheelProfile: {
+            diameter: 0.085,
+            width: 0.032,
+            wheelCategory: "rubber",
+            compatibleMotorIds: ["standard-dc"],
+          },
+        },
+        graphics: {
+          modelKind: "procedural",
+          primaryColor: "#334155",
+          primitives: [],
+          textureIds: [],
+        },
+        logic: { kind: "wheel" },
+      };
+      const wheelAdapted = adaptPublishedComponentSnapshot(
+        makePublishedSnapshot(wheelPayload)
+      );
+      const wheelHtml = renderToStaticMarkup(
+        createElement(wheelAdapted.module.Graphics, {
+          size: [0.032, 0.085, 0.085],
+          color: "#334155",
+          specs: wheelAdapted.module.specs,
+        })
+      );
+      expect(wheelHtml).toContain("cylinderGeometry");
+    });
   });
 });

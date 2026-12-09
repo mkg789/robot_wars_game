@@ -258,30 +258,34 @@ export function WorkshopLeftPanel({
               Choose an optional battery to install on the foundation.
             </p>
             <div className="motor-list">
-              {batteryCatalogue.map((battery) => (
-                <button
-                  key={battery.id}
-                  type="button"
-                  aria-pressed={selectedBatteryCatalogueId === battery.id}
-                  className={`motor-card ${
-                    selectedBatteryCatalogueId === battery.id ? "selected" : ""
-                  }`}
-                  onClick={() => onSelectBatteryCatalogueItem(battery.id)}
-                >
-                  <span
-                    className="motor-card-icon"
-                    style={{ borderColor: battery.color }}
+              {batteryCatalogue.map((battery) => {
+                const remoteMeta = libraryStatus.remoteComponentsById[battery.id];
+                return (
+                  <button
+                    key={battery.id}
+                    type="button"
+                    aria-pressed={selectedBatteryCatalogueId === battery.id}
+                    className={`motor-card ${
+                      selectedBatteryCatalogueId === battery.id ? "selected" : ""
+                    }`}
+                    onClick={() => onSelectBatteryCatalogueItem(battery.id)}
                   >
-                    ▰
-                  </span>
-                  <span>
-                    <strong>{battery.name}</strong>
-                    <small>
-                      {battery.voltage}V · {battery.capacityMah}mAh
-                    </small>
-                  </span>
-                </button>
-              ))}
+                    <span
+                      className="motor-card-icon"
+                      style={{ borderColor: battery.color }}
+                    >
+                      ▰
+                    </span>
+                    <span>
+                      <strong>{battery.name}</strong>
+                      <small>
+                        {battery.voltage}V · {battery.capacityMah}mAh
+                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <div className="battery-install-status" role="status">
               {installedBatteryDefinition
@@ -360,30 +364,34 @@ export function WorkshopLeftPanel({
             <HardwareLibraryStatusBadge />
             <div className="section-label">MOTOR CATALOGUE</div>
             <div className="motor-list">
-              {motorCatalogue.map((motor) => (
-                <button
-                  key={motor.id}
-                  type="button"
-                  aria-pressed={selectedMotorCatalogueId === motor.id}
-                  className={`motor-card ${
-                    selectedMotorCatalogueId === motor.id ? "selected" : ""
-                  }`}
-                  onClick={() => onSelectMotorCatalogueItem(motor.id)}
-                >
-                  <span
-                    className="motor-card-icon"
-                    style={{ borderColor: motor.color }}
+              {motorCatalogue.map((motor) => {
+                const remoteMeta = libraryStatus.remoteComponentsById[motor.id];
+                return (
+                  <button
+                    key={motor.id}
+                    type="button"
+                    aria-pressed={selectedMotorCatalogueId === motor.id}
+                    className={`motor-card ${
+                      selectedMotorCatalogueId === motor.id ? "selected" : ""
+                    }`}
+                    onClick={() => onSelectMotorCatalogueItem(motor.id)}
                   >
-                    ⚙
-                  </span>
-                  <span>
-                    <strong>{motor.name}</strong>
-                    <small>
-                      {motor.rpm} RPM · {motor.torque.toFixed(1)} N·m
-                    </small>
-                  </span>
-                </button>
-              ))}
+                    <span
+                      className="motor-card-icon"
+                      style={{ borderColor: motor.color }}
+                    >
+                      ⚙
+                    </span>
+                    <span>
+                      <strong>{motor.name}</strong>
+                      <small>
+                        {motor.rpm} RPM · {motor.torque.toFixed(1)} N·m
+                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
@@ -398,27 +406,31 @@ export function WorkshopLeftPanel({
             <HardwareLibraryStatusBadge />
             <div className="section-label">WHEEL CATALOGUE</div>
             <div className="wheel-list">
-              {wheelCatalogue.map((wheel) => (
-                <button
-                  key={wheel.id}
-                  type="button"
-                  aria-pressed={selectedWheelCatalogueId === wheel.id}
-                  className={`wheel-card ${
-                    selectedWheelCatalogueId === wheel.id ? "selected" : ""
-                  }`}
-                  onClick={() => onSelectWheelCatalogueItem(wheel.id)}
-                >
-                  <span className="wheel-card-icon">◉</span>
-                  <span>
-                    <strong>{wheel.name}</strong>
-                    <small>
-                      {formatLength(wheel.diameter, "cm", { decimals: 0 })} ×{" "}
-                      {formatLength(wheel.width, "cm", { decimals: 1 })} ·{" "}
-                      {wheel.category}
-                    </small>
-                  </span>
-                </button>
-              ))}
+              {wheelCatalogue.map((wheel) => {
+                const remoteMeta = libraryStatus.remoteComponentsById[wheel.id];
+                return (
+                  <button
+                    key={wheel.id}
+                    type="button"
+                    aria-pressed={selectedWheelCatalogueId === wheel.id}
+                    className={`wheel-card ${
+                      selectedWheelCatalogueId === wheel.id ? "selected" : ""
+                    }`}
+                    onClick={() => onSelectWheelCatalogueItem(wheel.id)}
+                  >
+                    <span className="wheel-card-icon">◉</span>
+                    <span>
+                      <strong>{wheel.name}</strong>
+                      <small>
+                        {formatLength(wheel.diameter, "cm", { decimals: 0 })} ×{" "}
+                        {formatLength(wheel.width, "cm", { decimals: 1 })} ·{" "}
+                        {wheel.category}
+                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
@@ -461,28 +473,34 @@ export function WorkshopLeftPanel({
               Choose sensors to add sensing capabilities to your robot.
             </p>
             <div className="motor-list">
-              {sensorCatalogue.map((sensor) => (
-                <button
-                  key={sensor.id}
-                  type="button"
-                  aria-pressed={selectedSensorCatalogueId === sensor.id}
-                  className={`motor-card ${
-                    selectedSensorCatalogueId === sensor.id ? "selected" : ""
-                  }`}
-                  onClick={() => onSelectSensorCatalogueItem(sensor.id)}
-                >
-                  <span
-                    className="motor-card-icon"
-                    style={{ borderColor: sensor.color }}
+              {sensorCatalogue.map((sensor) => {
+                const remoteMeta = libraryStatus.remoteComponentsById[sensor.id];
+                return (
+                  <button
+                    key={sensor.id}
+                    type="button"
+                    aria-pressed={selectedSensorCatalogueId === sensor.id}
+                    className={`motor-card ${
+                      selectedSensorCatalogueId === sensor.id ? "selected" : ""
+                    }`}
+                    onClick={() => onSelectSensorCatalogueItem(sensor.id)}
                   >
-                    S
-                  </span>
-                  <span>
-                    <strong>{sensor.name}</strong>
-                    <small>{sensor.sensorType}</small>
-                  </span>
-                </button>
-              ))}
+                    <span
+                      className="motor-card-icon"
+                      style={{ borderColor: sensor.color }}
+                    >
+                      S
+                    </span>
+                    <span>
+                      <strong>{sensor.name}</strong>
+                      <small>
+                        {sensor.sensorType}
+                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"

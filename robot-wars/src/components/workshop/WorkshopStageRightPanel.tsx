@@ -839,6 +839,9 @@ export function WorkshopStageRightPanel({
   }
 
   if (stage === "battery" && foundation) {
+    const selectedRemoteMeta = selectedBatteryDefinition
+      ? libraryStatus.remoteComponentsById[selectedBatteryDefinition.id]
+      : undefined;
     return (
       <>
         <div className="section-label">BATTERY SPECIFICATIONS</div>
@@ -853,7 +856,11 @@ export function WorkshopStageRightPanel({
               </span>
               <div>
                 <strong>{selectedBatteryDefinition.name}</strong>
-                <small>Sample game-catalogue values</small>
+                <small>
+                  {selectedRemoteMeta
+                    ? `Hardware Library v${selectedRemoteMeta.version}`
+                    : "Sample game-catalogue values"}
+                </small>
               </div>
             </div>
             <div className="property-row">
@@ -886,6 +893,12 @@ export function WorkshopStageRightPanel({
                 })}
               </span>
             </div>
+            {selectedRemoteMeta &&
+              selectedRemoteMeta.unsupportedCapabilities.length > 0 && (
+                <div className="hwlib-capability-warning" role="note">
+                  {selectedRemoteMeta.unsupportedCapabilities.join(" ")}
+                </div>
+              )}
           </div>
         ) : (
           <p className="builder-intro">
@@ -1111,6 +1124,9 @@ export function WorkshopStageRightPanel({
   }
 
   if (stage === "sensors" && foundation) {
+    const selectedRemoteMeta = selectedSensorDefinition
+      ? libraryStatus.remoteComponentsById[selectedSensorDefinition.id]
+      : undefined;
     return (
       <>
         <div className="section-label">SENSOR SPECIFICATIONS</div>
@@ -1125,7 +1141,12 @@ export function WorkshopStageRightPanel({
               </span>
               <div>
                 <strong>{selectedSensorDefinition.name}</strong>
-                <small>{selectedSensorDefinition.sensorType}</small>
+                <small>
+                  {selectedSensorDefinition.sensorType}
+                  {selectedRemoteMeta
+                    ? ` · Hardware Library v${selectedRemoteMeta.version}`
+                    : ""}
+                </small>
               </div>
             </div>
             <p className="builder-intro">
@@ -1159,6 +1180,12 @@ export function WorkshopStageRightPanel({
                 })}
               </span>
             </div>
+            {selectedRemoteMeta &&
+              selectedRemoteMeta.unsupportedCapabilities.length > 0 && (
+                <div className="hwlib-capability-warning" role="note">
+                  {selectedRemoteMeta.unsupportedCapabilities.join(" ")}
+                </div>
+              )}
           </div>
         ) : (
           <p className="builder-intro">
@@ -1205,6 +1232,9 @@ export function WorkshopStageRightPanel({
   }
 
   if (stage === "motors") {
+    const selectedRemoteMeta = selectedMotorDefinition
+      ? libraryStatus.remoteComponentsById[selectedMotorDefinition.id]
+      : undefined;
     return (
       <>
         <div className="section-label">MOUNTING CONFIGURATION</div>
@@ -1219,7 +1249,12 @@ export function WorkshopStageRightPanel({
               </span>
               <div>
                 <strong>{selectedMotorDefinition.name}</strong>
-                <small>{selectedMotorDefinition.description}</small>
+                <small>
+                  {selectedMotorDefinition.description}
+                  {selectedRemoteMeta
+                    ? ` · Hardware Library v${selectedRemoteMeta.version}`
+                    : ""}
+                </small>
               </div>
             </div>
             <div className="property-row">
@@ -1241,6 +1276,12 @@ export function WorkshopStageRightPanel({
                 {selectedMotorDefinition.mountingFootprint[1]} m
               </span>
             </div>
+            {selectedRemoteMeta &&
+              selectedRemoteMeta.unsupportedCapabilities.length > 0 && (
+                <div className="hwlib-capability-warning" role="note">
+                  {selectedRemoteMeta.unsupportedCapabilities.join(" ")}
+                </div>
+              )}
           </div>
         ) : (
           <p className="builder-intro">Select a motor from the catalogue.</p>

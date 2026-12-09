@@ -1026,6 +1026,22 @@ export function adaptPublishedComponentSnapshot(
     };
   }
 
+  const remoteCommunicationProfile = component.electrical.communicationProfile;
+  const communicationAssumptions: string[] = [];
+  if (remoteCommunicationProfile) {
+    const commParts = [
+      `Communication protocol: ${remoteCommunicationProfile.protocol}`,
+      `logic ${remoteCommunicationProfile.logicVoltageV}V`,
+      ...(remoteCommunicationProfile.dataRateKbps !== undefined
+        ? [`${remoteCommunicationProfile.dataRateKbps} kbps`]
+        : []),
+      ...(remoteCommunicationProfile.frequencyBand
+        ? [remoteCommunicationProfile.frequencyBand]
+        : []),
+    ];
+    communicationAssumptions.push(commParts.join(", "));
+  }
+
   // 4. Electrical catalogue projection (supports pins, connectors, and domain specs)
   const shouldExposeInElectricalCatalogue =
     component.category !== "wheels" &&
@@ -1148,7 +1164,7 @@ export function adaptPublishedComponentSnapshot(
               },
             }
           : {}),
-        assumptions: [...component.assumptions],
+        assumptions: [...component.assumptions, ...communicationAssumptions],
         unknownFields,
         provenance: elecProvenance,
       };
@@ -1166,7 +1182,7 @@ export function adaptPublishedComponentSnapshot(
         component.category === "controllers" ? "foundation-deck" : "plate-mount",
       datasheetUrl: component.datasheetUrl,
       provenance: elecProvenance,
-      assumptions: [...component.assumptions],
+      assumptions: [...component.assumptions, ...communicationAssumptions],
       electricalSpecTemplate: elecTemplate,
     };
   }
@@ -1218,6 +1234,7 @@ export function adaptPublishedComponentSnapshot(
 
   const combinedAssumptions = [
     ...component.assumptions,
+    ...communicationAssumptions,
     ...unsupportedCapabilities.map((cap) => `Unsupported capability: ${cap}`),
   ];
 
