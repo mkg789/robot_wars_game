@@ -41,3 +41,4 @@ npx tsc --noEmit
 - [Architecture Overview](docs/architecture.md) — UI shell (`App.tsx`), runtime composition (`src/integration/`), Zustand store and slices (`src/store/`), and project serialization/autosave (`src/features/persistence/`).
 - [Hardware Registry & Hardware Library Integration](docs/hardware-and-library.md) — `DefaultHardwareRegistry`, built-in modules, catalogue projections, reactive hooks, REST/SSE sync, offline fallback, adding components, and troubleshooting.
 - [Subsystems & Data Flow](docs/subsystems.md) — Workshop 3D assembly, Electrical workspace, Visual Programming & Control, Physics Simulation, and Engineering Intelligence/Guide/Actions.
+- [Developer Cookbook & Development Map](docs/development-map.md) — Step-by-step cookbook for adding components, electrical/simulation/advisor logic, STL import & 3D manipulation, plus a feature-area file and test map.
