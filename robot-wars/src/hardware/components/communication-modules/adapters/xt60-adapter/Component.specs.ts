@@ -18,6 +18,21 @@ export const xt60AdapterSpecs: HardwareComponentSpecs = {
     height: 0.016,
     width: 0.022,
   },
+  connectivityProfile: {
+    connectivityKind: "adapter",
+    maxVoltageV: 60,
+    maxCurrentA: 30,
+    workshopElectrical: {
+      nominalVoltageV: 12,
+      minVoltageV: 0,
+      maxVoltageV: 60,
+      continuousCurrentA: 30,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "inline-harness",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-xt60-adapter",
     name: "XT60-to-Screw-Terminal Adapter",

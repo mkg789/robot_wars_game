@@ -21,6 +21,25 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
     width: 0.043,
   },
   datasheetUrl: DATASHEET_URL,
+  motorDriverProfile: {
+    channelCount: 2,
+    driverTopology: "dual-h-bridge",
+    continuousCurrentPerChannelA: 2.0,
+    peakCurrentPerChannelA: 3.0,
+    maxSupplyVoltageV: 35,
+    logicControlVoltageV: 5.0,
+    workshopElectrical: {
+      nominalVoltageV: 12,
+      minVoltageV: 5,
+      maxVoltageV: 35,
+      continuousCurrentA: 2.0,
+      peakCurrentA: 3.0,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-l298n-hbridge",
     name: "L298N Dual H-Bridge Motor Driver",

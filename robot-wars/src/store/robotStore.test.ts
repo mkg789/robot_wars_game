@@ -1888,4 +1888,93 @@ describe("robot assembly store", () => {
     expect(updatedWheel.wheelWidth).toBe(0.16);
     expect(updatedWheel.size).toEqual([0.45, 0.16, 0.45]);
   });
+
+  it("mounts any registered HardwareComponentModule via installHardwareComponent in Workshop", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+
+    // Structural plate as an explicit parent target
+    const plateId = store.installHardwareComponent("flat-plate");
+    expect(plateId).toBeTruthy();
+
+    // Previously excluded battery pack, regulator, PDB, motor driver, actuators, sensors, connectivity
+    const aaPackId = store.installHardwareComponent("elec-battery-pack-aa");
+    const buckId = store.installHardwareComponent("elec-buck-5v", {
+      parentId: plateId!,
+    });
+    const pdbId = store.installHardwareComponent("elec-pdb-xt60");
+    const driverId = store.installHardwareComponent("elec-l298n-hbridge", {
+      parentId: plateId!,
+    });
+    const servoId = store.installHardwareComponent("elec-servo-actuator", {
+      parentId: plateId!,
+    });
+    const solenoidId = store.installHardwareComponent("elec-solenoid-actuator");
+    const auxMotorId = store.installHardwareComponent("elec-dc-motor-actuator");
+    const tofId = store.installHardwareComponent("elec-vl53l0x-tof");
+    const tempId = store.installHardwareComponent("elec-temp-sensor");
+    const encoderId = store.installHardwareComponent("elec-quadrature-encoder");
+    const adapterId = store.installHardwareComponent("elec-xt60-adapter");
+    const picoId = store.installHardwareComponent("rpi-pico");
+
+    const placedIds = [
+      aaPackId,
+      buckId,
+      pdbId,
+      driverId,
+      servoId,
+      solenoidId,
+      auxMotorId,
+      tofId,
+      tempId,
+      encoderId,
+      adapterId,
+      picoId,
+    ];
+    for (const id of placedIds) {
+      expect(id).toBeTruthy();
+    }
+
+    const state = useRobotStore.getState();
+    expect(
+      state.parts.find((p) => p.id === aaPackId)?.batteryCatalogueId
+    ).toBe("elec-battery-pack-aa");
+    expect(
+      state.parts.find((p) => p.id === buckId)?.electricalCatalogueId
+    ).toBe("elec-buck-5v");
+    expect(
+      state.parts.find((p) => p.id === driverId)?.electricalCatalogueId
+    ).toBe("elec-l298n-hbridge");
+    expect(
+      state.parts.find((p) => p.id === servoId)?.motorCatalogueId
+    ).toBe("elec-servo-actuator");
+    expect(
+      state.parts.find((p) => p.id === auxMotorId)?.motorCatalogueId
+    ).toBe("elec-dc-motor-actuator");
+    expect(
+      state.parts.find((p) => p.id === tofId)?.sensorCatalogueId
+    ).toBe("elec-vl53l0x-tof");
+    expect(
+      state.parts.find((p) => p.id === adapterId)?.electricalCatalogueId
+    ).toBe("elec-xt60-adapter");
+    expect(
+      state.parts.find((p) => p.id === picoId)?.controllerCatalogueId
+    ).toBe("rpi-pico");
+
+    // Verify parent attachment connection on structural plate
+    expect(
+      state.connections.some(
+        (c) =>
+          (c.parentId ?? c.sourceId) === plateId &&
+          (c.childId ?? c.targetId) === driverId
+      )
+    ).toBe(true);
+
+    // Undo cleanly removes last mounted part
+    expect(store.undo()).toBe(true);
+    expect(useRobotStore.getState().parts.some((p) => p.id === picoId)).toBe(
+      false
+    );
+  });
 });

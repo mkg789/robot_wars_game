@@ -12,20 +12,19 @@ Robot Wars resolves both offline built-in hardware modules and dynamically disco
   - `builtInHardwareComponents` bundles **56** built-in modules and auto-registers them at module load via `registerBuiltInHardwareComponents()`:
     - Batteries & Power: 11 (5 battery packs + 6 PDBs/regulators/switches/fuses)
     - Motor Drivers: 4
-    - Controllers: 4 (`arduino-uno`, `esp32-devkit`, `stm32-nucleo`, `elec-rpi-pico`)
+    - Controllers: 4 (`arduino-uno`, `esp32-devkit`, `stm32-nucleo`, `rpi-pico`)
     - Sensors: 10
-    - Motors & Actuators: 6
+    - Motors & Actuators: 6 (3 drivetrain DC gear motors + 3 auxiliary actuators: `elec-dc-motor-actuator`, `elec-servo-actuator`, `elec-solenoid-actuator`)
     - Wheels: 4
     - Communication Modules: 4
     - Structural Components & Chassis Foundations: 13
 - **Catalogue Projections ([`catalogueProjections.ts`](../src/hardware/registry/catalogueProjections.ts))**:
   - Versioned selectors (`createVersionedSelector`) cache projections keyed by `hardwareRegistry.getSnapshotVersion()`:
-    - Workshop selectors (`getBatteryCatalogue`, `getControllerCatalogue`, `getMotorCatalogue`, `getSensorCatalogue`, `getWheelCatalogue`, `getStructuralCatalogue`) filter out electrical-only modules whose `id` starts with `"elec-"` (`isWorkshopCatalogueModule`) and require the corresponding `<type>Profile` on `mod.specs`.
-    - `getMotorCatalogue` additionally requires `mod.specs.motorProfile.isDrivetrainMotor !== false`.
-    - `getFoundationModels` reads subcategory `"chassis"` under `"structural-components"` where `mod.specs.foundationProfile` is defined.
+    - `isWorkshopCatalogueModule` allows every registered module unless explicitly opted out via `specs.workshopProfile.selectable === false` (so `elec-*` modules are directly selectable in Workshop as well as Electrical).
+    - Workshop selectors cover all 8 `HardwareCategory` groups: `getBatteryCatalogue` (5 packs), `getPowerModuleCatalogue` (6 PDBs/regulators/switches/fuses), `getControllerCatalogue` (4), `getMotorCatalogue` (3 drivetrain motors where `isDrivetrainMotor !== false`), `getActuatorCatalogue` (3 non-drivetrain actuators where `isDrivetrainMotor === false`), `getAllMotorsAndActuatorsCatalogue` (6), `getMotorDriverCatalogue` (4), `getSensorCatalogue` (10), `getWheelCatalogue` (4), `getStructuralCatalogue` (10), `getConnectivityCatalogue` (4), `getFoundationModels` (3), and the unified 8-category `getHardwareCategoryGroups()`.
     - `getElectricalCatalogue` includes every module with `specs.electricalCatalogueProfile` defined and sorts by category order (`power`, `motor-control`, `controllers`, `sensors`, `actuators`, `connectivity`).
 - **Reactive React Hooks ([`useHardwareCatalogues.ts`](../src/hardware/registry/useHardwareCatalogues.ts))**:
-  - Uses React `useSyncExternalStore` subscribed to `hardwareRegistry.subscribe` for `useHardwareRegistryVersion`, `useBatteryCatalogue`, `useControllerCatalogue`, `useMotorCatalogue`, `useSensorCatalogue`, `useWheelCatalogue`, `useStructuralCatalogue`, `useFoundationModels`, and `useElectricalCatalogue`.
+  - Uses React `useSyncExternalStore` subscribed to `hardwareRegistry.subscribe` for `useHardwareRegistryVersion`, `useBatteryCatalogue`, `usePowerModuleCatalogue`, `useControllerCatalogue`, `useMotorCatalogue`, `useActuatorCatalogue`, `useAllMotorsAndActuatorsCatalogue`, `useMotorDriverCatalogue`, `useSensorCatalogue`, `useWheelCatalogue`, `useStructuralCatalogue`, `useConnectivityCatalogue`, `useFoundationModels`, `useHardwareCategoryGroups`, and `useElectricalCatalogue`.
   - When a remote component registers or updates, UI catalogues re-render automatically.
 
 ## 2. Hardware Library Sync (REST + SSE + Offline Fallback)
@@ -67,16 +66,16 @@ Robot Wars resolves both offline built-in hardware modules and dynamically disco
    - `Component.ts` (exports the `HardwareComponentModule` object).
    - `assets/index.ts` (if textures/assets are needed) and `index.ts` barrel export.
 2. Add the module to `builtInHardwareComponents` in [`src/hardware/registry/builtInComponents.ts`](../src/hardware/registry/builtInComponents.ts).
-3. If the component should appear in a Workshop stage catalogue, verify:
-   - `id` does **not** start with `"elec-"` (unless it is electrical-only like `elec-rpi-pico`).
-   - The matching profile (`batteryProfile`, `controllerProfile`, `motorProfile` with `isDrivetrainMotor !== false`, `wheelProfile`, `sensorProfile`, `structuralProfile`, or `foundationProfile`) is set on `specs`.
+3. If the component should appear in a Workshop stage catalogue or the All Hardware browser, verify:
+   - `specs.workshopProfile?.selectable` is not set to `false`.
+   - The matching profile (`batteryProfile`, `powerModuleProfile`, `controllerProfile`, `motorProfile` with `isDrivetrainMotor`, `motorDriverProfile`, `wheelProfile`, `sensorProfile`, `connectivityProfile`, `structuralProfile`, or `foundationProfile`) is set on `specs`.
 4. Add/update unit tests in [`src/hardware/registry/hardwareRegistry.test.ts`](../src/hardware/registry/hardwareRegistry.test.ts) and [`src/features/robot-builder/data/catalogues.test.ts`](../src/features/robot-builder/data/catalogues.test.ts).
 
 ## 4. Troubleshooting: Component Not Appearing in UI Catalogues
 
-- **ID starts with `"elec-"`**: `isWorkshopCatalogueModule` in `catalogueProjections.ts` hides `elec-*` IDs from Workshop catalogues (they appear only in `ElectricalCataloguePanel`).
-- **Missing category profile on `specs`**: `catalogueProjections.ts` requires `batteryProfile`, `controllerProfile`, `motorProfile`, `sensorProfile`, `wheelProfile`, `structuralProfile`, `foundationProfile`, or `electricalCatalogueProfile` for the corresponding projection.
-- **Motor missing from Workshop Motor Catalogue**: `getMotorCatalogue` filters out modules where `specs.motorProfile.isDrivetrainMotor === false` (such as linear actuators/solenoids).
+- **Opted out of Workshop browser**: Check whether `specs.workshopProfile?.selectable === false` is hiding the module from Workshop projections.
+- **Missing category profile on `specs`**: `catalogueProjections.ts` requires `batteryProfile`, `powerModuleProfile`, `controllerProfile`, `motorProfile`, `motorDriverProfile`, `sensorProfile`, `wheelProfile`, `connectivityProfile`, `structuralProfile`, `foundationProfile`, or `electricalCatalogueProfile` for the corresponding domain projection (though `getHardwareCategoryGroups()` surfaces all selectable modules by `category`).
+- **Motor missing from Workshop Drivetrain Motor Catalogue**: `getMotorCatalogue` filters out modules where `specs.motorProfile.isDrivetrainMotor === false` (such as servos, solenoids, and auxiliary DC motors, which appear in `getActuatorCatalogue()` and `getAllMotorsAndActuatorsCatalogue()`).
 - **Remote component still in `"draft"`**: `HardwareLibrarySyncManager` only fetches `status=published` items and ignores `component.created` / `component.updated` SSE events until `component.published` occurs.
 - **Remote payload rejected validation or collided with a built-in ID**: Check the tooltip/warnings on `HardwareLibraryStatusBadge` (`snapshot.warnings` and `snapshot.lastError`). Built-in IDs are protected against remote overrides, and invalid canonical payloads are rejected before registration.
 - **Stale snapshot in non-reactive consumer**: Ensure UI components read from `use*Catalogue()` hooks in `useHardwareCatalogues.ts` rather than the static initial-snapshot exports (`controllerCatalogue`, `electricalCatalogue`, etc.).

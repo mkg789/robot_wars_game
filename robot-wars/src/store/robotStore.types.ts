@@ -241,6 +241,20 @@ export type RobotStore = {
       childInterfaceId?: string;
     }
   ) => string | null;
+  installHardwareComponent: (
+    componentId: string,
+    options?: {
+      id?: string;
+      name?: string;
+      parentId?: string;
+      parentInterfaceId?: string;
+      childInterfaceId?: string;
+      mountZoneId?: string;
+      motorId?: string;
+      position?: [number, number, number];
+      allowMultiple?: boolean;
+    }
+  ) => string | null;
   replaceStructuralPart: (
     partId: string,
     structuralId: StructuralCatalogueId
@@ -400,6 +414,7 @@ export type PartsSliceKeys =
   | "unmountPart"
   | "selectStructuralCatalogueItem"
   | "addStructuralPart"
+  | "installHardwareComponent"
   | "replaceStructuralPart"
   | "duplicatePart"
   | "attachPart"

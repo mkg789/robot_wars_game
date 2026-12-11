@@ -27,8 +27,8 @@ const electricalCatalogueItem = makeControllerItem({
 });
 
 export const rpiPicoSpecs: HardwareComponentSpecs = {
-  id: electricalCatalogueItem.id,
-  legacyIds: ["rpi-pico"],
+  id: "rpi-pico",
+  legacyIds: [electricalCatalogueItem.id],
   name: electricalCatalogueItem.name,
   description: electricalCatalogueItem.description,
   category: "controllers",
@@ -49,6 +49,16 @@ export const rpiPicoSpecs: HardwareComponentSpecs = {
   datasheetUrl: electricalCatalogueItem.datasheetUrl,
   provenance: electricalCatalogueItem.provenance,
   assumptions: electricalCatalogueItem.assumptions,
+  controllerProfile: {
+    controllerType: "Microcontroller board",
+    processor: "RP2040",
+    clockMHz: 133,
+    operatingVoltage: "3.3V",
+    workshopElectrical: {
+      nominalVoltageV: 3.3,
+    },
+    boardVariant: "rpi-pico",
+  },
   electricalCatalogueProfile: {
     id: electricalCatalogueItem.id,
     name: electricalCatalogueItem.name,

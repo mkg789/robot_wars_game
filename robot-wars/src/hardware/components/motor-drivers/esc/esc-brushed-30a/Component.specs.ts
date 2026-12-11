@@ -22,6 +22,25 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
     height: 0.015,
     width: 0.028,
   },
+  motorDriverProfile: {
+    channelCount: 1,
+    driverTopology: "brushed-esc",
+    continuousCurrentPerChannelA: 30,
+    peakCurrentPerChannelA: 45,
+    maxSupplyVoltageV: 12.6,
+    logicControlVoltageV: 5.0,
+    workshopElectrical: {
+      nominalVoltageV: 11.1,
+      minVoltageV: 6.0,
+      maxVoltageV: 12.6,
+      continuousCurrentA: 30,
+      peakCurrentA: 45,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-esc-brushed-30a",
     name: "30A Brushed ESC w/ 5V BEC",

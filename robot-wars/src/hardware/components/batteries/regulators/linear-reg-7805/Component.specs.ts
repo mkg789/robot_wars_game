@@ -42,6 +42,22 @@ export const linearReg7805Specs: HardwareComponentSpecs = {
     width: 0.024,
   },
   datasheetUrl: DATASHEET_URL,
+  powerModuleProfile: {
+    powerRole: "linear",
+    inputVoltageRangeV: { minV: 7.0, maxV: 25.0 },
+    outputVoltageRangeV: { minV: 4.8, maxV: 5.2 },
+    continuousCurrentA: 1.0,
+    workshopElectrical: {
+      nominalVoltageV: 5.0,
+      minVoltageV: 7.0,
+      maxVoltageV: 25.0,
+      continuousCurrentA: 1.0,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: electricalCatalogueItem.id,
     name: electricalCatalogueItem.name,

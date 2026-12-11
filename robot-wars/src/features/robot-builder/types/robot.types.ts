@@ -294,7 +294,9 @@ export type MotorCatalogueId = BuiltInMotorCatalogueId | (string & {});
 export type BuiltInBatteryCatalogueId =
   | "compact-lipo"
   | "standard-lipo"
-  | "heavy-duty-lipo";
+  | "heavy-duty-lipo"
+  | "elec-battery-pack-aa"
+  | "elec-battery-holder-18650";
 
 export type BatteryCatalogueId = BuiltInBatteryCatalogueId | (string & {});
 
@@ -320,7 +322,8 @@ export type BatteryDefinition = {
 export type BuiltInControllerCatalogueId =
   | "arduino-uno"
   | "esp32-devkit"
-  | "stm32-nucleo";
+  | "stm32-nucleo"
+  | "rpi-pico";
 
 export type ControllerCatalogueId =
   | BuiltInControllerCatalogueId
@@ -353,7 +356,13 @@ export type BuiltInSensorCatalogueId =
   | "ultrasonic-hc-sr04"
   | "lidar-rplidar-a1"
   | "imu-mpu6050"
-  | "ir-line-array";
+  | "ir-line-array"
+  | "elec-vl53l0x-tof"
+  | "elec-quadrature-encoder"
+  | "elec-temp-sensor"
+  | "elec-adxl345-accel"
+  | "elec-l3gd20-gyro"
+  | "elec-ir-obstacle";
 
 export type SensorCatalogueId = BuiltInSensorCatalogueId | (string & {});
 
@@ -398,7 +407,77 @@ export type MotorDefinition = {
   geometry: BoxGeometry;
   massKg: number;
   mechanical: MechanicalSpecs;
+  isDrivetrainMotor?: boolean;
+  subcategory?: string;
   engineeringSpec?: MotorEngineeringSpec;
+};
+
+export type MotorDriverDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  subcategory: string;
+  channelCount: number;
+  driverTopology: string;
+  continuousCurrentPerChannelA: number;
+  peakCurrentPerChannelA?: number;
+  maxSupplyVoltageV: number;
+  logicControlVoltageV?: number;
+  dimensions: {
+    length: number;
+    width: number;
+    height: number;
+  };
+  color: string;
+  geometry: BoxGeometry;
+  massKg: number;
+  electrical: ElectricalSpecs;
+};
+
+export type PowerModuleDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  subcategory: string;
+  powerRole: "pdb" | "buck" | "boost" | "linear" | "switch" | "fuse";
+  inputVoltageRangeV?: { minV: number; maxV: number };
+  outputVoltageRangeV?: { minV: number; maxV: number };
+  continuousCurrentA?: number;
+  peakCurrentA?: number;
+  channelCount?: number;
+  efficiency?: number;
+  dimensions: {
+    length: number;
+    width: number;
+    height: number;
+  };
+  color: string;
+  geometry: BoxGeometry;
+  massKg: number;
+  electrical: ElectricalSpecs;
+};
+
+export type ConnectivityModuleDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  subcategory: string;
+  connectivityKind: string;
+  protocol?: string;
+  logicVoltageV?: number;
+  maxVoltageV?: number;
+  maxCurrentA?: number;
+  dataRateKbps?: number;
+  frequencyBand?: string;
+  dimensions: {
+    length: number;
+    width: number;
+    height: number;
+  };
+  color: string;
+  geometry: BoxGeometry;
+  massKg: number;
+  electrical?: ElectricalSpecs;
 };
 
 export type MotorMountZone = {

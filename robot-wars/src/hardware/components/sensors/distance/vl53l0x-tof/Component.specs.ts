@@ -43,6 +43,21 @@ export const vl53l0xTofSpecs: HardwareComponentSpecs = {
   datasheetUrl: DATASHEET_URL,
   provenance: electricalCatalogueItem.provenance,
   assumptions: electricalCatalogueItem.assumptions,
+  sensorProfile: {
+    sensorType: "LiDAR",
+    interfaceProtocol: "I2C",
+    operatingVoltage: "3.3V",
+    rangeOrSpec: "0.03m – 2.0m ToF laser",
+    workshopElectrical: {
+      nominalVoltageV: 3.3,
+      minVoltageV: 2.6,
+      maxVoltageV: 3.5,
+      continuousCurrentA: 0.02,
+    },
+    simulationKind: "tof-distance",
+    minRangeMeters: 0.03,
+    maxRangeMeters: 2.0,
+  },
   electricalCatalogueProfile: {
     id: electricalCatalogueItem.id,
     name: electricalCatalogueItem.name,

@@ -4,8 +4,12 @@ import type {
   RobotConnection,
   FoundationConfig,
 } from "../../features/robot-builder/types/robot.types";
-import { getStructuralCatalogue } from "../../hardware";
 import {
+  getStructuralCatalogue,
+  hardwareRegistry,
+} from "../../hardware";
+import {
+  generateMotorMountZones,
   getMotorShaftMountOffset,
   getWheelRelativeMountPositionForWidth,
   getWheelWorldMountTransform,
@@ -36,6 +40,8 @@ import {
   createEmptyDrivetrain,
   createStructuralPartFromDefinition,
   hasCircularAttachment,
+  mountPartOnAssemblyParent,
+  snapshotRemotePartMetadata,
   syncAssemblyTransforms,
   syncGeometryFromSize,
   syncSizeFromGeometry,
@@ -1020,6 +1026,273 @@ export function createPartsSlice(
       });
 
       return newId;
+    },
+
+    installHardwareComponent: (componentId, options) => {
+      const mod = hardwareRegistry.get(componentId);
+      if (!mod) return null;
+
+      const storeState = get();
+
+      if (mod.category === "structural-components") {
+        if (mod.specs.foundationProfile) {
+          storeState.selectFoundationModel(mod.id);
+          return get().parts.some((p) => p.id === "foundation-chassis")
+            ? "foundation-chassis"
+            : null;
+        }
+        if (mod.specs.structuralProfile) {
+          return storeState.addStructuralPart(mod.id, options);
+        }
+      }
+
+      if (!storeState.foundation || !storeState.foundation.confirmed) {
+        return null;
+      }
+
+      const mountViaParent = (params: {
+        partType: RobotPart["type"];
+        extraFields?: Partial<RobotPart>;
+      }): string | null => {
+        const newId = options?.id ?? crypto.randomUUID();
+        let createdId: string | null = null;
+        set((state) => {
+          if (!state.foundation || !state.foundation.confirmed) return state;
+          const dims: [number, number, number] = [
+            mod.specs.dimensions.length,
+            mod.specs.dimensions.height,
+            mod.specs.dimensions.width,
+          ];
+          const existingCount = state.parts.filter(
+            (p) =>
+              p.electricalCatalogueId === mod.id ||
+              p.electricalCatalogueId === mod.specs.electricalCatalogueProfile?.id ||
+              p.batteryCatalogueId === mod.id ||
+              p.controllerCatalogueId === mod.id ||
+              p.sensorCatalogueId === mod.id ||
+              p.motorCatalogueId === mod.id
+          ).length;
+          const offsetCol = (existingCount % 3) - 1;
+          const offsetRow = (Math.floor(existingCount / 3) % 3) - 1;
+          const deckBaseY =
+            (state.foundation.rideHeightM ?? 0) +
+            state.foundation.height +
+            (state.foundation.includeTopPlate
+              ? (state.foundation.topPlateThickness ?? 0.006)
+              : 0) +
+            dims[1] * 0.5 +
+            0.005;
+          const defaultPos: [number, number, number] = options?.position ?? [
+            Number((offsetCol * 0.085).toFixed(3)),
+            Number(deckBaseY.toFixed(4)),
+            Number((offsetRow * 0.075).toFixed(3)),
+          ];
+
+          const basePart: RobotPart = {
+            id: newId,
+            name:
+              options?.name ??
+              (existingCount > 0 ? `${mod.name} #${existingCount + 1}` : mod.name),
+            type: params.partType,
+            position: [...defaultPos] as [number, number, number],
+            rotation: [0, 0, 0],
+            size: dims,
+            color: mod.specs.color,
+            mass: mod.specs.massKg,
+            massKg: mod.specs.massKg,
+            geometry: structuredClone(mod.specs.geometry),
+            ...(mod.specs.engineeringSpec
+              ? { engineeringSpec: structuredClone(mod.specs.engineeringSpec) }
+              : {}),
+            ...(mod.specs.electricalCatalogueProfile
+              ? {
+                  electricalCatalogueId: mod.specs.electricalCatalogueProfile.id,
+                  electricalSpec: {
+                    specId: `elec-${newId}`,
+                    partId: newId,
+                    ...structuredClone(
+                      mod.specs.electricalCatalogueProfile.electricalSpecTemplate
+                    ),
+                  },
+                }
+              : {}),
+            ...params.extraFields,
+          };
+
+          const draftPart = snapshotRemotePartMetadata(mod.id, basePart);
+          const mounted = mountPartOnAssemblyParent({
+            state,
+            draftPart,
+            parentId: options?.parentId,
+            parentInterfaceId: options?.parentInterfaceId,
+            childInterfaceId: options?.childInterfaceId,
+            explicitPosition: options?.position,
+          });
+          createdId = mounted.mountedPartId;
+
+          return {
+            parts: mounted.parts,
+            connections: mounted.connections,
+            selectedId: mounted.mountedPartId,
+            transformMode: "translate" as const,
+            moveAxis: "free" as const,
+          };
+        });
+        return createdId;
+      };
+
+      if (mod.category === "batteries" && mod.specs.batteryProfile) {
+        if (
+          (!options?.parentId || options.parentId === "foundation-chassis") &&
+          !options?.allowMultiple &&
+          !options?.position
+        ) {
+          storeState.installBattery(mod.id);
+          return (
+            get().parts.find(
+              (p) => p.type === "Battery" && p.batteryCatalogueId === mod.id
+            )?.id ?? null
+          );
+        }
+        return mountViaParent({
+          partType: "Battery",
+          extraFields: {
+            batteryCatalogueId: mod.id,
+            electrical: { ...mod.specs.batteryProfile.workshopElectrical },
+          },
+        });
+      }
+
+      if (mod.category === "controllers" && mod.specs.controllerProfile) {
+        if (
+          (!options?.parentId || options.parentId === "foundation-chassis") &&
+          !options?.allowMultiple &&
+          !options?.position
+        ) {
+          storeState.installController(mod.id);
+          return (
+            get().parts.find(
+              (p) => p.type === "Controller" && p.controllerCatalogueId === mod.id
+            )?.id ?? null
+          );
+        }
+        return mountViaParent({
+          partType: "Controller",
+          extraFields: {
+            controllerCatalogueId: mod.id,
+            electrical: { ...mod.specs.controllerProfile.workshopElectrical },
+          },
+        });
+      }
+
+      if (mod.category === "sensors" && mod.specs.sensorProfile) {
+        if (
+          (!options?.parentId || options.parentId === "foundation-chassis") &&
+          !options?.parentInterfaceId &&
+          !options?.position
+        ) {
+          const prevIds = new Set(get().parts.map((p) => p.id));
+          storeState.installSensor(mod.id);
+          return (
+            get().parts.find(
+              (p) =>
+                !prevIds.has(p.id) &&
+                p.type === "Sensor" &&
+                p.sensorCatalogueId === mod.id
+            )?.id ?? null
+          );
+        }
+        return mountViaParent({
+          partType: "Sensor",
+          extraFields: {
+            sensorCatalogueId: mod.id,
+            electrical: { ...mod.specs.sensorProfile.workshopElectrical },
+          },
+        });
+      }
+
+      if (mod.category === "motors" && mod.specs.motorProfile) {
+        if (mod.specs.motorProfile.isDrivetrainMotor !== false) {
+          if (options?.parentId && options.parentId !== "foundation-chassis") {
+            return storeState.mountMotorToParent(
+              options.parentId,
+              options.parentInterfaceId,
+              mod.id
+            );
+          }
+          const zones = generateMotorMountZones(storeState.foundation);
+          const occupied = new Set(
+            storeState.parts.map((p) => p.mountingZoneId).filter(Boolean)
+          );
+          const targetZoneId =
+            options?.mountZoneId ??
+            zones.find((z) => !occupied.has(z.id))?.id ??
+            null;
+          if (!targetZoneId) return null;
+          const prevIds = new Set(get().parts.map((p) => p.id));
+          storeState.selectMotorCatalogueItem(mod.id);
+          storeState.selectMountZone(targetZoneId);
+          storeState.placeMotor();
+          return (
+            get().parts.find(
+              (p) => !prevIds.has(p.id) && p.type === "Motor"
+            )?.id ?? null
+          );
+        }
+
+        // Auxiliary actuators (servos, solenoids, non-drivetrain DC motors)
+        const actuatorPartType =
+          mod.specs.electricalCatalogueProfile?.partType ?? "Structural Block";
+        return mountViaParent({
+          partType: actuatorPartType,
+          extraFields: {
+            motorCatalogueId: mod.id,
+            mechanical: { ...mod.specs.motorProfile.mechanical },
+          },
+        });
+      }
+
+      if (mod.category === "wheels" && mod.specs.wheelProfile) {
+        storeState.selectWheelCatalogueItem(mod.id);
+        if (options?.motorId) {
+          const prevWheelId = get().connections.find(
+            (c) => c.type === "Motor-Wheel" && c.parentId === options.motorId
+          )?.childId;
+          storeState.assignWheel(options.motorId);
+          return (
+            get().connections.find(
+              (c) => c.type === "Motor-Wheel" && c.parentId === options.motorId
+            )?.childId ??
+            prevWheelId ??
+            null
+          );
+        }
+        if (options?.mountZoneId) {
+          const mounted = storeState.mountPassiveWheel(options.mountZoneId);
+          if (!mounted) return null;
+          return (
+            get().parts.find(
+              (p) =>
+                p.type === "Wheel" &&
+                p.mountingZoneId === options.mountZoneId
+            )?.id ?? null
+          );
+        }
+        return null;
+      }
+
+      if (
+        mod.category === "motor-drivers" ||
+        mod.category === "communication-modules" ||
+        mod.specs.powerModuleProfile ||
+        mod.specs.electricalCatalogueProfile
+      ) {
+        const partType =
+          mod.specs.electricalCatalogueProfile?.partType ?? "Structural Block";
+        return mountViaParent({ partType });
+      }
+
+      return null;
     },
 
     replaceStructuralPart: (partId, structuralId) => {

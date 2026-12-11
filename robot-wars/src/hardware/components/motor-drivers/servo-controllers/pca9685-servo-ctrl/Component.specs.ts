@@ -25,6 +25,23 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
     width: 0.026,
   },
   datasheetUrl: DATASHEET_URL,
+  motorDriverProfile: {
+    channelCount: 16,
+    driverTopology: "i2c-pwm-servo",
+    continuousCurrentPerChannelA: 0.625,
+    maxSupplyVoltageV: 6.5,
+    logicControlVoltageV: 3.3,
+    workshopElectrical: {
+      nominalVoltageV: 5.0,
+      minVoltageV: 4.5,
+      maxVoltageV: 6.5,
+      continuousCurrentA: 10,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-pca9685-servo-ctrl",
     name: "PCA9685 16-Ch I2C Servo Controller",

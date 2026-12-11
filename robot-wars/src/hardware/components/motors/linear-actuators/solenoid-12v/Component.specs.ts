@@ -18,6 +18,20 @@ export const solenoid12vSpecs: HardwareComponentSpecs = {
     height: 0.025,
     width: 0.026,
   },
+  motorProfile: {
+    rpm: 0,
+    torque: 0.25,
+    mountingFootprint: [0.052, 0.026],
+    mechanical: {
+      stallTorqueNm: 0.25,
+      noLoadRpm: 0,
+    },
+    isDrivetrainMotor: false,
+  },
+  workshopProfile: {
+    mountCategory: "bracket-face",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-solenoid-actuator",
     name: "12V Linear Push-Pull Solenoid",

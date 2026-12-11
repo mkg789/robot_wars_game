@@ -17,6 +17,22 @@ export const powerSwitch30aSpecs: HardwareComponentSpecs = {
     height: 0.028,
     width: 0.018,
   },
+  powerModuleProfile: {
+    powerRole: "switch",
+    inputVoltageRangeV: { minV: 0, maxV: 32 },
+    outputVoltageRangeV: { minV: 0, maxV: 32 },
+    continuousCurrentA: 30,
+    workshopElectrical: {
+      nominalVoltageV: 12,
+      minVoltageV: 0,
+      maxVoltageV: 32,
+      continuousCurrentA: 30,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "bracket-face",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-power-switch",
     name: "Main Power SPST Switch (30A)",

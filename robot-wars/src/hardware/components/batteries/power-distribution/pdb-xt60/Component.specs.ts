@@ -18,6 +18,23 @@ export const pdbXt60Specs: HardwareComponentSpecs = {
     height: 0.008,
     width: 0.05,
   },
+  powerModuleProfile: {
+    powerRole: "pdb",
+    inputVoltageRangeV: { minV: 3, maxV: 28 },
+    outputVoltageRangeV: { minV: 3, maxV: 28 },
+    continuousCurrentA: 60,
+    channelCount: 2,
+    workshopElectrical: {
+      nominalVoltageV: 12,
+      minVoltageV: 3,
+      maxVoltageV: 28,
+      continuousCurrentA: 60,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-pdb-xt60",
     name: "XT60 Power Distribution Board (PDB)",

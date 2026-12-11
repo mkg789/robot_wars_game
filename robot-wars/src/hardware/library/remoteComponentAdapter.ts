@@ -34,6 +34,7 @@ import type {
 } from "../../features/robot-builder/types/robot.types";
 import type {
   BatterySpecsProfile,
+  ConnectivitySpecsProfile,
   ControllerSpecsProfile,
   ElectricalCatalogueProjectionConfig,
   FoundationSpecsProfile,
@@ -43,7 +44,9 @@ import type {
   HardwareComponentModule,
   HardwareComponentSpecs,
   HardwarePricingSpec,
+  MotorDriverSpecsProfile,
   MotorSpecsProfile,
+  PowerModuleSpecsProfile,
   SensorSpecsProfile,
   StructuralSpecsProfile,
   WheelSpecsProfile,
@@ -772,6 +775,9 @@ export function adaptPublishedComponentSnapshot(
   let batteryProfile: BatterySpecsProfile | undefined;
   let structuralProfile: StructuralSpecsProfile | undefined;
   let foundationProfile: FoundationSpecsProfile | undefined;
+  let motorDriverProfile: MotorDriverSpecsProfile | undefined;
+  let powerModuleProfile: PowerModuleSpecsProfile | undefined;
+  let connectivityProfile: ConnectivitySpecsProfile | undefined;
   let engineeringSpec: ComponentEngineeringSpec | undefined;
 
   const remoteControllerProfile = component.electrical.controllerProfile;
@@ -1029,6 +1035,23 @@ export function adaptPublishedComponentSnapshot(
   const remoteCommunicationProfile = component.electrical.communicationProfile;
   const communicationAssumptions: string[] = [];
   if (remoteCommunicationProfile) {
+    connectivityProfile = {
+      connectivityKind:
+        component.subcategory === "adapters"
+          ? "adapter"
+          : component.subcategory === "harnesses"
+            ? "harness"
+            : component.subcategory === "bus"
+              ? "bus"
+              : "transceiver",
+      protocol: remoteCommunicationProfile.protocol,
+      logicVoltageV: remoteCommunicationProfile.logicVoltageV,
+      dataRateKbps: remoteCommunicationProfile.dataRateKbps,
+      frequencyBand: remoteCommunicationProfile.frequencyBand,
+      workshopElectrical: toWorkshopElectrical(
+        remoteCommunicationProfile.workshopElectrical
+      ),
+    };
     const commParts = [
       `Communication protocol: ${remoteCommunicationProfile.protocol}`,
       `logic ${remoteCommunicationProfile.logicVoltageV}V`,
@@ -1040,6 +1063,50 @@ export function adaptPublishedComponentSnapshot(
         : []),
     ];
     communicationAssumptions.push(commParts.join(", "));
+  } else if (component.category === "communication-modules") {
+    connectivityProfile = {
+      connectivityKind: component.subcategory || "adapter",
+      workshopElectrical: {
+        nominalVoltageV: component.electrical.nominalVoltageV,
+      },
+    };
+  }
+
+  const remoteMotorDriverProfile = component.electrical.motorDriverProfile;
+  if (remoteMotorDriverProfile) {
+    motorDriverProfile = {
+      channelCount: remoteMotorDriverProfile.channelCount,
+      driverTopology: remoteMotorDriverProfile.driverTopology,
+      continuousCurrentPerChannelA:
+        remoteMotorDriverProfile.continuousCurrentPerChannelA,
+      peakCurrentPerChannelA: remoteMotorDriverProfile.peakCurrentPerChannelA,
+      maxSupplyVoltageV: remoteMotorDriverProfile.maxSupplyVoltageV,
+      workshopElectrical: toWorkshopElectrical(
+        remoteMotorDriverProfile.workshopElectrical
+      ),
+    };
+  }
+
+  if (component.category === "batteries" && !remoteBatteryProfile) {
+    const subLower = `${component.subcategory} ${component.name}`.toLowerCase();
+    const powerRole: PowerModuleSpecsProfile["powerRole"] =
+      subLower.includes("fuse")
+        ? "fuse"
+        : subLower.includes("switch")
+          ? "switch"
+          : subLower.includes("buck")
+            ? "buck"
+            : subLower.includes("boost")
+              ? "boost"
+              : subLower.includes("linear")
+                ? "linear"
+                : "pdb";
+    powerModuleProfile = {
+      powerRole,
+      workshopElectrical: {
+        nominalVoltageV: component.electrical.nominalVoltageV,
+      },
+    };
   }
 
   // 4. Electrical catalogue projection (supports pins, connectors, and domain specs)
@@ -1273,6 +1340,9 @@ export function adaptPublishedComponentSnapshot(
     ...(sensorProfile ? { sensorProfile } : {}),
     ...(structuralProfile ? { structuralProfile } : {}),
     ...(foundationProfile ? { foundationProfile } : {}),
+    ...(motorDriverProfile ? { motorDriverProfile } : {}),
+    ...(powerModuleProfile ? { powerModuleProfile } : {}),
+    ...(connectivityProfile ? { connectivityProfile } : {}),
     ...(electricalCatalogueProfile ? { electricalCatalogueProfile } : {}),
   };
 

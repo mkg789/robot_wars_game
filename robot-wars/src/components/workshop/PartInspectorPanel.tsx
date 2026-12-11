@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStructuralCatalogue } from "../../hardware";
+import {
+  HARDWARE_CATEGORY_LABELS,
+  hardwareRegistry,
+  useStructuralCatalogue,
+} from "../../hardware";
 import type { AssemblyDiagnostic } from "../../features/robot-builder/logic/assemblyValidation";
 import { getPartBoxExtents } from "../../features/robot-builder/logic/geometryAdapters";
 import {
@@ -311,7 +315,13 @@ export default function PartInspectorPanel({
     Boolean(activeConnection) && part.type === "Wheel";
   const canEditTransform = !isFoundationRoot && !isLockedDriveComponent;
   const canEditDimensions = isScalableComponent(part);
-  const canDuplicate = canEditDimensions;
+  const canDuplicate =
+    !isFoundationRoot &&
+    part.type !== "Battery" &&
+    part.type !== "Controller" &&
+    part.type !== "Motor" &&
+    part.type !== "Wheel";
+  const componentModule = hardwareRegistry.resolveForPart(part);
 
   const toRadTuple = (deg: [number, number, number]): [number, number, number] => [
     deg[0] * DEG_TO_RAD,
@@ -438,11 +448,38 @@ export default function PartInspectorPanel({
           <div className="object-name">{part.name}</div>
           <div className="object-type">
             {part.type}
-            {part.structuralCategory ? ` · ${part.structuralCategory}` : ""} ·{" "}
-            {(part.massKg ?? part.mass).toFixed(2)} kg
+            {componentModule
+              ? ` · ${HARDWARE_CATEGORY_LABELS[componentModule.category]}`
+              : part.structuralCategory
+                ? ` · ${part.structuralCategory}`
+                : ""}{" "}
+            · {(part.massKg ?? part.mass).toFixed(2)} kg
           </div>
         </div>
       </div>
+
+      {componentModule && !isFoundationRoot && (
+        <div className="workshop-mount-target">
+          <div className="section-label">HARDWARE MODULE</div>
+          <p className="builder-intro" style={{ marginBottom: 4 }}>
+            {componentModule.description}
+          </p>
+          <div className="ecp-details-meta">
+            <span>ID: {componentModule.id}</span>
+            <span>Subcategory: {componentModule.subcategory}</span>
+          </div>
+          {componentModule.specs.datasheetUrl && (
+            <a
+              className="ecp-datasheet-link"
+              href={componentModule.specs.datasheetUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Official Datasheet ↗
+            </a>
+          )}
+        </div>
+      )}
 
       {isFoundationRoot && (
         <p className="builder-intro">

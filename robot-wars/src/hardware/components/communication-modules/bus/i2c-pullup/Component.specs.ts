@@ -18,6 +18,21 @@ export const i2cPullupSpecs: HardwareComponentSpecs = {
     height: 0.005,
     width: 0.015,
   },
+  connectivityProfile: {
+    connectivityKind: "bus",
+    protocol: "I2C",
+    logicVoltageV: 3.3,
+    maxVoltageV: 5.5,
+    workshopElectrical: {
+      nominalVoltageV: 3.3,
+      minVoltageV: 1.8,
+      maxVoltageV: 5.5,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "inline-harness",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-passive-pullup",
     name: "I2C Pull-Up & Signal Conditioning Module",

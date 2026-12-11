@@ -17,6 +17,24 @@ export const inlineFuse20aSpecs: HardwareComponentSpecs = {
     height: 0.022,
     width: 0.014,
   },
+  powerModuleProfile: {
+    powerRole: "fuse",
+    inputVoltageRangeV: { minV: 0, maxV: 32 },
+    outputVoltageRangeV: { minV: 0, maxV: 32 },
+    continuousCurrentA: 20,
+    peakCurrentA: 20,
+    workshopElectrical: {
+      nominalVoltageV: 12,
+      minVoltageV: 0,
+      maxVoltageV: 32,
+      continuousCurrentA: 20,
+      peakCurrentA: 20,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "inline-harness",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-inline-fuse-20a",
     name: "Inline Blade Fuse Holder (20A)",

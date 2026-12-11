@@ -37,6 +37,23 @@ export const boost12vSpecs: HardwareComponentSpecs = {
     height: 0.014,
     width: 0.024,
   },
+  powerModuleProfile: {
+    powerRole: "boost",
+    inputVoltageRangeV: { minV: 3.0, maxV: 10.5 },
+    outputVoltageRangeV: { minV: 11.6, maxV: 12.4 },
+    continuousCurrentA: 2.0,
+    efficiency: 0.85,
+    workshopElectrical: {
+      nominalVoltageV: 12.0,
+      minVoltageV: 3.0,
+      maxVoltageV: 10.5,
+      continuousCurrentA: 2.0,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: electricalCatalogueItem.id,
     name: electricalCatalogueItem.name,

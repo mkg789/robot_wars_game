@@ -3,12 +3,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   builtInHardwareComponents,
+  getActuatorCatalogue,
+  getAllMotorsAndActuatorsCatalogue,
   getBatteryCatalogue,
+  getConnectivityCatalogue,
   getControllerCatalogue,
   getElectricalCatalogue,
   getElectricalCatalogueItem,
   getFoundationModels,
+  getHardwareCategoryGroups,
   getMotorCatalogue,
+  getMotorDriverCatalogue,
+  getPowerModuleCatalogue,
   getSensorCatalogue,
   getStructuralCatalogue,
   getWheelCatalogue,
@@ -17,8 +23,13 @@ import {
   type HardwareCategory,
   type HardwareComponentModule,
   type HardwareGraphicsProps,
+  useActuatorCatalogue,
+  useConnectivityCatalogue,
   useControllerCatalogue,
   useElectricalCatalogue,
+  useHardwareCategoryGroups,
+  useMotorDriverCatalogue,
+  usePowerModuleCatalogue,
   useSensorCatalogue,
 } from "../index";
 import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
@@ -87,24 +98,62 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
     expect(sonarByWorkshop).toBeDefined();
     expect(sonarByElectrical).toBe(sonarByWorkshop);
 
+    const picoByWorkshop = hardwareRegistry.get("rpi-pico");
     const picoByElectrical = hardwareRegistry.get("elec-rpi-pico");
-    const picoByLegacy = hardwareRegistry.get("rpi-pico");
-    expect(picoByElectrical).toBeDefined();
-    expect(picoByLegacy).toBe(picoByElectrical);
+    expect(picoByWorkshop).toBeDefined();
+    expect(picoByElectrical).toBe(picoByWorkshop);
+    expect(picoByWorkshop?.specs.controllerProfile?.processor).toBe("RP2040");
   });
 
-  it("preserves exact Workshop and Electrical catalogue projection counts", () => {
+  it("preserves exact Workshop and Electrical catalogue projection counts across all 56 built-ins", () => {
     expect(getFoundationModels()).toHaveLength(3);
-    expect(getBatteryCatalogue()).toHaveLength(3);
-    expect(getControllerCatalogue()).toHaveLength(3);
+    expect(getBatteryCatalogue()).toHaveLength(5);
+    expect(getPowerModuleCatalogue()).toHaveLength(6);
+    expect(getControllerCatalogue()).toHaveLength(4);
+    expect(getControllerCatalogue().map((controller) => controller.id)).toContain(
+      "rpi-pico"
+    );
     expect(getMotorCatalogue()).toHaveLength(3);
+    expect(getActuatorCatalogue()).toHaveLength(3);
+    expect(getAllMotorsAndActuatorsCatalogue()).toHaveLength(6);
+    expect(getMotorDriverCatalogue()).toHaveLength(4);
     expect(getWheelCatalogue()).toHaveLength(4);
-    expect(getSensorCatalogue()).toHaveLength(4);
+    expect(getSensorCatalogue()).toHaveLength(10);
+    expect(getSensorCatalogue().map((sensor) => sensor.id)).toContain(
+      "elec-vl53l0x-tof"
+    );
     expect(getStructuralCatalogue()).toHaveLength(10);
+    expect(getConnectivityCatalogue()).toHaveLength(4);
     expect(getElectricalCatalogue().length).toBeGreaterThanOrEqual(30);
     expect(getElectricalCatalogueItem("elec-buck-5v")?.id).toBe(
       "elec-buck-5v"
     );
+
+    const groups = getHardwareCategoryGroups();
+    expect(groups).toHaveLength(8);
+    const totalGrouped = groups.reduce((sum, g) => sum + g.items.length, 0);
+    expect(totalGrouped).toBe(56);
+
+    function AllWorkshopHooksProbe() {
+      const actuators = useActuatorCatalogue();
+      const drivers = useMotorDriverCatalogue();
+      const power = usePowerModuleCatalogue();
+      const connectivity = useConnectivityCatalogue();
+      const categoryGroups = useHardwareCategoryGroups();
+      return createElement("div", {
+        "data-actuators": actuators.length,
+        "data-drivers": drivers.length,
+        "data-power": power.length,
+        "data-connectivity": connectivity.length,
+        "data-groups": categoryGroups.length,
+      });
+    }
+    const probeMarkup = renderToStaticMarkup(createElement(AllWorkshopHooksProbe));
+    expect(probeMarkup).toContain('data-actuators="3"');
+    expect(probeMarkup).toContain('data-drivers="4"');
+    expect(probeMarkup).toContain('data-power="6"');
+    expect(probeMarkup).toContain('data-connectivity="4"');
+    expect(probeMarkup).toContain('data-groups="8"');
   });
 
   it("supports dynamic registration and unregistration for standalone Component Builder integration", () => {

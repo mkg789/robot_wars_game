@@ -3,11 +3,6 @@ import type {
   ComponentType,
 } from "../../features/robot-builder/mechanicalApi";
 import {
-  computeAttachedChildTransform,
-  computeRelativeTransformBetweenParts,
-  resolvePartMountingInterfaces,
-} from "../../features/robot-builder/mechanicalApi";
-import {
   getElectricalCatalogueItem,
   resolvePartElectricalSpec,
   validateElectricalAssembly,
@@ -22,7 +17,10 @@ import type {
   StoreGet,
   StoreSet,
 } from "../robotStore.types";
-import { snapshotRemotePartMetadata, syncAssemblyTransforms } from "../assemblyStoreHelpers";
+import {
+  mountPartOnAssemblyParent,
+  snapshotRemotePartMetadata,
+} from "../assemblyStoreHelpers";
 
 export function createElectricalSlice(
   set: StoreSet,
@@ -292,13 +290,6 @@ export function createElectricalSlice(
       ];
 
       set((state) => {
-        const foundationPart = state.parts.find((p) => p.id === "foundation-chassis");
-        const preferredParentId =
-          options?.parentId ?? (foundationPart ? "foundation-chassis" : undefined);
-        const parentPart = preferredParentId
-          ? state.parts.find((p) => p.id === preferredParentId)
-          : undefined;
-
         const elecIdx = state.parts.filter(
           (p) => Boolean(p.electricalCatalogueId || p.electricalSpec)
         ).length;
@@ -313,7 +304,7 @@ export function createElectricalSlice(
           Number((offsetRow * 0.075).toFixed(3)),
         ];
 
-        let nextPart: RobotPart = snapshotRemotePartMetadata(item.id, {
+        const draftPart: RobotPart = snapshotRemotePartMetadata(item.id, {
           id: newId,
           name: options?.name ?? item.name,
           type: item.partType,
@@ -337,76 +328,18 @@ export function createElectricalSlice(
           },
         });
 
-        let nextConnections = state.connections;
-        if (parentPart) {
-          const parentIfaces = resolvePartMountingInterfaces(
-            parentPart,
-            state.foundation
-          );
-          const childIfaces = resolvePartMountingInterfaces(
-            nextPart,
-            state.foundation
-          );
-          const chosenParentIface = options?.parentInterfaceId
-            ? parentIfaces.find((i) => i.id === options.parentInterfaceId)
-            : parentIfaces.find((i) => i.kind === "foundation-deck") ?? parentIfaces[0];
-          const chosenChildIface = childIfaces[0];
+        const mounted = mountPartOnAssemblyParent({
+          state,
+          draftPart,
+          parentId: options?.parentId,
+          parentInterfaceId: options?.parentInterfaceId,
+          explicitPosition: options?.position,
+        });
 
-          let relPos: [number, number, number];
-          let relRot: [number, number, number];
-
-          if (chosenParentIface && !options?.position && parentPart.id !== "foundation-chassis") {
-            const attachedTransform = computeAttachedChildTransform(
-              parentPart,
-              chosenParentIface,
-              nextPart,
-              chosenChildIface
-            );
-            nextPart = {
-              ...nextPart,
-              position: attachedTransform.worldPosition,
-              rotation: attachedTransform.worldRotation,
-            };
-            relPos = attachedTransform.relativePosition;
-            relRot = attachedTransform.relativeRotation;
-          } else {
-            const rel = computeRelativeTransformBetweenParts(
-              parentPart,
-              nextPart.position,
-              nextPart.rotation
-            );
-            relPos = rel.relativePosition;
-            relRot = rel.relativeRotation;
-          }
-
-          const connectionId = `conn-${newId}`;
-          nextPart = {
-            ...nextPart,
-            parentAttachmentId: connectionId,
-          };
-          nextConnections = [
-            ...state.connections,
-            {
-              id: connectionId,
-              sourceId: parentPart.id,
-              targetId: newId,
-              type: "Mechanical",
-              parentId: parentPart.id,
-              childId: newId,
-              parentMountPointId: chosenParentIface?.id ?? "foundation-top",
-              childMountPointId: chosenChildIface?.id ?? "component-base",
-              relativePosition: relPos,
-              relativeRotation: relRot,
-            },
-          ];
-        }
-
-        const nextParts = [...state.parts, nextPart];
-        const synced = syncAssemblyTransforms(nextParts, nextConnections);
         return {
-          parts: synced,
-          connections: nextConnections,
-          selectedId: newId,
+          parts: mounted.parts,
+          connections: mounted.connections,
+          selectedId: mounted.mountedPartId,
           transformMode: "translate" as const,
           moveAxis: "free" as const,
         };

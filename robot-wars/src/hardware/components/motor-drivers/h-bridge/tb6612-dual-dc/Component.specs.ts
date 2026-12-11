@@ -22,6 +22,25 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
     width: 0.021,
   },
   datasheetUrl: DATASHEET_URL,
+  motorDriverProfile: {
+    channelCount: 2,
+    driverTopology: "mosfet-dual-h-bridge",
+    continuousCurrentPerChannelA: 1.2,
+    peakCurrentPerChannelA: 3.2,
+    maxSupplyVoltageV: 13.5,
+    logicControlVoltageV: 3.3,
+    workshopElectrical: {
+      nominalVoltageV: 7.4,
+      minVoltageV: 2.5,
+      maxVoltageV: 13.5,
+      continuousCurrentA: 1.2,
+      peakCurrentA: 3.2,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-tb6612-dual-dc",
     name: "TB6612FNG Dual DC Motor Driver",

@@ -5,15 +5,22 @@ import type {
 import type { BoxGeometry, CylinderGeometry } from "../../features/robot-builder/types/dimensions.types";
 import type {
   BatteryDefinition,
+  ConnectivityModuleDefinition,
   ControllerDefinition,
   FoundationModel,
   MotorCatalogueId,
   MotorDefinition,
+  MotorDriverDefinition,
+  PowerModuleDefinition,
   SensorDefinition,
   StructuralDefinition,
   WheelDefinition,
 } from "../../features/robot-builder/types/robot.types";
-import type { HardwareComponentModule } from "../contracts";
+import {
+  HARDWARE_CATEGORY_LABELS,
+  type HardwareCategory,
+  type HardwareComponentModule,
+} from "../contracts";
 import "./builtInComponents";
 import { hardwareRegistry } from "./hardwareRegistry";
 
@@ -37,8 +44,25 @@ const ELECTRICAL_CATEGORY_ORDER: readonly ElectricalCatalogueCategory[] = [
   "connectivity",
 ];
 
+export const HARDWARE_CATEGORY_ORDER: readonly HardwareCategory[] = [
+  "structural-components",
+  "batteries",
+  "motor-drivers",
+  "controllers",
+  "motors",
+  "wheels",
+  "sensors",
+  "communication-modules",
+];
+
+export interface WorkshopHardwareCategoryGroup {
+  readonly category: HardwareCategory;
+  readonly label: string;
+  readonly items: readonly HardwareComponentModule[];
+}
+
 function isWorkshopCatalogueModule(mod: HardwareComponentModule): boolean {
-  return !mod.id.startsWith("elec-");
+  return mod.specs.workshopProfile?.selectable !== false;
 }
 
 function toBatteryDefinition(mod: HardwareComponentModule): BatteryDefinition {
@@ -108,10 +132,92 @@ function toMotorDefinition(mod: HardwareComponentModule): MotorDefinition {
     geometry: { ...(specs.geometry as BoxGeometry) },
     massKg: specs.massKg,
     mechanical: { ...profile.mechanical },
+    isDrivetrainMotor: profile.isDrivetrainMotor !== false,
+    subcategory: specs.subcategory,
     engineeringSpec:
       specs.engineeringSpec?.category === "motor"
         ? specs.engineeringSpec
         : undefined,
+  };
+}
+
+function toMotorDriverDefinition(
+  mod: HardwareComponentModule
+): MotorDriverDefinition {
+  const { specs } = mod;
+  const profile = specs.motorDriverProfile!;
+  return {
+    id: specs.id,
+    name: specs.name,
+    description: specs.description,
+    subcategory: specs.subcategory,
+    channelCount: profile.channelCount,
+    driverTopology: profile.driverTopology,
+    continuousCurrentPerChannelA: profile.continuousCurrentPerChannelA,
+    peakCurrentPerChannelA: profile.peakCurrentPerChannelA,
+    maxSupplyVoltageV: profile.maxSupplyVoltageV,
+    logicControlVoltageV: profile.logicControlVoltageV,
+    dimensions: { ...specs.dimensions },
+    color: specs.color,
+    geometry: { ...(specs.geometry as BoxGeometry) },
+    massKg: specs.massKg,
+    electrical: { ...profile.workshopElectrical },
+  };
+}
+
+function toPowerModuleDefinition(
+  mod: HardwareComponentModule
+): PowerModuleDefinition {
+  const { specs } = mod;
+  const profile = specs.powerModuleProfile!;
+  return {
+    id: specs.id,
+    name: specs.name,
+    description: specs.description,
+    subcategory: specs.subcategory,
+    powerRole: profile.powerRole,
+    inputVoltageRangeV: profile.inputVoltageRangeV
+      ? { ...profile.inputVoltageRangeV }
+      : undefined,
+    outputVoltageRangeV: profile.outputVoltageRangeV
+      ? { ...profile.outputVoltageRangeV }
+      : undefined,
+    continuousCurrentA: profile.continuousCurrentA,
+    peakCurrentA: profile.peakCurrentA,
+    channelCount: profile.channelCount,
+    efficiency: profile.efficiency,
+    dimensions: { ...specs.dimensions },
+    color: specs.color,
+    geometry: { ...(specs.geometry as BoxGeometry) },
+    massKg: specs.massKg,
+    electrical: { ...profile.workshopElectrical },
+  };
+}
+
+function toConnectivityModuleDefinition(
+  mod: HardwareComponentModule
+): ConnectivityModuleDefinition {
+  const { specs } = mod;
+  const profile = specs.connectivityProfile!;
+  return {
+    id: specs.id,
+    name: specs.name,
+    description: specs.description,
+    subcategory: specs.subcategory,
+    connectivityKind: profile.connectivityKind,
+    protocol: profile.protocol,
+    logicVoltageV: profile.logicVoltageV,
+    maxVoltageV: profile.maxVoltageV,
+    maxCurrentA: profile.maxCurrentA,
+    dataRateKbps: profile.dataRateKbps,
+    frequencyBand: profile.frequencyBand,
+    dimensions: { ...specs.dimensions },
+    color: specs.color,
+    geometry: { ...(specs.geometry as BoxGeometry) },
+    massKg: specs.massKg,
+    electrical: profile.workshopElectrical
+      ? { ...profile.workshopElectrical }
+      : undefined,
   };
 }
 
@@ -271,6 +377,71 @@ export const getMotorCatalogue: () => MotorDefinition[] =
       .map(toMotorDefinition)
   );
 
+export const getActuatorCatalogue: () => MotorDefinition[] =
+  createVersionedSelector(() =>
+    hardwareRegistry
+      .getByCategory("motors")
+      .filter(
+        (mod) =>
+          isWorkshopCatalogueModule(mod) &&
+          mod.specs.motorProfile &&
+          mod.specs.motorProfile.isDrivetrainMotor === false
+      )
+      .map(toMotorDefinition)
+  );
+
+export const getAllMotorsAndActuatorsCatalogue: () => MotorDefinition[] =
+  createVersionedSelector(() =>
+    hardwareRegistry
+      .getByCategory("motors")
+      .filter((mod) => isWorkshopCatalogueModule(mod) && mod.specs.motorProfile)
+      .map(toMotorDefinition)
+  );
+
+export const getMotorDriverCatalogue: () => MotorDriverDefinition[] =
+  createVersionedSelector(() =>
+    hardwareRegistry
+      .getByCategory("motor-drivers")
+      .filter(
+        (mod) =>
+          isWorkshopCatalogueModule(mod) && mod.specs.motorDriverProfile
+      )
+      .map(toMotorDriverDefinition)
+  );
+
+export const getPowerModuleCatalogue: () => PowerModuleDefinition[] =
+  createVersionedSelector(() =>
+    hardwareRegistry
+      .getByCategory("batteries")
+      .filter(
+        (mod) =>
+          isWorkshopCatalogueModule(mod) && mod.specs.powerModuleProfile
+      )
+      .map(toPowerModuleDefinition)
+  );
+
+export const getConnectivityCatalogue: () => ConnectivityModuleDefinition[] =
+  createVersionedSelector(() =>
+    hardwareRegistry
+      .getByCategory("communication-modules")
+      .filter(
+        (mod) =>
+          isWorkshopCatalogueModule(mod) && mod.specs.connectivityProfile
+      )
+      .map(toConnectivityModuleDefinition)
+  );
+
+export const getHardwareCategoryGroups: () => WorkshopHardwareCategoryGroup[] =
+  createVersionedSelector(() =>
+    HARDWARE_CATEGORY_ORDER.map((category) => ({
+      category,
+      label: HARDWARE_CATEGORY_LABELS[category],
+      items: hardwareRegistry
+        .getByCategory(category)
+        .filter(isWorkshopCatalogueModule),
+    }))
+  );
+
 export const getSensorCatalogue: () => SensorDefinition[] =
   createVersionedSelector(() =>
     hardwareRegistry
@@ -337,6 +508,15 @@ export const batteryCatalogue: BatteryDefinition[] = getBatteryCatalogue();
 export const controllerCatalogue: ControllerDefinition[] =
   getControllerCatalogue();
 export const motorCatalogue: MotorDefinition[] = getMotorCatalogue();
+export const actuatorCatalogue: MotorDefinition[] = getActuatorCatalogue();
+export const motorDriverCatalogue: MotorDriverDefinition[] =
+  getMotorDriverCatalogue();
+export const powerModuleCatalogue: PowerModuleDefinition[] =
+  getPowerModuleCatalogue();
+export const connectivityCatalogue: ConnectivityModuleDefinition[] =
+  getConnectivityCatalogue();
+export const hardwareCategoryGroups: WorkshopHardwareCategoryGroup[] =
+  getHardwareCategoryGroups();
 export const sensorCatalogue: SensorDefinition[] = getSensorCatalogue();
 export const wheelCatalogue: WheelDefinition[] = getWheelCatalogue();
 export const structuralCatalogue: StructuralDefinition[] =

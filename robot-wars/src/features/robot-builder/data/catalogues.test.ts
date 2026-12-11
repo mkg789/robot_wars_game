@@ -479,8 +479,8 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
   });
 
   describe("batteryCatalogue", () => {
-    it("contains all 3 batteries with canonical BoxGeometry and electrical specs", () => {
-      expect(batteryCatalogue).toHaveLength(3);
+    it("contains all 5 batteries with canonical BoxGeometry and electrical specs", () => {
+      expect(batteryCatalogue).toHaveLength(5);
 
       for (const battery of batteryCatalogue) {
         expect(battery.geometry.shape).toBe("box");
@@ -498,7 +498,11 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
         // Physical mass and electrical specs
         expect(battery.massKg).toBe(battery.weight);
         expect(battery.electrical.nominalVoltageV).toBe(battery.voltage);
-        expect(battery.electrical.capacityMah).toBe(battery.capacityMah);
+        if (battery.electrical.capacityMah !== undefined) {
+          expect(battery.electrical.capacityMah).toBe(battery.capacityMah);
+        } else {
+          expect(battery.id).toBe("elec-battery-holder-18650");
+        }
       }
     });
 
@@ -655,8 +659,8 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
   });
 
   describe("controllerCatalogue", () => {
-    it("contains all 3 controllers with canonical BoxGeometry and electrical specs", () => {
-      expect(controllerCatalogue).toHaveLength(3);
+    it("contains all 4 controllers with canonical BoxGeometry and electrical specs", () => {
+      expect(controllerCatalogue).toHaveLength(4);
 
       for (const controller of controllerCatalogue) {
         expect(controller.geometry.shape).toBe("box");

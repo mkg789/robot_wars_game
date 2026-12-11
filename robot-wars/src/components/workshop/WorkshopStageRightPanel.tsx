@@ -157,6 +157,8 @@ export interface WorkshopStageRightPanelProps {
   ) => void;
   readonly onApplySuggestedDrivetrainMapping: (confirmCustomized?: boolean) => boolean;
   readonly onFinishBuild: () => void;
+  readonly onSelectPart?: (partId: string) => void;
+  readonly onDeletePart?: (partId: string) => void;
 }
 
 export function WorkshopStageRightPanel({
@@ -227,6 +229,8 @@ export function WorkshopStageRightPanel({
   onSetDrivetrainAssignment,
   onApplySuggestedDrivetrainMapping,
   onFinishBuild,
+  onSelectPart,
+  onDeletePart,
 }: WorkshopStageRightPanelProps) {
   const foundationModels = useFoundationModels();
   const motorCatalogue = useMotorCatalogue();
@@ -325,6 +329,57 @@ export function WorkshopStageRightPanel({
     );
   };
 
+  const installedPowerModules = parts.filter((part) => {
+    const mod = hardwareRegistry.resolveForPart(part);
+    return Boolean(mod?.specs.powerModuleProfile);
+  });
+
+  const installedAuxiliaryActuators = parts.filter((part) => {
+    const mod = hardwareRegistry.resolveForPart(part);
+    return mod?.category === "motors" && mod.specs.motorProfile?.isDrivetrainMotor === false;
+  });
+
+  const installedSupportModules = parts.filter((part) => {
+    const mod = hardwareRegistry.resolveForPart(part);
+    return Boolean(
+      mod?.specs.motorDriverProfile ||
+        mod?.specs.powerModuleProfile ||
+        mod?.specs.connectivityProfile ||
+        (mod?.category === "motors" && mod.specs.motorProfile?.isDrivetrainMotor === false)
+    );
+  });
+
+  const renderInstalledAccessoryRows = (items: readonly RobotPart[]) => (
+    <div className="installed-sensor-list">
+      {items.map((item) => (
+        <div className="installed-motor" key={item.id}>
+          <span>{item.name}</span>
+          <div className="workshop-inline-actions" style={{ marginTop: 0 }}>
+            {onSelectPart && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => onSelectPart(item.id)}
+              >
+                Inspect
+              </button>
+            )}
+            {onDeletePart && (
+              <button
+                type="button"
+                className="danger-button"
+                aria-label={`Remove ${item.name}`}
+                onClick={() => onDeletePart(item.id)}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
   if (stage === "structure" && foundation) {
     return (
       <>
@@ -340,6 +395,14 @@ export function WorkshopStageRightPanel({
           >
             Edit Selected: {selectedPart.name}
           </button>
+        )}
+        {installedSupportModules.length > 0 && (
+          <>
+            <div className="section-label">
+              ELECTRONICS &amp; AUXILIARY ({installedSupportModules.length})
+            </div>
+            {renderInstalledAccessoryRows(installedSupportModules)}
+          </>
         )}
         <button
           type="button"
@@ -874,7 +937,9 @@ export function WorkshopStageRightPanel({
             <div className="property-row">
               <span>Capacity</span>
               <span>
-                {selectedBatteryDefinition.capacityMah.toLocaleString()} mAh
+                {selectedBatteryDefinition.electrical.capacityMah !== undefined
+                  ? `${selectedBatteryDefinition.capacityMah.toLocaleString()} mAh`
+                  : "Cell-dependent"}
               </span>
             </div>
             <div className="property-row">
@@ -929,6 +994,14 @@ export function WorkshopStageRightPanel({
         >
           Remove Battery
         </button>
+        {installedPowerModules.length > 0 && (
+          <>
+            <div className="section-label">
+              POWER DISTRIBUTION &amp; REGULATORS ({installedPowerModules.length})
+            </div>
+            {renderInstalledAccessoryRows(installedPowerModules)}
+          </>
+        )}
         <button
           className="primary-button foundation-confirm"
           onClick={() => onSetStage("controller")}
@@ -1422,6 +1495,15 @@ export function WorkshopStageRightPanel({
           ))
         ) : (
           <p className="builder-intro">No motors installed.</p>
+        )}
+
+        {installedAuxiliaryActuators.length > 0 && (
+          <>
+            <div className="section-label">
+              AUXILIARY ACTUATORS ({installedAuxiliaryActuators.length})
+            </div>
+            {renderInstalledAccessoryRows(installedAuxiliaryActuators)}
+          </>
         )}
 
         <button

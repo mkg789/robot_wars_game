@@ -918,7 +918,7 @@ describe("Phase 5: Robot Wars <-> Hardware Library Integration", () => {
       await offlineSync.refresh();
       expect(offlineSync.getSnapshot().status).toBe("offline");
       expect(offlineSync.getSnapshot().lastError).toBeTruthy();
-      expect(getControllerCatalogue()).toHaveLength(3);
+      expect(getControllerCatalogue()).toHaveLength(4);
       expect(hardwareRegistry.has("arduino-uno")).toBe(true);
     });
 
@@ -1190,6 +1190,56 @@ describe("Phase 5: Robot Wars <-> Hardware Library Integration", () => {
           a.includes("UART") && a.includes("915 MHz")
         )
       ).toBe(true);
+      expect(commAdapted.module.specs.connectivityProfile?.protocol).toBe("UART");
+
+      const validDriverPayload: RemoteCanonicalComponentPayload = {
+        ...base,
+        id: "remote-drv8833-driver",
+        category: "motor-drivers",
+        subcategory: "h-bridge",
+        name: "Remote DRV8833 Dual Motor Driver",
+        electrical: {
+          nominalVoltageV: 5,
+          connectors: [],
+          pins: [],
+          motorDriverProfile: {
+            channelCount: 2,
+            driverTopology: "dual-h-bridge",
+            continuousCurrentPerChannelA: 1.5,
+            peakCurrentPerChannelA: 2.0,
+            maxSupplyVoltageV: 10.8,
+            workshopElectrical: { nominalVoltageV: 5 },
+          },
+        },
+        logic: { kind: "electrical-module" },
+      };
+      const driverAdapted = adaptPublishedComponentSnapshot(
+        makePublishedSnapshot(validDriverPayload)
+      );
+      expect(driverAdapted.module.specs.motorDriverProfile?.channelCount).toBe(2);
+      expect(driverAdapted.module.specs.motorDriverProfile?.driverTopology).toBe(
+        "dual-h-bridge"
+      );
+
+      const validRegulatorPayload: RemoteCanonicalComponentPayload = {
+        ...base,
+        id: "remote-buck-3v3",
+        category: "batteries",
+        subcategory: "regulators",
+        name: "Remote 3.3V Buck Regulator",
+        electrical: {
+          nominalVoltageV: 3.3,
+          connectors: [],
+          pins: [],
+        },
+        logic: { kind: "electrical-module" },
+      };
+      const regulatorAdapted = adaptPublishedComponentSnapshot(
+        makePublishedSnapshot(validRegulatorPayload)
+      );
+      expect(regulatorAdapted.module.specs.powerModuleProfile?.powerRole).toBe(
+        "buck"
+      );
     });
 
     it("renders Graphics for procedural, cylinder fallback, and STL meshTransform safely", () => {

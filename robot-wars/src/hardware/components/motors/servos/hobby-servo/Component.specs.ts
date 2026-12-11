@@ -18,6 +18,20 @@ export const hobbyServoSpecs: HardwareComponentSpecs = {
     height: 0.038,
     width: 0.02,
   },
+  motorProfile: {
+    rpm: 60,
+    torque: 0.9,
+    mountingFootprint: [0.04, 0.02],
+    mechanical: {
+      stallTorqueNm: 0.9,
+      noLoadRpm: 60,
+    },
+    isDrivetrainMotor: false,
+  },
+  workshopProfile: {
+    mountCategory: "bracket-face",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-servo-actuator",
     name: "Standard Hobby Servo (4.8–6.0V)",

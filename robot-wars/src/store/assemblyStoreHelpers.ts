@@ -25,8 +25,10 @@ import { generateMotorMountZones } from "../features/robot-builder/logic/mountin
 import { getBatteryMountingTransform } from "../features/robot-builder/logic/batteryMounting";
 import { getControllerMountingTransform } from "../features/robot-builder/logic/controllerMounting";
 import {
+  computeAttachedChildTransform,
   computeRelativeEulerRotation,
   computeRelativeTransformBetweenParts,
+  resolvePartMountingInterfaces,
 } from "../features/robot-builder/logic/mountingInterfaces";
 import {
   getDrivetrainSlotCount,
@@ -1209,4 +1211,118 @@ export function resolveMotorShaftOutwardRotation(
     relativeRotation = computeRelativeEulerRotation(parentRotation, worldRotation);
   }
   return { worldRotation, relativeRotation };
+}
+
+/**
+ * Places a new RobotPart onto a target parent (defaulting to foundation-chassis),
+ * resolving interface attachment or staggered deck coordinates, and synchronizes transforms.
+ */
+export function mountPartOnAssemblyParent(params: {
+  readonly state: Pick<RobotStore, "parts" | "connections" | "foundation">;
+  readonly draftPart: RobotPart;
+  readonly parentId?: string;
+  readonly parentInterfaceId?: string;
+  readonly childInterfaceId?: string;
+  readonly explicitPosition?: readonly [number, number, number];
+}): {
+  readonly parts: RobotPart[];
+  readonly connections: RobotConnection[];
+  readonly mountedPartId: string;
+} {
+  const {
+    state,
+    draftPart,
+    parentId,
+    parentInterfaceId,
+    childInterfaceId,
+    explicitPosition,
+  } = params;
+  const foundationPart = state.parts.find((p) => p.id === "foundation-chassis");
+  const preferredParentId =
+    parentId ?? (foundationPart ? "foundation-chassis" : undefined);
+  const parentPart = preferredParentId
+    ? state.parts.find((p) => p.id === preferredParentId)
+    : undefined;
+
+  let nextPart = draftPart;
+  let nextConnections = state.connections;
+
+  if (parentPart) {
+    const parentIfaces = resolvePartMountingInterfaces(
+      parentPart,
+      state.foundation
+    );
+    const childIfaces = resolvePartMountingInterfaces(
+      nextPart,
+      state.foundation
+    );
+    const chosenParentIface = parentInterfaceId
+      ? parentIfaces.find((i) => i.id === parentInterfaceId)
+      : parentIfaces.find((i) => i.kind === "foundation-deck") ?? parentIfaces[0];
+    const chosenChildIface = childInterfaceId
+      ? childIfaces.find((i) => i.id === childInterfaceId) ?? childIfaces[0]
+      : childIfaces[0];
+
+    let relPos: [number, number, number];
+    let relRot: [number, number, number];
+
+    if (
+      chosenParentIface &&
+      !explicitPosition &&
+      parentPart.id !== "foundation-chassis"
+    ) {
+      const attachedTransform = computeAttachedChildTransform(
+        parentPart,
+        chosenParentIface,
+        nextPart,
+        chosenChildIface
+      );
+      nextPart = {
+        ...nextPart,
+        position: attachedTransform.worldPosition,
+        rotation: attachedTransform.worldRotation,
+      };
+      relPos = attachedTransform.relativePosition;
+      relRot = attachedTransform.relativeRotation;
+    } else {
+      const rel = computeRelativeTransformBetweenParts(
+        parentPart,
+        nextPart.position,
+        nextPart.rotation
+      );
+      relPos = rel.relativePosition;
+      relRot = rel.relativeRotation;
+    }
+
+    const connectionId = `conn-${nextPart.id}`;
+    nextPart = {
+      ...nextPart,
+      parentAttachmentId: connectionId,
+    };
+    nextConnections = [
+      ...state.connections,
+      {
+        id: connectionId,
+        sourceId: parentPart.id,
+        targetId: nextPart.id,
+        type: "Mechanical",
+        parentId: parentPart.id,
+        childId: nextPart.id,
+        parentMountPointId: chosenParentIface?.id ?? "foundation-top",
+        childMountPointId: chosenChildIface?.id ?? "component-base",
+        relativePosition: relPos,
+        relativeRotation: relRot,
+      },
+    ];
+  }
+
+  const syncedParts = syncAssemblyTransforms(
+    [...state.parts, nextPart],
+    nextConnections
+  );
+  return {
+    parts: syncedParts,
+    connections: nextConnections,
+    mountedPartId: nextPart.id,
+  };
 }

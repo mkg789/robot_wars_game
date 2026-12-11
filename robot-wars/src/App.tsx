@@ -25,9 +25,10 @@ import {
   handleTabListKeyDown,
   shouldOpenPartInspectorOnSelect,
 } from "./features/robot-builder/logic/uiAccessibility";
-import type {
-  CameraFocusFrame,
-  CameraFocusRequest,
+import {
+  getComponentFocusFrame,
+  type CameraFocusFrame,
+  type CameraFocusRequest,
 } from "./features/robot-builder/logic/viewportFocus";
 import type { EngineeringFinding } from "./features/engineering-guide/engineeringGuideApi";
 import { useHardwareLibraryLifecycle } from "./hardware";
@@ -177,6 +178,7 @@ function App() {
       finishBuild: state.finishBuild,
       selectStructuralCatalogueItem: state.selectStructuralCatalogueItem,
       addStructuralPart: state.addStructuralPart,
+      installHardwareComponent: state.installHardwareComponent,
       replaceStructuralPart: state.replaceStructuralPart,
       configureProceduralFoundation: state.configureProceduralFoundation,
       resetProceduralFoundation: state.resetProceduralFoundation,
@@ -589,6 +591,7 @@ function App() {
             selectedSensorCatalogueId={store.selectedSensorCatalogueId}
             selectedMotorCatalogueId={store.selectedMotorCatalogueId}
             selectedWheelCatalogueId={store.selectedWheelCatalogueId}
+            selectedWheelMotorId={store.selectedWheelMotorId}
             installedBatteryDefinition={derived.installedBatteryDefinition}
             installedControllerDefinition={derived.installedControllerDefinition}
             onSetStage={store.setStage}
@@ -610,6 +613,15 @@ function App() {
             onSelectSensorCatalogueItem={store.selectSensorCatalogueItem}
             onSelectMotorCatalogueItem={store.selectMotorCatalogueItem}
             onSelectWheelCatalogueItem={store.selectWheelCatalogueItem}
+            onInstallHardwareComponent={store.installHardwareComponent}
+            onFocusInstalledPart={(partId) => {
+              const placed = useRobotStore
+                .getState()
+                .parts.find((p) => p.id === partId);
+              if (placed) {
+                requestCameraFocus(getComponentFocusFrame(placed));
+              }
+            }}
             projectName={store.projectName}
             electricalConnections={store.electricalConnections}
             onOpenElectricalWorkspace={() => setWorkspaceMode("electrical")}
@@ -859,6 +871,8 @@ function App() {
                     store.applySuggestedDrivetrainMapping
                   }
                   onFinishBuild={store.finishBuild}
+                  onSelectPart={handleSelectAssemblyPart}
+                  onDeletePart={handleRequestDeletePart}
                 />
               )}
             </div>

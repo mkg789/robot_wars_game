@@ -18,6 +18,21 @@ export const terminalBlockSpecs: HardwareComponentSpecs = {
     height: 0.016,
     width: 0.022,
   },
+  connectivityProfile: {
+    connectivityKind: "bus",
+    maxVoltageV: 48,
+    maxCurrentA: 20,
+    workshopElectrical: {
+      nominalVoltageV: 12,
+      minVoltageV: 0,
+      maxVoltageV: 48,
+      continuousCurrentA: 20,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-terminal-block",
     name: "4-Way Bus Terminal Block",

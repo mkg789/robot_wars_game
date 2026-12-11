@@ -18,6 +18,23 @@ export const jumperWiresSpecs: HardwareComponentSpecs = {
     height: 0.008,
     width: 0.02,
   },
+  connectivityProfile: {
+    connectivityKind: "harness",
+    protocol: "Digital / I2C / SPI / UART",
+    logicVoltageV: 5.0,
+    maxVoltageV: 24,
+    maxCurrentA: 2.0,
+    workshopElectrical: {
+      nominalVoltageV: 5.0,
+      minVoltageV: 0,
+      maxVoltageV: 24,
+      continuousCurrentA: 2.0,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "inline-harness",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: "elec-jumper-wires",
     name: "Dupont Jumper Wire Harness",

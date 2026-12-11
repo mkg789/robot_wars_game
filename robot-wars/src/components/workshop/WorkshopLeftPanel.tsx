@@ -1,15 +1,21 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
+  useAllMotorsAndActuatorsCatalogue,
   useBatteryCatalogue,
   useControllerCatalogue,
+  useHardwareCategoryGroups,
   useHardwareLibraryStatus,
-  useMotorCatalogue,
+  usePowerModuleCatalogue,
   useSensorCatalogue,
   useWheelCatalogue,
+  hardwareRegistry,
+  type HardwareCategory,
+  type HardwareComponentModule,
 } from "../../hardware";
 import type { AssemblyValidationReport } from "../../features/robot-builder/logic/assemblyValidation";
 import type { DrivetrainValidation } from "../../features/robot-builder/logic/drivetrain";
-import { formatLength } from "../../features/robot-builder/logic/formatters";
+import { evaluateComponentAttachmentCompatibility } from "../../features/robot-builder/logic/mechanicalCompatibility";
+import { resolvePartMountingInterfaces } from "../../features/robot-builder/logic/mountingInterfaces";
 import type {
   BatteryDefinition,
   BuildStage,
@@ -32,12 +38,20 @@ import type {
   StructuralCatalogueId,
   WheelCatalogueId,
 } from "../../features/robot-builder/types/robot.types";
-import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
+import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
 import FoundationStagePanel from "./FoundationStagePanel";
 import { HardwareLibraryStatusBadge } from "./HardwareLibraryStatusBadge";
 import { MvpChecklistCard } from "./MvpChecklistCard";
 import StructureStagePanel from "./StructureStagePanel";
+import { WorkshopCatalogueCard } from "./WorkshopCatalogueCard";
+import {
+  getCategoryIcon,
+  getSubcategoryChipsForCategory,
+  matchesHardwareModuleFilters,
+  QUICK_SPEC_FILTER_CHIPS,
+  type QuickSpecFilterId,
+} from "./workshopHardwareFilters";
 
 export interface WorkshopLeftPanelProps {
   readonly stage: BuildStage;
@@ -59,6 +73,7 @@ export interface WorkshopLeftPanelProps {
   readonly selectedSensorCatalogueId: SensorCatalogueId | null;
   readonly selectedMotorCatalogueId: MotorCatalogueId | null;
   readonly selectedWheelCatalogueId: WheelCatalogueId | null;
+  readonly selectedWheelMotorId?: string | null;
   readonly installedBatteryDefinition: BatteryDefinition | undefined;
   readonly installedControllerDefinition: ControllerDefinition | undefined;
   readonly onSetStage: (stage: BuildStage) => void;
@@ -109,6 +124,15 @@ export interface WorkshopLeftPanelProps {
   readonly onSelectSensorCatalogueItem: (id: SensorCatalogueId) => void;
   readonly onSelectMotorCatalogueItem: (id: MotorCatalogueId) => void;
   readonly onSelectWheelCatalogueItem: (id: WheelCatalogueId) => void;
+  readonly onInstallHardwareComponent?: (
+    componentId: string,
+    options?: {
+      parentId?: string;
+      parentInterfaceId?: string;
+      motorId?: string;
+    }
+  ) => string | null;
+  readonly onFocusInstalledPart?: (partId: string) => void;
   readonly projectName?: string;
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly onOpenElectricalWorkspace?: () => void;
@@ -138,6 +162,27 @@ const BUILD_STAGE_ORDER: readonly BuildStage[] = [
   "completed",
 ];
 
+function mapStageToHardwareCategory(stage: BuildStage): HardwareCategory {
+  switch (stage) {
+    case "battery":
+      return "batteries";
+    case "controller":
+      return "controllers";
+    case "motors":
+    case "drivetrain":
+      return "motors";
+    case "wheels":
+      return "wheels";
+    case "sensors":
+      return "sensors";
+    case "foundation":
+    case "structure":
+    case "completed":
+    default:
+      return "structural-components";
+  }
+}
+
 export function WorkshopLeftPanel({
   stage,
   foundation,
@@ -158,6 +203,7 @@ export function WorkshopLeftPanel({
   selectedSensorCatalogueId,
   selectedMotorCatalogueId,
   selectedWheelCatalogueId,
+  selectedWheelMotorId,
   installedBatteryDefinition,
   installedControllerDefinition,
   onSetStage,
@@ -179,407 +225,945 @@ export function WorkshopLeftPanel({
   onSelectSensorCatalogueItem,
   onSelectMotorCatalogueItem,
   onSelectWheelCatalogueItem,
+  onInstallHardwareComponent,
+  onFocusInstalledPart,
   projectName = "Untitled Robot",
   electricalConnections = [],
   onOpenElectricalWorkspace,
   onOpenValidation,
 }: WorkshopLeftPanelProps) {
   const batteryCatalogue = useBatteryCatalogue();
+  const powerModuleCatalogue = usePowerModuleCatalogue();
   const controllerCatalogue = useControllerCatalogue();
-  const motorCatalogue = useMotorCatalogue();
+  const allMotorsCatalogue = useAllMotorsAndActuatorsCatalogue();
   const sensorCatalogue = useSensorCatalogue();
   const wheelCatalogue = useWheelCatalogue();
+  const categoryGroups = useHardwareCategoryGroups();
   const libraryStatus = useHardwareLibraryStatus();
+
+  const [browserMode, setBrowserMode] = useState<"guided" | "all">("guided");
+  const [expandedCategory, setExpandedCategory] =
+    useState<HardwareCategory | null>(() => mapStageToHardwareCategory(stage));
+  const [searchQuery, setSearchQuery] = useState("");
+  const [subcategoryFilter, setSubcategoryFilter] = useState<string>("all");
+  const [activeSpecFilters, setActiveSpecFilters] = useState<
+    Set<QuickSpecFilterId>
+  >(() => new Set());
+  const [mountParentId, setMountParentId] = useState<string>(
+    "foundation-chassis"
+  );
+  const [placementFeedback, setPlacementFeedback] = useState<string | null>(
+    null
+  );
   const [collapsedPartIds, setCollapsedPartIds] = useState<Set<string>>(
     () => new Set()
   );
 
+  const remoteComponentIdSet = useMemo(
+    () => new Set(Object.keys(libraryStatus.remoteComponentsById)),
+    [libraryStatus.remoteComponentsById]
+  );
+
+  const totalCatalogCount = useMemo(
+    () => categoryGroups.reduce((sum, g) => sum + g.items.length, 0),
+    [categoryGroups]
+  );
+
+  const installedCountsByModuleId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const part of parts) {
+      const mod = hardwareRegistry.resolveForPart(part);
+      if (mod) {
+        counts.set(mod.id, (counts.get(mod.id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [parts]);
+
+  const mountableParents = useMemo(
+    () =>
+      parts.filter(
+        (p) =>
+          p.id === "foundation-chassis" ||
+          p.type === "Structural Block" ||
+          p.type === "Armor Plate" ||
+          p.type === "Front Bumper"
+      ),
+    [parts]
+  );
+
+  const activeMountParent =
+    mountableParents.find((p) => p.id === mountParentId) ??
+    mountableParents[0] ??
+    null;
+
+  const activeMountParentInterface = useMemo(() => {
+    if (!activeMountParent) return null;
+    const ifaces = resolvePartMountingInterfaces(activeMountParent, foundation);
+    return ifaces.find((i) => i.kind === "foundation-deck") ?? ifaces[0] ?? null;
+  }, [activeMountParent, foundation]);
+
+  const mountedMotors = useMemo(
+    () => parts.filter((p) => p.type === "Motor"),
+    [parts]
+  );
+
+  const effectiveWheelMotorId =
+    selectedWheelMotorId &&
+    mountedMotors.some((m) => m.id === selectedWheelMotorId)
+      ? selectedWheelMotorId
+      : mountedMotors.length === 1
+        ? mountedMotors[0].id
+        : undefined;
+
+  const toggleSpecFilter = (chipId: QuickSpecFilterId) => {
+    setActiveSpecFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(chipId)) next.delete(chipId);
+      else next.add(chipId);
+      return next;
+    });
+  };
+
+  const clearFilters = () => {
+    setSearchQuery("");
+    setSubcategoryFilter("all");
+    setActiveSpecFilters(new Set());
+  };
+
+  const hasActiveSearchOrSpecFilter =
+    searchQuery.trim().length > 0 || activeSpecFilters.size > 0;
+
+  const handleSelectModule = (mod: HardwareComponentModule) => {
+    if (mod.category === "batteries" && mod.specs.batteryProfile) {
+      onSelectBatteryCatalogueItem(mod.id);
+    } else if (mod.category === "controllers" && mod.specs.controllerProfile) {
+      onSelectControllerCatalogueItem(mod.id);
+    } else if (
+      mod.category === "motors" &&
+      mod.specs.motorProfile?.isDrivetrainMotor !== false
+    ) {
+      onSelectMotorCatalogueItem(mod.id);
+    } else if (mod.category === "wheels" && mod.specs.wheelProfile) {
+      onSelectWheelCatalogueItem(mod.id);
+    } else if (mod.category === "sensors" && mod.specs.sensorProfile) {
+      onSelectSensorCatalogueItem(mod.id);
+    } else if (
+      mod.category === "structural-components" &&
+      mod.specs.structuralProfile
+    ) {
+      onSelectStructuralCatalogueItem(mod.id);
+    }
+  };
+
+  const isModuleSelected = (mod: HardwareComponentModule): boolean => {
+    switch (mod.category) {
+      case "batteries":
+        return selectedBatteryCatalogueId === mod.id;
+      case "controllers":
+        return selectedControllerCatalogueId === mod.id;
+      case "motors":
+        return selectedMotorCatalogueId === mod.id;
+      case "wheels":
+        return selectedWheelCatalogueId === mod.id;
+      case "sensors":
+        return selectedSensorCatalogueId === mod.id;
+      case "structural-components":
+        return selectedStructuralCatalogueId === mod.id;
+      default:
+        return false;
+    }
+  };
+
+  const getMountStatusForModule = (mod: HardwareComponentModule): string | undefined => {
+    if (mod.specs.foundationProfile) {
+      return foundation?.modelId === mod.id
+        ? "Active chassis preset"
+        : "Switches foundation preset";
+    }
+    if (!foundation?.confirmed) {
+      return "Confirm foundation to mount";
+    }
+    if (mod.category === "wheels") {
+      if (effectiveWheelMotorId) {
+        const motor = mountedMotors.find((m) => m.id === effectiveWheelMotorId);
+        return `Assigns to ${motor?.name ?? "selected motor"}`;
+      }
+      return "Mount a drivetrain motor first to assign";
+    }
+    if (
+      mod.category === "motors" &&
+      mod.specs.motorProfile?.isDrivetrainMotor !== false
+    ) {
+      if (activeMountParent && activeMountParent.id !== "foundation-chassis") {
+        return `Mounts on ${activeMountParent.name}`;
+      }
+      return "Auto-snaps to next open chassis mount zone";
+    }
+    if (!activeMountParent) return undefined;
+    if (activeMountParent.id === "foundation-chassis") {
+      return `Target: ${activeMountParent.name} deck`;
+    }
+    if (!activeMountParentInterface) {
+      return `Target: ${activeMountParent.name}`;
+    }
+    const dummyChild: RobotPart = {
+      id: "preview",
+      name: mod.name,
+      type:
+        mod.specs.electricalCatalogueProfile?.partType ??
+        mod.specs.structuralProfile?.componentType ??
+        "Structural Block",
+      structuralCatalogueId: mod.specs.structuralProfile ? mod.id : undefined,
+      structuralCategory: mod.specs.structuralProfile?.structuralCategory,
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      size: [
+        mod.specs.dimensions.length,
+        mod.specs.dimensions.height,
+        mod.specs.dimensions.width,
+      ],
+      color: mod.specs.color,
+      mass: mod.specs.massKg,
+      massKg: mod.specs.massKg,
+      geometry: mod.specs.geometry,
+    };
+    const childIfaces = resolvePartMountingInterfaces(dummyChild, foundation);
+    const compat = evaluateComponentAttachmentCompatibility({
+      childPart: dummyChild,
+      parentPart: activeMountParent,
+      parentInterface: activeMountParentInterface,
+      childInterface: childIfaces[0],
+      foundation,
+    });
+    return `Mount: ${activeMountParent.name} · ${compat.status.replace(/-/g, " ").toUpperCase()}`;
+  };
+
+  const handleQuickAddModule = (mod: HardwareComponentModule) => {
+    handleSelectModule(mod);
+
+    if (mod.specs.foundationProfile) {
+      onSelectFoundationModel(mod.id);
+      setPlacementFeedback(`Selected foundation: ${mod.name}`);
+      return;
+    }
+
+    if (!foundation?.confirmed) {
+      setPlacementFeedback("Confirm the foundation first before adding parts.");
+      return;
+    }
+
+    let placedId: string | null = null;
+    if (onInstallHardwareComponent) {
+      placedId = onInstallHardwareComponent(mod.id, {
+        parentId: activeMountParent?.id,
+        parentInterfaceId: activeMountParentInterface?.id,
+        motorId: mod.category === "wheels" ? effectiveWheelMotorId : undefined,
+      });
+    } else if (
+      mod.category === "structural-components" &&
+      mod.specs.structuralProfile
+    ) {
+      placedId = onAddStructuralPart(mod.id, {
+        parentId: activeMountParent?.id,
+        parentInterfaceId: activeMountParentInterface?.id,
+      });
+    }
+
+    if (placedId) {
+      onFocusInstalledPart?.(placedId);
+      setPlacementFeedback(
+        `Added ${mod.name}${
+          activeMountParent ? ` on ${activeMountParent.name}` : ""
+        }`
+      );
+    } else if (mod.category === "wheels") {
+      setPlacementFeedback(
+        "Select a mounted motor in the Wheels stage to attach this wheel."
+      );
+    } else {
+      setPlacementFeedback(`Could not place ${mod.name}. Check mount target.`);
+    }
+  };
+
+  const renderModuleCard = (mod: HardwareComponentModule) => {
+    const isFoundation = Boolean(mod.specs.foundationProfile);
+    const isWheel = mod.category === "wheels";
+    const canQuickAdd = isFoundation
+      ? true
+      : Boolean(foundation?.confirmed) &&
+        (!isWheel || Boolean(effectiveWheelMotorId));
+
+    const actionLabel = isFoundation
+      ? "Use Chassis"
+      : isWheel
+        ? "+ Assign Wheel"
+        : mod.category === "batteries" && mod.specs.batteryProfile
+          ? "+ Install"
+          : mod.category === "controllers"
+            ? "+ Install"
+            : "+ Add";
+
+    return (
+      <WorkshopCatalogueCard
+        key={mod.id}
+        module={mod}
+        selected={isModuleSelected(mod)}
+        installedCount={installedCountsByModuleId.get(mod.id) ?? 0}
+        remoteMeta={libraryStatus.remoteComponentsById[mod.id]}
+        actionLabel={actionLabel}
+        actionDisabled={!canQuickAdd}
+        mountStatusText={getMountStatusForModule(mod)}
+        onSelect={() => handleSelectModule(mod)}
+        onQuickAdd={() => handleQuickAddModule(mod)}
+      />
+    );
+  };
+
+  const guidedCategoryModules = useMemo(() => {
+    const resolveModules = (ids: readonly string[]): HardwareComponentModule[] =>
+      ids
+        .map((id) => hardwareRegistry.get(id))
+        .filter((m): m is HardwareComponentModule => Boolean(m));
+
+    switch (stage) {
+      case "battery":
+        return resolveModules([
+          ...batteryCatalogue.map((b) => b.id),
+          ...powerModuleCatalogue.map((p) => p.id),
+        ]);
+      case "controller":
+        return resolveModules(controllerCatalogue.map((c) => c.id));
+      case "motors":
+        return resolveModules(allMotorsCatalogue.map((m) => m.id));
+      case "wheels":
+        return resolveModules(wheelCatalogue.map((w) => w.id));
+      case "sensors":
+        return resolveModules(sensorCatalogue.map((s) => s.id));
+      default:
+        return [];
+    }
+  }, [
+    stage,
+    batteryCatalogue,
+    powerModuleCatalogue,
+    controllerCatalogue,
+    allMotorsCatalogue,
+    wheelCatalogue,
+    sensorCatalogue,
+  ]);
+
+  const guidedCategoryForStage = mapStageToHardwareCategory(stage);
+
+  const filteredGuidedModules = useMemo(
+    () =>
+      guidedCategoryModules.filter((mod) =>
+        matchesHardwareModuleFilters({
+          module: mod,
+          searchQuery,
+          subcategoryFilter,
+          activeSpecFilters,
+          remoteComponentIds: remoteComponentIdSet,
+        })
+      ),
+    [
+      guidedCategoryModules,
+      searchQuery,
+      subcategoryFilter,
+      activeSpecFilters,
+      remoteComponentIdSet,
+    ]
+  );
+
+  const filteredCategoryGroups = useMemo(
+    () =>
+      categoryGroups.map((group) => ({
+        ...group,
+        filteredItems: group.items.filter((mod) =>
+          matchesHardwareModuleFilters({
+            module: mod,
+            searchQuery,
+            subcategoryFilter:
+              expandedCategory === group.category ? subcategoryFilter : "all",
+            activeSpecFilters,
+            remoteComponentIds: remoteComponentIdSet,
+          })
+        ),
+      })),
+    [
+      categoryGroups,
+      searchQuery,
+      subcategoryFilter,
+      expandedCategory,
+      activeSpecFilters,
+      remoteComponentIdSet,
+    ]
+  );
+
+  const showGuidedFilterToolbar =
+    browserMode === "guided" &&
+    (stage === "battery" ||
+      stage === "controller" ||
+      stage === "motors" ||
+      stage === "wheels" ||
+      stage === "sensors");
+
   return (
     <aside className="left-panel">
       <div className="panel-content">
-        <div className="builder-steps">
-          {BUILD_STEPS.map((step) => {
-            const currentIdx = BUILD_STAGE_ORDER.indexOf(stage);
-            const stepIdx = BUILD_STAGE_ORDER.indexOf(step.id);
-            const isComplete = stepIdx < currentIdx;
-            const isClickable =
-              step.id === "foundation" || Boolean(foundation?.confirmed);
-            return (
-              <button
-                key={step.id}
-                type="button"
-                disabled={!isClickable}
-                aria-current={stage === step.id ? "step" : undefined}
-                className={`builder-step ${stage === step.id ? "active" : isComplete ? "complete" : ""}`}
-                onClick={() => {
-                  if (isClickable) {
-                    onSetStage(step.id);
-                    onResetRightTabToStage();
-                  }
-                }}
-              >
-                <span>{step.num}</span>
-                {step.label}
-              </button>
-            );
-          })}
+        <div
+          className="workshop-mode-toggle"
+          role="tablist"
+          aria-label="Workshop catalogue mode"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={browserMode === "guided"}
+            className={`workshop-mode-btn ${browserMode === "guided" ? "active" : ""}`}
+            onClick={() => {
+              setBrowserMode("guided");
+              setSubcategoryFilter("all");
+            }}
+          >
+            Guided Steps
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={browserMode === "all"}
+            className={`workshop-mode-btn ${browserMode === "all" ? "active" : ""}`}
+            onClick={() => {
+              setBrowserMode("all");
+              setExpandedCategory(mapStageToHardwareCategory(stage));
+              setSubcategoryFilter("all");
+            }}
+          >
+            All Hardware ({totalCatalogCount})
+          </button>
         </div>
 
-        {stage === "foundation" && foundation ? (
-          <FoundationStagePanel
-            foundation={foundation}
-            onSelectFoundationModel={onSelectFoundationModel}
-            onConfigureProcedural={onConfigureProcedural}
-            onResetProcedural={onResetProcedural}
-            onImportFoundationStl={onImportFoundationStl}
-          />
-        ) : stage === "structure" ? (
-          <>
-            <HardwareLibraryStatusBadge />
-            <StructureStagePanel
-            parts={parts}
-            foundation={foundation}
-            selectedPart={selectedPart}
-            selectedCatalogueId={selectedStructuralCatalogueId}
-            onSelectCatalogueItem={onSelectStructuralCatalogueItem}
-            onAddStructuralPart={onAddStructuralPart}
-            onReplaceStructuralPart={onReplaceStructuralPart}
-            onDuplicatePart={onDuplicatePart}
-            onImportStructuralStl={onImportStructuralStl}
-            onContinueToBattery={() => onSetStage("battery")}
-            onBackToFoundation={() => onSetStage("foundation")}
-          />
-          </>
-        ) : stage === "battery" ? (
-          <>
-            <HardwareLibraryStatusBadge />
-            <div className="section-label">BATTERY CATALOGUE</div>
-            <p className="builder-intro">
-              Choose an optional battery to install on the foundation.
-            </p>
-            <div className="motor-list">
-              {batteryCatalogue.map((battery) => {
-                const remoteMeta = libraryStatus.remoteComponentsById[battery.id];
-                return (
-                  <button
-                    key={battery.id}
-                    type="button"
-                    aria-pressed={selectedBatteryCatalogueId === battery.id}
-                    className={`motor-card ${
-                      selectedBatteryCatalogueId === battery.id ? "selected" : ""
-                    }`}
-                    onClick={() => onSelectBatteryCatalogueItem(battery.id)}
-                  >
-                    <span
-                      className="motor-card-icon"
-                      style={{ borderColor: battery.color }}
-                    >
-                      ▰
-                    </span>
-                    <span>
-                      <strong>{battery.name}</strong>
-                      <small>
-                        {battery.voltage}V · {battery.capacityMah}mAh
-                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
-                      </small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="battery-install-status" role="status">
-              {installedBatteryDefinition
-                ? `${installedBatteryDefinition.name} installed`
-                : "No battery installed"}
-            </div>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("controller")}
-            >
-              Continue to Controller
-            </button>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("foundation")}
-            >
-              ← Back to Foundation
-            </button>
-          </>
-        ) : stage === "controller" ? (
-          <>
-            <HardwareLibraryStatusBadge />
-            <div className="section-label">CONTROLLER CATALOGUE</div>
-            <p className="builder-intro">
-              Choose an optional controller board for the robot.
-            </p>
-            <div className="motor-list">
-              {controllerCatalogue.map((controller) => {
-                const remoteMeta = libraryStatus.remoteComponentsById[controller.id];
-                return (
-                  <button
-                    key={controller.id}
-                    type="button"
-                    aria-pressed={selectedControllerCatalogueId === controller.id}
-                    className={`motor-card ${
-                      selectedControllerCatalogueId === controller.id
-                        ? "selected"
-                        : ""
-                    }`}
-                    onClick={() => onSelectControllerCatalogueItem(controller.id)}
-                  >
-                    <span
-                      className="motor-card-icon"
-                      style={{ borderColor: controller.color }}
-                    >
-                      ▤
-                    </span>
-                    <span>
-                      <strong>{controller.name}</strong>
-                      <small>
-                        {controller.controllerType}
-                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
-                      </small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="controller-install-status" role="status">
-              {installedControllerDefinition
-                ? `${installedControllerDefinition.name} installed`
-                : "No controller installed"}
-            </div>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("battery")}
-            >
-              ← Back to Battery
-            </button>
-          </>
-        ) : stage === "motors" ? (
-          <>
-            <HardwareLibraryStatusBadge />
-            <div className="section-label">MOTOR CATALOGUE</div>
-            <div className="motor-list">
-              {motorCatalogue.map((motor) => {
-                const remoteMeta = libraryStatus.remoteComponentsById[motor.id];
-                return (
-                  <button
-                    key={motor.id}
-                    type="button"
-                    aria-pressed={selectedMotorCatalogueId === motor.id}
-                    className={`motor-card ${
-                      selectedMotorCatalogueId === motor.id ? "selected" : ""
-                    }`}
-                    onClick={() => onSelectMotorCatalogueItem(motor.id)}
-                  >
-                    <span
-                      className="motor-card-icon"
-                      style={{ borderColor: motor.color }}
-                    >
-                      ⚙
-                    </span>
-                    <span>
-                      <strong>{motor.name}</strong>
-                      <small>
-                        {motor.rpm} RPM · {motor.torque.toFixed(1)} N·m
-                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
-                      </small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("controller")}
-            >
-              ← Back to Controller
-            </button>
-          </>
-        ) : stage === "wheels" ? (
-          <>
-            <HardwareLibraryStatusBadge />
-            <div className="section-label">WHEEL CATALOGUE</div>
-            <div className="wheel-list">
-              {wheelCatalogue.map((wheel) => {
-                const remoteMeta = libraryStatus.remoteComponentsById[wheel.id];
-                return (
-                  <button
-                    key={wheel.id}
-                    type="button"
-                    aria-pressed={selectedWheelCatalogueId === wheel.id}
-                    className={`wheel-card ${
-                      selectedWheelCatalogueId === wheel.id ? "selected" : ""
-                    }`}
-                    onClick={() => onSelectWheelCatalogueItem(wheel.id)}
-                  >
-                    <span className="wheel-card-icon">◉</span>
-                    <span>
-                      <strong>{wheel.name}</strong>
-                      <small>
-                        {formatLength(wheel.diameter, "cm", { decimals: 0 })} ×{" "}
-                        {formatLength(wheel.width, "cm", { decimals: 1 })} ·{" "}
-                        {wheel.category}
-                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
-                      </small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("motors")}
-            >
-              ← Back to Motors
-            </button>
-          </>
-        ) : stage === "drivetrain" ? (
-          <>
-            <div className="section-label">DRIVETRAIN CONFIGURATION</div>
-            <p className="builder-intro">
-              Map mounted motor and wheel assemblies to the left and right
-              drive groups.
-            </p>
+        {(browserMode === "all" || showGuidedFilterToolbar) && (
+          <div className="wcc-filter-toolbar">
+            <HardwareLibraryStatusBadge compact />
+            <input
+              type="search"
+              className="workshop-search-input"
+              aria-label="Search hardware components"
+              placeholder={
+                browserMode === "all"
+                  ? "Search all 56+ parts, IDs, protocols..."
+                  : "Search name, ID, protocol..."
+              }
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
             <div
-              className={`drivetrain-status ${
-                drivetrainValidation.isValid ? "valid" : "invalid"
-              }`}
-              role="status"
+              className="workshop-filter-chips"
+              role="group"
+              aria-label="Filter by voltage, bus, or source"
             >
-              {drivetrainValidation.isValid
-                ? "Configuration ready"
-                : "Configuration needs attention"}
+              {QUICK_SPEC_FILTER_CHIPS.map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  aria-pressed={activeSpecFilters.has(chip.id)}
+                  className={`workshop-chip ${activeSpecFilters.has(chip.id) ? "active" : ""}`}
+                  onClick={() => toggleSpecFilter(chip.id)}
+                >
+                  {chip.label}
+                </button>
+              ))}
+              {(hasActiveSearchOrSpecFilter || subcategoryFilter !== "all") && (
+                <button
+                  type="button"
+                  className="workshop-chip"
+                  onClick={clearFilters}
+                >
+                  Clear
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("wheels")}
-            >
-              ← Back to Wheels
-            </button>
-          </>
-        ) : stage === "sensors" ? (
-          <>
-            <HardwareLibraryStatusBadge />
-            <div className="section-label">SENSOR CATALOGUE</div>
-            <p className="builder-intro">
-              Choose sensors to add sensing capabilities to your robot.
-            </p>
-            <div className="motor-list">
-              {sensorCatalogue.map((sensor) => {
-                const remoteMeta = libraryStatus.remoteComponentsById[sensor.id];
-                return (
-                  <button
-                    key={sensor.id}
-                    type="button"
-                    aria-pressed={selectedSensorCatalogueId === sensor.id}
-                    className={`motor-card ${
-                      selectedSensorCatalogueId === sensor.id ? "selected" : ""
-                    }`}
-                    onClick={() => onSelectSensorCatalogueItem(sensor.id)}
+            {browserMode === "all" &&
+              foundation?.confirmed &&
+              mountableParents.length > 0 && (
+                <label className="sim-select-field">
+                  <span>Mount Target</span>
+                  <select
+                    aria-label="Workshop mount parent"
+                    value={activeMountParent?.id ?? ""}
+                    onChange={(e) => setMountParentId(e.target.value)}
                   >
-                    <span
-                      className="motor-card-icon"
-                      style={{ borderColor: sensor.color }}
-                    >
-                      S
-                    </span>
-                    <span>
-                      <strong>{sensor.name}</strong>
-                      <small>
-                        {sensor.sensorType}
-                        {remoteMeta ? ` · Library v${remoteMeta.version}` : ""}
-                      </small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("drivetrain")}
-            >
-              ← Back to Drivetrain
-            </button>
-          </>
-        ) : stage === "completed" ? (
-          <>
-            <div className="section-label">BUILD COMPLETE</div>
-            <p className="builder-intro">
-              Your robot configuration is ready to review.
-            </p>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("wheels")}
-            >
-              ← Edit Wheels
-            </button>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("motors")}
-            >
-              ← Edit Motors
-            </button>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("drivetrain")}
-            >
-              ← Edit Drivetrain
-            </button>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("foundation")}
-            >
-              ← Edit Foundation
-            </button>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("structure")}
-            >
-              ← Edit Structure
-            </button>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("battery")}
-            >
-              ← Edit Battery
-            </button>
-            <button
-              type="button"
-              className="stage-back-button"
-              onClick={() => onSetStage("controller")}
-            >
-              ← Edit Controller
-            </button>
-          </>
-        ) : (
-          <div className="placeholder-content">
-            <p>Start a new robot build to continue.</p>
+                    {mountableParents.map((parent) => (
+                      <option key={parent.id} value={parent.id}>
+                        {parent.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            {placementFeedback && (
+              <div className="wcc-placement-feedback" role="status">
+                <span>{placementFeedback}</span>
+                <button
+                  type="button"
+                  className="sim-clear-selection-btn"
+                  onClick={() => setPlacementFeedback(null)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </div>
         )}
-        {stage === "foundation" && !foundation && (
+
+        {browserMode === "all" ? (
+          <div className="wcc-accordion-list">
+            {filteredCategoryGroups.map((group) => {
+              const isExpanded = hasActiveSearchOrSpecFilter
+                ? group.filteredItems.length > 0
+                : expandedCategory === group.category;
+              const subChips = getSubcategoryChipsForCategory(group.category);
+
+              return (
+                <section key={group.category} className="wcc-accordion-group">
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    className={`wcc-accordion-header ${isExpanded ? "expanded" : ""}`}
+                    onClick={() => {
+                      setExpandedCategory((prev) =>
+                        prev === group.category ? null : group.category
+                      );
+                      setSubcategoryFilter("all");
+                    }}
+                  >
+                    <span className="wcc-accordion-title">
+                      <span aria-hidden="true">
+                        {getCategoryIcon(group.category)}
+                      </span>
+                      {group.label}
+                    </span>
+                    <span className="ecp-count">
+                      {hasActiveSearchOrSpecFilter
+                        ? `${group.filteredItems.length}/${group.items.length}`
+                        : group.items.length}
+                    </span>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="wcc-accordion-body">
+                      {subChips.length > 1 && (
+                        <div
+                          className="workshop-filter-chips"
+                          role="group"
+                          aria-label={`Filter ${group.label} subcategory`}
+                        >
+                          {subChips.map((chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              aria-pressed={subcategoryFilter === chip.id}
+                              className={`workshop-chip ${subcategoryFilter === chip.id ? "active" : ""}`}
+                              onClick={() => setSubcategoryFilter(chip.id)}
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {group.filteredItems.length === 0 ? (
+                        <p className="builder-intro">
+                          No {group.label.toLowerCase()} match current filters.
+                        </p>
+                      ) : (
+                        <div className="ecp-card-list">
+                          {group.filteredItems.map(renderModuleCard)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        ) : (
           <>
-            <div className="section-label">NEW ROBOT</div>
-            <p className="builder-intro">
-              Choose the foundation that will support your motors and wheels.
-            </p>
+            <div className="builder-steps">
+              {BUILD_STEPS.map((step) => {
+                const currentIdx = BUILD_STAGE_ORDER.indexOf(stage);
+                const stepIdx = BUILD_STAGE_ORDER.indexOf(step.id);
+                const isComplete = stepIdx < currentIdx;
+                const isClickable =
+                  step.id === "foundation" || Boolean(foundation?.confirmed);
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    disabled={!isClickable}
+                    aria-current={stage === step.id ? "step" : undefined}
+                    className={`builder-step ${stage === step.id ? "active" : isComplete ? "complete" : ""}`}
+                    onClick={() => {
+                      if (isClickable) {
+                        onSetStage(step.id);
+                        onResetRightTabToStage();
+                        setSubcategoryFilter("all");
+                      }
+                    }}
+                  >
+                    <span>{step.num}</span>
+                    {step.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {stage === "foundation" && foundation ? (
+              <FoundationStagePanel
+                foundation={foundation}
+                onSelectFoundationModel={onSelectFoundationModel}
+                onConfigureProcedural={onConfigureProcedural}
+                onResetProcedural={onResetProcedural}
+                onImportFoundationStl={onImportFoundationStl}
+              />
+            ) : stage === "structure" ? (
+              <>
+                <HardwareLibraryStatusBadge />
+                <StructureStagePanel
+                  parts={parts}
+                  foundation={foundation}
+                  selectedPart={selectedPart}
+                  selectedCatalogueId={selectedStructuralCatalogueId}
+                  onSelectCatalogueItem={onSelectStructuralCatalogueItem}
+                  onAddStructuralPart={onAddStructuralPart}
+                  onReplaceStructuralPart={onReplaceStructuralPart}
+                  onDuplicatePart={onDuplicatePart}
+                  onImportStructuralStl={onImportStructuralStl}
+                  onContinueToBattery={() => onSetStage("battery")}
+                  onBackToFoundation={() => onSetStage("foundation")}
+                />
+              </>
+            ) : stage === "battery" ? (
+              <>
+                <div className="section-label">
+                  POWER &amp; BATTERY CATALOGUE ({filteredGuidedModules.length})
+                </div>
+                {getSubcategoryChipsForCategory(guidedCategoryForStage).length > 1 && (
+                  <div
+                    className="workshop-filter-chips"
+                    role="group"
+                    aria-label="Filter power subcategory"
+                  >
+                    {getSubcategoryChipsForCategory(guidedCategoryForStage).map(
+                      (chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          aria-pressed={subcategoryFilter === chip.id}
+                          className={`workshop-chip ${subcategoryFilter === chip.id ? "active" : ""}`}
+                          onClick={() => setSubcategoryFilter(chip.id)}
+                        >
+                          {chip.label}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+                <div className="ecp-card-list">
+                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.length === 0 && (
+                    <p className="builder-intro">
+                      No power components match your current filter.
+                    </p>
+                  )}
+                </div>
+                <div className="battery-install-status" role="status">
+                  {installedBatteryDefinition
+                    ? `${installedBatteryDefinition.name} installed`
+                    : "No battery installed"}
+                </div>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("controller")}
+                >
+                  Continue to Controller
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("foundation")}
+                >
+                  ← Back to Foundation
+                </button>
+              </>
+            ) : stage === "controller" ? (
+              <>
+                <div className="section-label">
+                  CONTROLLER CATALOGUE ({filteredGuidedModules.length})
+                </div>
+                <div className="ecp-card-list">
+                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.length === 0 && (
+                    <p className="builder-intro">
+                      No controllers match your current filter.
+                    </p>
+                  )}
+                </div>
+                <div className="controller-install-status" role="status">
+                  {installedControllerDefinition
+                    ? `${installedControllerDefinition.name} installed`
+                    : "No controller installed"}
+                </div>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("motors")}
+                >
+                  Continue to Motors
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("battery")}
+                >
+                  ← Back to Battery
+                </button>
+              </>
+            ) : stage === "motors" ? (
+              <>
+                <div className="section-label">
+                  MOTORS &amp; ACTUATORS ({filteredGuidedModules.length})
+                </div>
+                {getSubcategoryChipsForCategory(guidedCategoryForStage).length > 1 && (
+                  <div
+                    className="workshop-filter-chips"
+                    role="group"
+                    aria-label="Filter motor subcategory"
+                  >
+                    {getSubcategoryChipsForCategory(guidedCategoryForStage).map(
+                      (chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          aria-pressed={subcategoryFilter === chip.id}
+                          className={`workshop-chip ${subcategoryFilter === chip.id ? "active" : ""}`}
+                          onClick={() => setSubcategoryFilter(chip.id)}
+                        >
+                          {chip.label}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+                <div className="ecp-card-list">
+                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.length === 0 && (
+                    <p className="builder-intro">
+                      No motors or actuators match your current filter.
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("wheels")}
+                >
+                  Continue to Wheels
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("controller")}
+                >
+                  ← Back to Controller
+                </button>
+              </>
+            ) : stage === "wheels" ? (
+              <>
+                <div className="section-label">
+                  WHEEL CATALOGUE ({filteredGuidedModules.length})
+                </div>
+                {getSubcategoryChipsForCategory(guidedCategoryForStage).length > 1 && (
+                  <div
+                    className="workshop-filter-chips"
+                    role="group"
+                    aria-label="Filter wheel subcategory"
+                  >
+                    {getSubcategoryChipsForCategory(guidedCategoryForStage).map(
+                      (chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          aria-pressed={subcategoryFilter === chip.id}
+                          className={`workshop-chip ${subcategoryFilter === chip.id ? "active" : ""}`}
+                          onClick={() => setSubcategoryFilter(chip.id)}
+                        >
+                          {chip.label}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+                <div className="ecp-card-list">
+                  {filteredGuidedModules.map(renderModuleCard)}
+                </div>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("motors")}
+                >
+                  ← Back to Motors
+                </button>
+              </>
+            ) : stage === "drivetrain" ? (
+              <>
+                <div className="section-label">DRIVETRAIN CONFIGURATION</div>
+                <p className="builder-intro">
+                  Map mounted motor and wheel assemblies to the left and right
+                  drive groups.
+                </p>
+                <div
+                  className={`drivetrain-status ${
+                    drivetrainValidation.isValid ? "valid" : "invalid"
+                  }`}
+                  role="status"
+                >
+                  {drivetrainValidation.isValid
+                    ? "Configuration ready"
+                    : "Configuration needs attention"}
+                </div>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("wheels")}
+                >
+                  ← Back to Wheels
+                </button>
+              </>
+            ) : stage === "sensors" ? (
+              <>
+                <div className="section-label">
+                  SENSOR CATALOGUE ({filteredGuidedModules.length})
+                </div>
+                {getSubcategoryChipsForCategory(guidedCategoryForStage).length > 1 && (
+                  <div
+                    className="workshop-filter-chips"
+                    role="group"
+                    aria-label="Filter sensor subcategory"
+                  >
+                    {getSubcategoryChipsForCategory(guidedCategoryForStage).map(
+                      (chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          aria-pressed={subcategoryFilter === chip.id}
+                          className={`workshop-chip ${subcategoryFilter === chip.id ? "active" : ""}`}
+                          onClick={() => setSubcategoryFilter(chip.id)}
+                        >
+                          {chip.label}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+                <div className="ecp-card-list">
+                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.length === 0 && (
+                    <p className="builder-intro">
+                      No sensors match your current filter.
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("drivetrain")}
+                >
+                  ← Back to Drivetrain
+                </button>
+              </>
+            ) : stage === "completed" ? (
+              <>
+                <div className="section-label">BUILD COMPLETE</div>
+                <p className="builder-intro">
+                  Your robot configuration is ready to review, or switch to All
+                  Hardware above to add drivers, regulators, or adapters.
+                </p>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => setBrowserMode("all")}
+                >
+                  Browse All Hardware ({totalCatalogCount})
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("wheels")}
+                >
+                  ← Edit Wheels
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("motors")}
+                >
+                  ← Edit Motors
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("drivetrain")}
+                >
+                  ← Edit Drivetrain
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("foundation")}
+                >
+                  ← Edit Foundation
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("structure")}
+                >
+                  ← Edit Structure
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("battery")}
+                >
+                  ← Edit Battery
+                </button>
+                <button
+                  type="button"
+                  className="stage-back-button"
+                  onClick={() => onSetStage("controller")}
+                >
+                  ← Edit Controller
+                </button>
+              </>
+            ) : (
+              <div className="placeholder-content">
+                <p>Start a new robot build to continue.</p>
+              </div>
+            )}
+            {stage === "foundation" && !foundation && (
+              <>
+                <div className="section-label">NEW ROBOT</div>
+                <p className="builder-intro">
+                  Choose the foundation that will support your motors and wheels.
+                </p>
+              </>
+            )}
           </>
         )}
       </div>
+
       <MvpChecklistCard
         projectName={projectName}
         foundation={foundation}
@@ -588,7 +1172,7 @@ export function WorkshopLeftPanel({
         drivetrain={drivetrain}
         electricalConnections={electricalConnections}
         validationReport={validationReport}
-        remoteComponentIds={new Set(Object.keys(libraryStatus.remoteComponentsById))}
+        remoteComponentIds={remoteComponentIdSet}
         onSetStage={onSetStage}
         onResetRightTabToStage={onResetRightTabToStage}
         onOpenElectricalWorkspace={onOpenElectricalWorkspace}
@@ -616,10 +1200,7 @@ export function WorkshopLeftPanel({
       />
 
       <div className="panel-footer">
-        <div className="footer-label">
-          BUILD STATUS
-        </div>
-
+        <div className="footer-label">BUILD STATUS</div>
         <div className="build-status">
           <span className="status-dot" />
           Editable Objects

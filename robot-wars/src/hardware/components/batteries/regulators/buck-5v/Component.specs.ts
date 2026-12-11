@@ -43,6 +43,23 @@ export const buck5vSpecs: HardwareComponentSpecs = {
     width: 0.024,
   },
   datasheetUrl: DATASHEET_URL,
+  powerModuleProfile: {
+    powerRole: "buck",
+    inputVoltageRangeV: { minV: 7, maxV: 35 },
+    outputVoltageRangeV: { minV: 4.85, maxV: 5.15 },
+    continuousCurrentA: 3.0,
+    efficiency: 0.85,
+    workshopElectrical: {
+      nominalVoltageV: 5.0,
+      minVoltageV: 7,
+      maxVoltageV: 35,
+      continuousCurrentA: 3.0,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
   electricalCatalogueProfile: {
     id: electricalCatalogueItem.id,
     name: electricalCatalogueItem.name,

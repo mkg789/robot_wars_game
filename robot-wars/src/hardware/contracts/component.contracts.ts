@@ -164,6 +164,48 @@ export interface FoundationSpecsProfile {
   readonly engineeringSpec?: StructuralEngineeringSpec;
 }
 
+export interface MotorDriverSpecsProfile {
+  readonly channelCount: number;
+  readonly driverTopology: string;
+  readonly continuousCurrentPerChannelA: number;
+  readonly peakCurrentPerChannelA?: number;
+  readonly maxSupplyVoltageV: number;
+  readonly logicControlVoltageV?: number;
+  readonly workshopElectrical: ElectricalSpecs;
+}
+
+export interface PowerModuleSpecsProfile {
+  readonly powerRole: "pdb" | "buck" | "boost" | "linear" | "switch" | "fuse";
+  readonly inputVoltageRangeV?: { readonly minV: number; readonly maxV: number };
+  readonly outputVoltageRangeV?: { readonly minV: number; readonly maxV: number };
+  readonly continuousCurrentA?: number;
+  readonly peakCurrentA?: number;
+  readonly channelCount?: number;
+  readonly efficiency?: number;
+  readonly workshopElectrical: ElectricalSpecs;
+}
+
+export interface ConnectivitySpecsProfile {
+  readonly connectivityKind:
+    | "adapter"
+    | "bus"
+    | "harness"
+    | "transceiver"
+    | (string & {});
+  readonly protocol?: string;
+  readonly logicVoltageV?: number;
+  readonly maxVoltageV?: number;
+  readonly maxCurrentA?: number;
+  readonly dataRateKbps?: number;
+  readonly frequencyBand?: string;
+  readonly workshopElectrical?: ElectricalSpecs;
+}
+
+export interface WorkshopHardwareProfile {
+  readonly mountCategory?: string;
+  readonly selectable?: boolean;
+}
+
 export interface HardwarePricingSpec {
   readonly unitPriceUsd?: number;
   readonly currency: string;
@@ -195,6 +237,10 @@ export interface HardwareComponentSpecs {
   readonly sensorProfile?: SensorSpecsProfile;
   readonly structuralProfile?: StructuralSpecsProfile;
   readonly foundationProfile?: FoundationSpecsProfile;
+  readonly motorDriverProfile?: MotorDriverSpecsProfile;
+  readonly powerModuleProfile?: PowerModuleSpecsProfile;
+  readonly connectivityProfile?: ConnectivitySpecsProfile;
+  readonly workshopProfile?: WorkshopHardwareProfile;
   readonly electricalCatalogueProfile?: ElectricalCatalogueProjectionConfig;
 }
 
