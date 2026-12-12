@@ -154,7 +154,6 @@ describe("Phase 7 BOM generator and 4WD MVP unit checks", () => {
       description: "Test wheel",
       diameter: 0.085,
       width: 0.032,
-      weight: 0.048,
       color: "#facc15",
       compatibleMotorIds: [],
       geometry: {

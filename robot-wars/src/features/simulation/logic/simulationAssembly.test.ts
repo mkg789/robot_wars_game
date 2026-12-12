@@ -177,7 +177,11 @@ function buildWorkshopAssemblyFixture(mode: "2wd" | "4wd", includeFrontCover = t
       parentAttachmentId: `mech-${motorId}`,
       position: [...zone.position],
       rotation: [...zone.rotation],
-      size: [...motorDef.dimensions],
+      size: [
+        motorDef.dimensions.length,
+        motorDef.dimensions.height,
+        motorDef.dimensions.width,
+      ],
       color: motorDef.color,
       mass: motorDef.massKg,
       massKg: motorDef.massKg,

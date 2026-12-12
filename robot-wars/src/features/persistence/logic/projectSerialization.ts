@@ -27,7 +27,7 @@ import type {
   DrivetrainAssignment,
   DrivetrainConfiguration,
   FoundationConfig,
-  ImportedMeshTransform,
+  FoundationMeshTransform,
   RobotConnection,
   RobotPart,
   StlLengthUnit,
@@ -65,6 +65,9 @@ const VALID_COMPONENT_TYPES: ReadonlySet<ComponentType> = new Set([
   "Battery",
   "Controller",
   "Sensor",
+  "Motor Driver",
+  "Power Module",
+  "Communication Module",
 ]);
 
 const VALID_STL_UNITS: ReadonlySet<StlLengthUnit> = new Set([
@@ -146,7 +149,7 @@ function isValidGeometry(raw: unknown): boolean {
   return false;
 }
 
-function isValidMeshTransform(raw: unknown): raw is ImportedMeshTransform {
+function isValidMeshTransform(raw: unknown): raw is FoundationMeshTransform {
   if (!isPlainObject(raw)) return false;
   return (
     typeof raw.unit === "string" &&
@@ -288,6 +291,8 @@ function validateFoundationPayload(
 
 function validatePartRecord(raw: unknown): raw is RobotPart {
   if (!isPlainObject(raw)) return false;
+  const hasCanonicalMass = isNonNegativeFinite(raw.massKg);
+  const hasLegacyMass = isNonNegativeFinite(raw.mass);
   if (
     typeof raw.id !== "string" ||
     raw.id.length === 0 ||
@@ -297,11 +302,12 @@ function validatePartRecord(raw: unknown): raw is RobotPart {
     !isFiniteTuple3(raw.position) ||
     !isFiniteTuple3(raw.rotation) ||
     !isPositiveTuple3(raw.size) ||
-    !isNonNegativeFinite(raw.mass)
+    (!hasCanonicalMass && !hasLegacyMass)
   ) {
     return false;
   }
   if (raw.massKg !== undefined && !isNonNegativeFinite(raw.massKg)) return false;
+  if (raw.mass !== undefined && !isNonNegativeFinite(raw.mass)) return false;
   if (raw.color !== undefined && typeof raw.color !== "string") return false;
   if (raw.wheelDiameter !== undefined && !isPositiveFinite(raw.wheelDiameter)) {
     return false;

@@ -190,16 +190,25 @@ export default function FoundationStagePanel({
                 <span>Mounting Grid Pitch</span>
                 <select
                   aria-label="Mounting pattern pitch"
-                  value={String(foundation.procedural.mountingPattern.spacingXM)}
+                  value={String(foundation.procedural.mountingPatterns[0]?.spacingXM ?? 0.12)}
                   onChange={(e) => {
                     const pitch = Number(e.target.value);
-                    if (Number.isFinite(pitch) && pitch > 0 && foundation.procedural) {
+                    const primary = foundation.procedural?.mountingPatterns[0];
+                    if (
+                      Number.isFinite(pitch) &&
+                      pitch > 0 &&
+                      foundation.procedural &&
+                      primary
+                    ) {
                       onConfigureProcedural({
-                        mountingPattern: {
-                          ...foundation.procedural.mountingPattern,
-                          spacingXM: pitch,
-                          spacingZM: pitch,
-                        },
+                        mountingPatterns: [
+                          {
+                            ...primary,
+                            spacingXM: pitch,
+                            spacingZM: pitch,
+                          },
+                          ...foundation.procedural.mountingPatterns.slice(1),
+                        ],
                       });
                     }
                   }}
@@ -216,16 +225,21 @@ export default function FoundationStagePanel({
               <label className="foundation-option">
                 <input
                   type="checkbox"
-                  checked={foundation.procedural.mountingPattern.enabled}
-                  onChange={(e) =>
-                    foundation.procedural &&
-                    onConfigureProcedural({
-                      mountingPattern: {
-                        ...foundation.procedural.mountingPattern,
-                        enabled: e.target.checked,
-                      },
-                    })
-                  }
+                  checked={Boolean(foundation.procedural.mountingPatterns[0]?.enabled)}
+                  onChange={(e) => {
+                    const primary = foundation.procedural?.mountingPatterns[0];
+                    if (foundation.procedural && primary) {
+                      onConfigureProcedural({
+                        mountingPatterns: [
+                          {
+                            ...primary,
+                            enabled: e.target.checked,
+                          },
+                          ...foundation.procedural.mountingPatterns.slice(1),
+                        ],
+                      });
+                    }
+                  }}
                 />
                 Enable Mounting Pattern Overlay
               </label>

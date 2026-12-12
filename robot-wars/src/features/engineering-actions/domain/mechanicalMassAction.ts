@@ -92,7 +92,7 @@ export function isCatalogueStructuralPart(part: RobotPart): boolean {
     (item) => item.id === part.structuralCatalogueId
   );
   if (!definition) return false;
-  const currentMass = part.massKg ?? part.mass;
+  const currentMass = part.massKg ?? part.mass ?? 0;
   return Math.abs(currentMass - definition.massKg) <= 0.001;
 }
 
@@ -190,7 +190,7 @@ function validateStructuralReplacementCandidate(params: {
     return { valid: false, issues, warnings };
   }
 
-  const currentMass = part.massKg ?? part.mass;
+  const currentMass = part.massKg ?? part.mass ?? 0;
   if (definition.massKg >= currentMass) {
     issues.push(
       `"${definition.name}" (${definition.massKg} kg) does not reduce mass below "${part.name}" (${currentMass} kg).`
@@ -441,7 +441,8 @@ function resolveStructuralCandidate(
     )
     .sort(
       (a, b) =>
-        (b.massKg ?? b.mass) - (a.massKg ?? a.mass) || a.id.localeCompare(b.id)
+        (b.massKg ?? b.mass ?? 0) - (a.massKg ?? a.mass ?? 0) ||
+        a.id.localeCompare(b.id)
     );
 
   const threshold =
@@ -451,7 +452,7 @@ function resolveStructuralCandidate(
 
   let best: ReplacementCandidate | null = null;
   for (const part of candidates) {
-    const currentMass = part.massKg ?? part.mass;
+    const currentMass = part.massKg ?? part.mass ?? 0;
     const options = structuralCatalogue
       .filter(
         (item) =>

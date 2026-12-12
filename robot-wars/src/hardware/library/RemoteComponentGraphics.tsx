@@ -1,6 +1,6 @@
 import { RoundedBox } from "@react-three/drei";
 import CustomMeshModel from "../../components/viewport/CustomMeshModel";
-import type { ImportedMeshTransform } from "../../features/robot-builder/types/robot.types";
+import type { FoundationMeshTransform } from "../../features/robot-builder/types/robot.types";
 import type { HardwareGraphicsProps } from "../contracts";
 import { GenericElectronicModuleGraphics } from "../shared/graphicsPrimitives";
 import type {
@@ -19,10 +19,10 @@ export interface RemoteGraphicsDescriptor {
   readonly unsupportedGraphicsReason?: string;
 }
 
-function toImportedMeshTransform(
+function toFoundationMeshTransform(
   meshUnit: RemoteMeshUnit | undefined,
   meshTransform: RemoteMeshTransform | undefined
-): ImportedMeshTransform | undefined {
+): FoundationMeshTransform | undefined {
   if (!meshUnit && !meshTransform) return undefined;
   const scale = meshTransform?.scale ?? [1, 1, 1];
   const uniform =
@@ -164,7 +164,7 @@ function renderProceduralPrimitive(prim: RemoteProceduralPrimitive) {
 export function createRemoteComponentGraphics(
   descriptor: RemoteGraphicsDescriptor
 ) {
-  const importedTransform = toImportedMeshTransform(
+  const importedTransform = toFoundationMeshTransform(
     descriptor.meshUnit,
     descriptor.meshTransform
   );

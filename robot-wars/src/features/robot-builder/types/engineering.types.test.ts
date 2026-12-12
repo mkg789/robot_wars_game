@@ -4,7 +4,11 @@ import type {
   MotorEngineeringSpec,
   WheelEngineeringSpec,
   BatteryEngineeringSpec,
+  PowerModuleEngineeringSpec,
   ControllerEngineeringSpec,
+  MotorDriverEngineeringSpec,
+  CommunicationModuleEngineeringSpec,
+  SensorEngineeringSpec,
   StructuralEngineeringSpec,
   ProvenanceMeta,
   ShaftInterface,
@@ -29,8 +33,16 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
             return `Wheel (${spec.treadType})`;
           case "battery":
             return `Battery (${spec.chemistry})`;
+          case "power-module":
+            return `Power (${spec.powerRole})`;
           case "controller":
             return `Controller (${spec.controllerType})`;
+          case "motor-driver":
+            return `Driver (${spec.driverTopology})`;
+          case "communication-module":
+            return `Comm (${spec.connectivityKind})`;
+          case "sensor":
+            return `Sensor (${spec.sensorType})`;
           case "structural":
             return `Structural (${spec.material?.material})`;
           default: {
@@ -75,16 +87,44 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
         plateThicknessM: 0.003,
       };
 
+      const powerSpec: PowerModuleEngineeringSpec = {
+        category: "power-module",
+        powerRole: "buck",
+        electrical: { nominalOutputVoltageV: 5.0, continuousCurrentA: 3.0 },
+      };
+
+      const driverSpec: MotorDriverEngineeringSpec = {
+        category: "motor-driver",
+        driverTopology: "dual-h-bridge",
+        channelCount: 2,
+      };
+
+      const commSpec: CommunicationModuleEngineeringSpec = {
+        category: "communication-module",
+        connectivityKind: "adapter",
+        protocol: "I2C",
+      };
+
+      const sensorSpec: SensorEngineeringSpec = {
+        category: "sensor",
+        sensorType: "LiDAR",
+        interfaceProtocol: "I2C",
+      };
+
       expect(getCategoryLabel(motorSpec)).toBe("Motor (brushed-dc)");
       expect(getCategoryLabel(wheelSpec)).toBe("Wheel (rubber)");
       expect(getCategoryLabel(batterySpec)).toBe("Battery (lipo)");
+      expect(getCategoryLabel(powerSpec)).toBe("Power (buck)");
       expect(getCategoryLabel(controllerSpec)).toBe("Controller (microcontroller-board)");
+      expect(getCategoryLabel(driverSpec)).toBe("Driver (dual-h-bridge)");
+      expect(getCategoryLabel(commSpec)).toBe("Comm (adapter)");
+      expect(getCategoryLabel(sensorSpec)).toBe("Sensor (LiDAR)");
       expect(getCategoryLabel(structuralSpec)).toBe("Structural (aluminum-6061-t6)");
     });
   });
 
   describe("Specification Provenance Architecture", () => {
-    it("distinguishes datasheet, measured, estimated, and unknown veracity", () => {
+    it("distinguishes datasheet, measured, estimated, user-authored, and unknown veracity", () => {
       const datasheetProv: ProvenanceMeta = {
         method: "datasheet",
         verified: true,
@@ -103,6 +143,12 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
         basis: "Theoretical back-EMF formula Kv = 1 / Ke",
       };
 
+      const userAuthoredProv: ProvenanceMeta = {
+        method: "user-authored",
+        source: "component-builder",
+        notes: "Entered via Component Builder",
+      };
+
       const unknownProv: ProvenanceMeta = {
         method: "unknown",
         notes: "Pending manufacturer response",
@@ -113,6 +159,7 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
       expect(measuredProv.method).toBe("measured");
       expect(estimatedProv.method).toBe("estimated");
       expect(estimatedProv.basis).toBeDefined();
+      expect(userAuthoredProv.method).toBe("user-authored");
       expect(unknownProv.method).toBe("unknown");
       expect(unknownProv.notes).toBe("Pending manufacturer response");
     });
@@ -492,8 +539,7 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
         id: "standard-dc",
         name: "Standard DC Motor",
         description: "General purpose drive motor",
-        dimensions: [0.38, 0.34, 0.42],
-        weight: 0.48,
+        dimensions: { length: 0.38, height: 0.34, width: 0.42 },
         rpm: 150,
         torque: 0.8,
         mountingFootprint: [0.54, 0.42],
@@ -533,7 +579,6 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
         description: "Versatile rubber tire",
         diameter: 0.22,
         width: 0.07,
-        weight: 0.16,
         category: "Rubber",
         color: "#20242b",
         compatibleMotorIds: ["small-dc", "standard-dc"],
@@ -553,7 +598,6 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
         voltage: 11.1,
         capacityMah: 2200,
         dimensions: { length: 0.2, width: 0.09, height: 0.04 },
-        weight: 0.22,
         color: "#b45309",
         geometry: { shape: "box", length: 0.2, height: 0.04, width: 0.09 },
         massKg: 0.22,
@@ -565,7 +609,6 @@ describe("Phase 3.1 — Engineering Specification Types", () => {
         name: "Arduino Uno",
         controllerType: "Microcontroller board",
         dimensions: { length: 0.069, width: 0.054, height: 0.015 },
-        weight: 0.025,
         color: "#177e89",
         processor: "ATmega328P",
         clockMHz: 16,

@@ -636,9 +636,12 @@ export function createDrivetrainSlice(
           mountingZoneId: zone.id,
           position: [...zone.position] as [number, number, number],
           rotation: [...zone.rotation] as [number, number, number],
-          size: [...definition.dimensions] as [number, number, number],
+          size: [
+            definition.dimensions.length,
+            definition.dimensions.height,
+            definition.dimensions.width,
+          ],
           color: definition.color,
-          mass: definition.weight,
           geometry: structuredClone(definition.geometry),
           massKg: definition.massKg,
           mechanical: definition.mechanical
@@ -714,9 +717,12 @@ export function createDrivetrainSlice(
           motorCatalogueId: definition.id,
           position: [0, 0.25, 0],
           rotation: [0, -Math.PI / 2, 0],
-          size: [...definition.dimensions] as [number, number, number],
+          size: [
+            definition.dimensions.length,
+            definition.dimensions.height,
+            definition.dimensions.width,
+          ],
           color: definition.color,
-          mass: definition.weight,
           geometry: structuredClone(definition.geometry),
           massKg: definition.massKg,
           mechanical: definition.mechanical
@@ -1176,7 +1182,6 @@ export function createDrivetrainSlice(
             wheelDimensions.diameter,
           ],
           color: definition.color,
-          mass: definition.weight,
           parentAttachmentId: connection.id,
           geometry: {
             shape: "cylinder",
@@ -1297,7 +1302,6 @@ export function createDrivetrainSlice(
             wheelDimensions.diameter,
           ],
           color: definition.color,
-          mass: definition.weight,
           parentAttachmentId: connectionId,
           geometry: {
             shape: "cylinder",

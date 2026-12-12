@@ -12,7 +12,7 @@ export type ElectricalProvenance =
       readonly notes?: string;
     }
   | {
-      readonly method: "user-supplied";
+      readonly method: "user-supplied" | "user-authored";
       readonly source?: string;
       readonly notes?: string;
     }

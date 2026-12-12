@@ -12,8 +12,8 @@ import type {
   AttachmentInterface,
   CustomCollisionConfig,
   FoundationConfig,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
-  ImportedMeshTransform,
   RobotConnection,
   RobotPart,
   StructuralCatalogueId,
@@ -107,7 +107,7 @@ interface ElectricalWorkspaceViewProps {
   readonly onUpdateImportedConfig?: (
     partId: string,
     patch: {
-      transform?: Partial<ImportedMeshTransform>;
+      transform?: Partial<FoundationMeshTransform>;
       engineering?: Partial<ImportedEngineeringProperties>;
       collision?: CustomCollisionConfig;
     }

@@ -63,12 +63,13 @@ export type BoxGeometry = {
  * Supported principal rotational / symmetry axes for cylindrical components.
  *
  * - "x": Aligned with robot longitudinal axis (+X / -X).
- *        Used by standard robot drive wheels mounted on the lateral sides,
- *        or longitudinal spinning weapon drums.
+ *        Used by longitudinal spinning weapon drums, axial drive shafts,
+ *        and motor-aligned wheels in motor-local coordinates prior to yaw rotation.
  * - "y": Aligned with robot vertical axis (+Y / -Y).
  *        Used by horizontal spinning discs, turntables, or vertical standoffs.
  * - "z": Aligned with robot lateral axis (+Z / -Z).
- *        Used by transverse rollers or lateral weapon bars.
+ *        Used by world-aligned side-mounted drive wheels, transverse rollers,
+ *        or lateral weapon bars.
  */
 export type CylinderAxis = "x" | "y" | "z";
 

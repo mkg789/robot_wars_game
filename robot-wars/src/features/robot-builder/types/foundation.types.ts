@@ -1,4 +1,5 @@
 import type { ProvenanceMeta } from "./engineering.types";
+import type { StructuralMaterialType } from "./engineering/structural";
 
 export type FoundationWorkflowMode = "procedural" | "imported";
 
@@ -14,6 +15,20 @@ export type StructuralMaterialId =
   | "aluminum-6061"
   | "steel-mild"
   | "hdpe";
+
+export type ImportedMaterialId =
+  | "aluminum-6061"
+  | "steel-mild"
+  | "abs-plastic"
+  | "pla-plastic"
+  | "carbon-composite"
+  | "custom"
+  | "unknown";
+
+export type CanonicalMaterialId =
+  | StructuralMaterialId
+  | ImportedMaterialId
+  | StructuralMaterialType;
 
 export type StructuralProfileKind =
   | "solid-rectangular-bar"
@@ -120,19 +135,10 @@ export interface ProceduralFoundationConfig {
   readonly includeCornerBrackets: boolean;
   readonly includeJoiningPlates: boolean;
   readonly includeReinforcementRibs: boolean;
-  readonly mountingPattern: MountingPatternConfig;
+  readonly mountingPatterns: readonly MountingPatternConfig[];
 }
 
 export type StlLengthUnit = "mm" | "cm" | "m" | "in";
-
-export type ImportedMaterialId =
-  | "aluminum-6061"
-  | "steel-mild"
-  | "abs-plastic"
-  | "pla-plastic"
-  | "carbon-composite"
-  | "custom"
-  | "unknown";
 
 export type ImportedMassMode = "user" | "estimated-density" | "unknown";
 export type ImportedPropertyMode = "user" | "calculated" | "unknown";
@@ -182,7 +188,7 @@ export interface MeshAssetInspection {
   readonly errors: readonly string[];
 }
 
-export interface ImportedMeshTransform {
+export interface FoundationMeshTransform {
   readonly unit: StlLengthUnit;
   readonly unitConfirmed: boolean;
   readonly scaleMode: "uniform" | "non-uniform";
@@ -194,24 +200,36 @@ export interface ImportedMeshTransform {
   readonly positionOffset: readonly [number, number, number];
 }
 
-export interface ImportedEngineeringProperties {
+type ImportedEngineeringBase = {
   readonly materialId: ImportedMaterialId;
   readonly materialName: string;
   readonly materialDensityKgM3?: number;
-  readonly massMode: ImportedMassMode;
-  readonly massKg?: number;
   readonly centerOfMassMode: ImportedPropertyMode;
   readonly centerOfMassLocal?: readonly [number, number, number];
   readonly inertiaMode: ImportedPropertyMode;
   readonly inertiaKgM2?: readonly [number, number, number];
   readonly provenance: ProvenanceMeta;
-}
+};
+
+export type ImportedEngineeringProperties =
+  | (ImportedEngineeringBase & {
+      readonly massMode: "user";
+      readonly massKg?: number;
+    })
+  | (ImportedEngineeringBase & {
+      readonly massMode: "estimated-density";
+      readonly massKg?: number;
+    })
+  | (ImportedEngineeringBase & {
+      readonly massMode: "unknown";
+      readonly massKg?: undefined;
+    });
 
 export interface ImportedFoundationConfig {
   readonly assetId: string;
   readonly fileName: string;
   readonly inspection: MeshAssetInspection;
-  readonly transform: ImportedMeshTransform;
+  readonly transform: FoundationMeshTransform;
   readonly engineering: ImportedEngineeringProperties;
   readonly collision: CustomCollisionConfig;
 }

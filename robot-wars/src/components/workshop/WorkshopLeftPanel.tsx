@@ -22,8 +22,8 @@ import type {
   ControllerDefinition,
   DrivetrainConfiguration,
   FoundationConfig,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
-  ImportedMeshTransform,
   MeshAssetInspection,
   CustomCollisionConfig,
   ProceduralFoundationArchitectureId,
@@ -92,7 +92,7 @@ export interface WorkshopLeftPanelProps {
     assetId: string;
     fileName: string;
     inspection: MeshAssetInspection;
-    transform: ImportedMeshTransform;
+    transform: FoundationMeshTransform;
     engineering: ImportedEngineeringProperties;
     collision: CustomCollisionConfig;
     name?: string;
@@ -112,7 +112,7 @@ export interface WorkshopLeftPanelProps {
     assetId: string;
     fileName: string;
     inspection: MeshAssetInspection;
-    transform: ImportedMeshTransform;
+    transform: FoundationMeshTransform;
     engineering: ImportedEngineeringProperties;
     collision: CustomCollisionConfig;
     name?: string;

@@ -805,4 +805,134 @@ describe("Stage F: Unified Project Persistence", () => {
     }
     clearVisualProgramStorage();
   });
+
+  it("migrates legacy schemaVersion 2 projects to v3 (mass -> massKg, mountingPattern -> mountingPatterns, canonical materialIds) and preserves new hardware component types", () => {
+    const legacyV2 = {
+      format: PROJECT_FORMAT_ID,
+      schemaVersion: 2,
+      metadata: {
+        name: "Legacy v2 Bot",
+        createdAtIso: "2026-01-01T00:00:00.000Z",
+        updatedAtIso: "2026-01-01T00:00:00.000Z",
+        appName: "Robot Wars",
+      },
+      build: {
+        stage: "structure",
+        foundationId: "foundation-chassis",
+        foundation: {
+          modelId: "standard-rectangular",
+          length: 1.5,
+          width: 1.0,
+          height: 0.2,
+          materialId: "aluminum-6061-t6",
+          includeTopPlate: true,
+          includeFrontCover: false,
+          confirmed: true,
+          mode: "procedural",
+          procedural: {
+            architecture: "perimeter-frame",
+            materialId: "uhmw-pe",
+            length: 1.5,
+            width: 1.0,
+            height: 0.2,
+            thickness: 0.01,
+            railProfile: "square-tube",
+            railWidth: 0.03,
+            railHeight: 0.03,
+            includeFrontRail: true,
+            includeRearRail: true,
+            includeLeftRail: true,
+            includeRightRail: true,
+            crossmemberCount: 1,
+            crossmemberWidth: 0.02,
+            crossmemberHeight: 0.02,
+            flanges: {
+              front: false,
+              rear: false,
+              left: false,
+              right: false,
+              heightM: 0.06,
+              thicknessM: 0.01,
+            },
+            cutoutStyle: "none",
+            includeCornerBrackets: false,
+            includeJoiningPlates: false,
+            includeReinforcementRibs: false,
+            mountingPattern: {
+              id: "legacy-pat",
+              label: "Legacy Grid",
+              enabled: true,
+              type: "grid",
+              origin: [0, 0.1, 0],
+              orientation: "top",
+              spacingXM: 0.05,
+              spacingZM: 0.05,
+              boundsLengthM: 1.2,
+              boundsWidthM: 0.8,
+              holeDiameterM: 0.004,
+            },
+          },
+        },
+        parts: [
+          {
+            id: "foundation-chassis",
+            name: "Chassis",
+            type: "Structural Block",
+            position: [0, 0.1, 0],
+            rotation: [0, 0, 0],
+            size: [1.5, 0.2, 1.0],
+            color: "#475569",
+            mass: 3.25,
+          },
+          {
+            id: "drv-1",
+            name: "L298N",
+            type: "Motor Driver",
+            motorDriverCatalogueId: "elec-l298n-hbridge",
+            position: [0.1, 0.22, 0],
+            rotation: [0, 0, 0],
+            size: [0.043, 0.027, 0.043],
+            color: "#b91c1c",
+            massKg: 0.032,
+          },
+        ],
+        connections: [],
+        drivetrain: {
+          type: "differential-2",
+          left: [null],
+          right: [null],
+          mappingCustomized: false,
+        },
+        hiddenPartIds: [],
+        selectedId: null,
+      },
+      electrical: { connections: [] },
+      simulation: { selectedArenaId: SIMULATION_ARENA_PRESETS[0].id },
+      programming: {
+        activeProgram: createEmptyVisualProgram(),
+      },
+      assets: [],
+    };
+
+    const parsed = parseAndValidateRobotProject(legacyV2);
+    expect(parsed.success).toBe(true);
+    expect(parsed.migratedFromVersion).toBe(2);
+    expect(parsed.project?.schemaVersion).toBe(CURRENT_PROJECT_SCHEMA_VERSION);
+    expect(parsed.project?.build.foundation?.materialId).toBe("aluminum-6061");
+    expect(parsed.project?.build.foundation?.procedural?.materialId).toBe("hdpe");
+    expect(
+      parsed.project?.build.foundation?.procedural?.mountingPatterns
+    ).toHaveLength(1);
+
+    const chassis = parsed.project?.build.parts.find(
+      (p) => p.id === "foundation-chassis"
+    );
+    expect(chassis?.massKg).toBe(3.25);
+    expect(chassis?.mass).toBeUndefined();
+    expect(chassis?.foundationModelId).toBe("standard-rectangular");
+
+    const driver = parsed.project?.build.parts.find((p) => p.id === "drv-1");
+    expect(driver?.type).toBe("Motor Driver");
+    expect(driver?.massKg).toBe(0.032);
+  });
 });

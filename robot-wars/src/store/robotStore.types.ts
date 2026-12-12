@@ -11,8 +11,8 @@ import type {
   BuildStage,
   AttachmentInterface,
   CustomCollisionConfig,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
-  ImportedMeshTransform,
   MeshAssetInspection,
   MountingPatternConfig,
   ProceduralFoundationArchitectureId,
@@ -168,7 +168,7 @@ export type RobotStore = {
     assetId: string;
     fileName: string;
     inspection: MeshAssetInspection;
-    transform: ImportedMeshTransform;
+    transform: FoundationMeshTransform;
     engineering: ImportedEngineeringProperties;
     collision: CustomCollisionConfig;
     name?: string;
@@ -177,7 +177,7 @@ export type RobotStore = {
     assetId: string;
     fileName: string;
     inspection: MeshAssetInspection;
-    transform: ImportedMeshTransform;
+    transform: FoundationMeshTransform;
     engineering: ImportedEngineeringProperties;
     collision: CustomCollisionConfig;
     name?: string;
@@ -187,7 +187,7 @@ export type RobotStore = {
   updateImportedPartConfiguration: (
     partId: string,
     patch: {
-      transform?: Partial<ImportedMeshTransform>;
+      transform?: Partial<FoundationMeshTransform>;
       engineering?: Partial<ImportedEngineeringProperties>;
       collision?: CustomCollisionConfig;
     }

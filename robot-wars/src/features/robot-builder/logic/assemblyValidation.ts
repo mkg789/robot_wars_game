@@ -1,5 +1,7 @@
 import { Euler, Vector3 } from "three";
 import {
+  createMotorSupportLookup,
+  isDrivetrainMotorPart,
   resolveMotorMechanicalSupport,
   validateDrivetrain,
   type DrivetrainValidation,
@@ -199,6 +201,58 @@ export function computeObbOverlapDepth3D(
   return Number.isFinite(minPenetration) ? minPenetration : 0;
 }
 
+function aabbsOverlap(a: WorldAabb, b: WorldAabb): boolean {
+  return (
+    a.minX <= b.maxX &&
+    a.maxX >= b.minX &&
+    a.minY <= b.maxY &&
+    a.maxY >= b.minY &&
+    a.minZ <= b.maxZ &&
+    a.maxZ >= b.minZ
+  );
+}
+
+function computeWheelRadialOverlapDepth(
+  wheelPart: RobotPart,
+  otherPart: RobotPart,
+  obbDepthM: number
+): number {
+  const cyl = getPartCylinderDimensions(wheelPart);
+  const cylAxis =
+    wheelPart.geometry?.shape === "cylinder" ? wheelPart.geometry.axis : "x";
+  const localAxis =
+    cylAxis === "z"
+      ? new Vector3(0, 0, 1)
+      : cylAxis === "y"
+        ? new Vector3(0, 1, 0)
+        : new Vector3(1, 0, 0);
+  const rot = wheelPart.rotation ?? [0, 0, 0];
+  const axleDir = localAxis
+    .applyEuler(new Euler(rot[0], rot[1], rot[2], "XYZ"))
+    .normalize();
+
+  const wheelCenter = new Vector3(...wheelPart.position);
+  const otherCenter = new Vector3(...otherPart.position);
+  const delta = new Vector3().subVectors(otherCenter, wheelCenter);
+  const radialVec = delta.clone().addScaledVector(axleDir, -delta.dot(axleDir));
+  const radialDist = radialVec.length();
+
+  if (radialDist <= 1e-6) {
+    return obbDepthM;
+  }
+
+  const radialUnit = radialVec.divideScalar(radialDist);
+  const otherExt = getPartBoundingExtents(otherPart);
+  const otherObb = buildOrientedBox3D(otherPart);
+  const otherProjectedRadius =
+    otherPart.type === "Wheel"
+      ? getPartCylinderDimensions(otherPart).radius
+      : projectBoxRadius(otherObb, radialUnit);
+  void otherExt;
+  const radialPenetration = cyl.radius + otherProjectedRadius - radialDist;
+  return Math.min(obbDepthM, Math.max(0, radialPenetration));
+}
+
 function computeRotatedWorldAabb(part: RobotPart): WorldAabb {
   const extents = getPartBoundingExtents(part);
   const [rx, ry, rz] = part.rotation ?? [0, 0, 0];
@@ -314,12 +368,20 @@ function getAllowedContactOverlapM(
     return Math.min(baseThresholdM, 0.022);
   }
 
-  // Battery/Controller seated on a top plate or base pan allow minor flush contact tolerance only.
+  // Electronics, controllers, sensors, and auxiliary actuators seated on a deck allow minor flush contact tolerance.
   const isDeckSurface = (p: RobotPart) =>
     p.id === "foundation-top-plate" || p.id === "foundation-member-base-plate";
+  const isDeckSeatedModule = (p: RobotPart) =>
+    p.type === "Battery" ||
+    p.type === "Controller" ||
+    p.type === "Sensor" ||
+    p.type === "Motor Driver" ||
+    p.type === "Power Module" ||
+    p.type === "Communication Module" ||
+    (p.type === "Motor" && !isDrivetrainMotorPart(p));
   if (
-    (isDeckSurface(a) && (b.type === "Battery" || b.type === "Controller")) ||
-    (isDeckSurface(b) && (a.type === "Battery" || a.type === "Controller"))
+    (isDeckSurface(a) && isDeckSeatedModule(b)) ||
+    (isDeckSurface(b) && isDeckSeatedModule(a))
   ) {
     return Math.min(baseThresholdM, 0.015);
   }
@@ -488,6 +550,9 @@ export function validateRobotAssembly(params: {
     }
   }
 
+  const motorSupportLookup = foundation
+    ? createMotorSupportLookup(parts, connections, foundation)
+    : undefined;
   const parentOfChild = new Map<string, string>();
   const connectionByChildId = new Map<string, RobotConnection>();
   const incomingByChild = new Map<string, RobotConnection[]>();
@@ -544,10 +609,11 @@ export function validateRobotAssembly(params: {
     const hasUnknownMass = part.importedEngineering?.massMode === "unknown";
     const isDatum = Boolean(part.isDatumAnchor);
     const hasInvalidExtents = extents.some((val) => !Number.isFinite(val) || val <= 0);
+    const partMassKg = part.massKg ?? part.mass ?? 0;
     const hasInvalidMass =
       !hasUnknownMass &&
       !isDatum &&
-      (!Number.isFinite(part.massKg ?? part.mass) || (part.massKg ?? part.mass) <= 0);
+      (!Number.isFinite(partMassKg) || partMassKg <= 0);
 
     if (hasInvalidExtents || hasInvalidMass) {
       pushDiagnostic({
@@ -899,7 +965,13 @@ export function validateRobotAssembly(params: {
 
     if (part.type === "Motor") {
       if (foundation) {
-        const support = resolveMotorMechanicalSupport(part, parts, connections, foundation);
+        const support = resolveMotorMechanicalSupport(
+          part,
+          parts,
+          connections,
+          foundation,
+          motorSupportLookup
+        );
         const parentConn = connectionByChildId.get(part.id);
         const parentPart = parentConn
           ? partMap.get(parentConn.parentId ?? parentConn.sourceId)
@@ -946,25 +1018,27 @@ export function validateRobotAssembly(params: {
         }
       }
 
-      const hasWheel = connections.some(
-        (c) =>
-          c.type === "Motor-Wheel" &&
-          (c.parentId ?? c.sourceId) === part.id &&
-          partMap.has(c.childId ?? c.targetId)
-      );
-      if (!hasWheel) {
-        pushDiagnostic({
-          id: `motor-wheel-${part.id}`,
-          severity: "info",
-          code: "motor-missing-wheel",
-          partId: part.id,
-          subsystem: "wheelsAndDrivetrain",
-          title: "Motor without mounted wheel",
-          message: `${part.name} does not yet have a wheel mounted on its output shaft.`,
-          reason: "Motor has no Motor-Wheel shaft connection.",
-          conditionEvaluated: "Checked Motor-Wheel connections referencing this motor.",
-          correctiveAction: "Assign a compatible wheel to this motor in Step 6 (Wheels).",
-        });
+      if (isDrivetrainMotorPart(part)) {
+        const hasWheel = connections.some(
+          (c) =>
+            c.type === "Motor-Wheel" &&
+            (c.parentId ?? c.sourceId) === part.id &&
+            partMap.has(c.childId ?? c.targetId)
+        );
+        if (!hasWheel) {
+          pushDiagnostic({
+            id: `motor-wheel-${part.id}`,
+            severity: "info",
+            code: "motor-missing-wheel",
+            partId: part.id,
+            subsystem: "wheelsAndDrivetrain",
+            title: "Motor without mounted wheel",
+            message: `${part.name} does not yet have a wheel mounted on its output shaft.`,
+            reason: "Motor has no Motor-Wheel shaft connection.",
+            conditionEvaluated: "Checked Motor-Wheel connections referencing this motor.",
+            correctiveAction: "Assign a compatible wheel to this motor in Step 6 (Wheels).",
+          });
+        }
       }
     }
 
@@ -1261,12 +1335,20 @@ export function validateRobotAssembly(params: {
     }
   }
 
-  // Exact 15-axis 3D OBB SAT interference & tight wheel clearance check
+  // Broad-phase AABB pruning + 15-axis 3D OBB SAT + radial wheel cylinder clearance
+  const aabbByPartId = new Map(aabbs.map((box) => [box.partId, box]));
   const overlapThresholdM = 0.025;
   for (let i = 0; i < parts.length; i++) {
     const a = parts[i];
+    const aabbA = aabbByPartId.get(a.id);
     for (let j = i + 1; j < parts.length; j++) {
       const b = parts[j];
+      const aabbB = aabbByPartId.get(b.id);
+      const isWheelPair = a.type === "Wheel" && b.type === "Wheel";
+      if (aabbA && aabbB && !isWheelPair && !aabbsOverlap(aabbA, aabbB)) {
+        continue;
+      }
+
       const allowedOverlapM = getAllowedContactOverlapM(
         a,
         b,
@@ -1275,7 +1357,18 @@ export function validateRobotAssembly(params: {
       );
       if (!Number.isFinite(allowedOverlapM)) continue;
 
-      const depth = computeObbOverlapDepth3D(a, b);
+      let depth =
+        !aabbA || !aabbB || aabbsOverlap(aabbA, aabbB)
+          ? computeObbOverlapDepth3D(a, b)
+          : 0;
+      if (depth > allowedOverlapM) {
+        if (a.type === "Wheel") {
+          depth = computeWheelRadialOverlapDepth(a, b, depth);
+        }
+        if (depth > allowedOverlapM && b.type === "Wheel") {
+          depth = computeWheelRadialOverlapDepth(b, a, depth);
+        }
+      }
       if (depth > allowedOverlapM) {
         pushDiagnostic({
           id: `overlap-${a.id}-${b.id}`,
@@ -1290,7 +1383,7 @@ export function validateRobotAssembly(params: {
           conditionEvaluated: `computeObbOverlapDepth3D > ${(allowedOverlapM * 100).toFixed(1)} cm`,
           correctiveAction: "Adjust part Position, Rotation, or Scale in Inspector to separate geometries.",
         });
-      } else if (a.type === "Wheel" && b.type === "Wheel") {
+      } else if (isWheelPair) {
         // Check tight wheel-to-wheel separation when placed on the same side
         const dx = a.position[0] - b.position[0];
         const dy = a.position[1] - b.position[1];
@@ -1318,10 +1411,10 @@ export function validateRobotAssembly(params: {
     }
   }
 
-  // Drivetrain completeness advisory when configured or motors exist
+  // Drivetrain completeness advisory when configured or drivetrain motors/wheels exist
   if (foundation && drivetrain) {
     const hasMotorsOrWheels = parts.some(
-      (p) => p.type === "Motor" || p.type === "Wheel"
+      (p) => isDrivetrainMotorPart(p) || p.type === "Wheel"
     );
     const hasAnyAssignment =
       drivetrain.left.some(Boolean) || drivetrain.right.some(Boolean);
@@ -1330,9 +1423,9 @@ export function validateRobotAssembly(params: {
         precomputedDrivetrainValidation ??
         validateDrivetrain(drivetrain, parts, connections, foundation);
       if (!dv.isValid) {
-        const referencesMissingPart = dv.errors.some((e) =>
-          e.includes("no longer installed")
-        );
+        const referencesMissingPart =
+          dv.issueCodes.includes("missing-motor") ||
+          dv.issueCodes.includes("missing-wheel");
         pushDiagnostic({
           id: "drivetrain-incomplete",
           severity: referencesMissingPart ? "error" : "warning",

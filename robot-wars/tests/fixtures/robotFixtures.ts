@@ -9,8 +9,8 @@ import {
 } from "../../src/features/robot-builder/logic/stlParser";
 import type {
   CustomCollisionConfig,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
-  ImportedMeshTransform,
   MeshAssetInspection,
 } from "../../src/features/robot-builder/types/foundation.types";
 import type { DrivetrainType } from "../../src/features/robot-builder/types/robot.types";
@@ -21,7 +21,7 @@ export interface StlFixturePayload {
   readonly assetId: string;
   readonly fileName: string;
   readonly inspection: MeshAssetInspection;
-  readonly transform: ImportedMeshTransform;
+  readonly transform: FoundationMeshTransform;
   readonly engineering: ImportedEngineeringProperties;
   readonly collision: CustomCollisionConfig;
 }
@@ -87,7 +87,7 @@ export function registerStlBoxFixture(options?: {
   const parsed = parseStlArrayBuffer(buffer, fileName);
   const rec = registerParsedStlAsset(parsed);
 
-  const transform: ImportedMeshTransform = {
+  const transform: FoundationMeshTransform = {
     unit: options?.unit ?? "mm",
     unitConfirmed: true,
     scaleMode: "uniform",

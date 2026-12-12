@@ -289,7 +289,7 @@ function diagnoseMassActionUnavailability(
     let hasLighterCompatibleOption = false;
     let mountingBlocked = false;
     for (const part of catalogueStructural) {
-      const currentMass = part.massKg ?? part.mass;
+      const currentMass = part.massKg ?? part.mass ?? 0;
       const lighterCompatible = structuralCatalogue.filter(
         (item) =>
           item.id !== part.structuralCatalogueId &&

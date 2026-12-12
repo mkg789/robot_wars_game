@@ -158,8 +158,8 @@ function mapToEngineeringProvenance(prov: RemoteProvenance): ProvenanceMeta {
       };
     case "user-authored":
       return {
-        method: "estimated",
-        basis: prov.source ?? "User-authored component in Hardware Library",
+        method: "user-authored",
+        source: prov.source ?? "hardware-library",
         ...(prov.notes ? { notes: prov.notes } : {}),
       };
   }

@@ -95,6 +95,9 @@ export class DefaultHardwareRegistry implements HardwareComponentRegistry {
       part.batteryCatalogueId,
       part.controllerCatalogueId,
       part.sensorCatalogueId,
+      part.motorDriverCatalogueId,
+      part.powerModuleCatalogueId,
+      part.communicationCatalogueId,
       part.structuralCatalogueId,
       part.foundationModelId,
     ];

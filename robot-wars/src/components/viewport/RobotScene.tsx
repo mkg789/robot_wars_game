@@ -852,14 +852,22 @@ export default function RobotScene({
           >
             {previewMotorModule ? (
               <previewMotorModule.Graphics
-                size={previewMotor.dimensions}
+                size={[
+                  previewMotor.dimensions.length,
+                  previewMotor.dimensions.height,
+                  previewMotor.dimensions.width,
+                ]}
                 color={previewMotor.color}
                 preview
                 specs={previewMotorModule.specs}
               />
             ) : (
               <DcGearMotorGraphics
-                size={previewMotor.dimensions}
+                size={[
+                  previewMotor.dimensions.length,
+                  previewMotor.dimensions.height,
+                  previewMotor.dimensions.width,
+                ]}
                 housingColor={previewMotor.color}
                 preview
               />

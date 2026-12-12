@@ -7,7 +7,7 @@ import type {
   DrivetrainConfiguration,
   DrivetrainSide,
   FoundationConfig,
-  ImportedMeshTransform,
+  FoundationMeshTransform,
   MountingPatternConfig,
   RobotConnection,
   RobotPart,
@@ -54,7 +54,7 @@ export interface ResolvedAssemblyVisualPart {
   readonly wheelCategory: WheelDefinition["category"];
   readonly structuralVisualShape?: StructuralVisualShape;
   readonly meshAssetId?: string;
-  readonly meshTransform?: ImportedMeshTransform;
+  readonly meshTransform?: FoundationMeshTransform;
   readonly mountingPatterns?: readonly MountingPatternConfig[];
   readonly hideSolidChassisShell?: boolean;
   readonly geometryShape?: "box" | "cylinder";

@@ -10,7 +10,7 @@ import type {
 } from "../../robot-builder/types/robot.types";
 
 export const PROJECT_FORMAT_ID = "robot-wars-project" as const;
-export const CURRENT_PROJECT_SCHEMA_VERSION = 2 as const;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 3 as const;
 
 export interface SerializedMeshAsset {
   readonly assetId: string;

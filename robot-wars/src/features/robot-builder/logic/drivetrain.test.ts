@@ -9,6 +9,7 @@ import type {
 } from "../types/robot.types";
 import {
   getPoweredWheelAssemblies,
+  isDrivetrainMotorPart,
   suggestDrivetrainMapping,
   validateDrivetrain,
 } from "./drivetrain";
@@ -130,7 +131,7 @@ describe("drivetrain configuration", () => {
         data.connections,
         foundation
       )
-    ).toEqual({ isValid: true, errors: [] });
+    ).toEqual({ isValid: true, errors: [], issueCodes: [] });
   });
 
   it("suggests both mounted wheels per side for 4-wheel differential drive", () => {
@@ -286,5 +287,99 @@ describe("drivetrain configuration", () => {
     expect(errors).toContain(
       "Right drive group requires 2 powered wheel assemblies."
     );
+  });
+
+  it("excludes auxiliary actuators from powered assemblies and flags them via issueCodes", () => {
+    const auxMotor: RobotPart = {
+      id: "servo-1",
+      name: "Hobby Servo",
+      type: "Motor",
+      motorCatalogueId: "elec-servo-actuator",
+      position: [0.3, 0.2, 0.3],
+      rotation: [0, 0, 0],
+      size: [0.04, 0.04, 0.02],
+      color: "#333",
+      mass: 0.055,
+      parentAttachmentId: "conn-mech-aux",
+    };
+    const wheel: RobotPart = {
+      id: "wheel-aux",
+      name: "Wheel",
+      type: "Wheel",
+      wheelCatalogueId: "standard-rubber",
+      position: [0.3, 0.2, 0.45],
+      rotation: [0, 0, 0],
+      size: [0.07, 0.22, 0.22],
+      color: "#222",
+      mass: 0.2,
+      parentAttachmentId: "conn-mw-aux",
+    };
+    const connections: RobotConnection[] = [
+      {
+        id: "conn-mech-aux",
+        sourceId: "foundation-chassis",
+        targetId: auxMotor.id,
+        type: "Mechanical",
+        parentId: "foundation-chassis",
+        childId: auxMotor.id,
+        parentMountPointId: "foundation-deck-center",
+        childMountPointId: "motor-mount",
+        relativePosition: [0.3, 0.2, 0.3],
+        relativeRotation: [0, 0, 0],
+      },
+      {
+        id: "conn-mw-aux",
+        sourceId: auxMotor.id,
+        targetId: wheel.id,
+        type: "Motor-Wheel",
+        parentId: auxMotor.id,
+        childId: wheel.id,
+        parentMountPointId: "motor-shaft",
+        childMountPointId: "wheel-hub",
+        relativePosition: [0.05, 0, 0],
+        relativeRotation: [0, 0, 0],
+      },
+    ];
+
+    expect(isDrivetrainMotorPart(auxMotor)).toBe(false);
+    expect(
+      getPoweredWheelAssemblies([auxMotor, wheel], connections, foundation)
+    ).toHaveLength(0);
+
+    const dv = validateDrivetrain(
+      createConfiguration("differential-2", [{ motorId: auxMotor.id, wheelId: wheel.id }], [null]),
+      [auxMotor, wheel],
+      connections,
+      foundation
+    );
+    expect(dv.isValid).toBe(false);
+    expect(dv.issueCodes).toContain("non-drivetrain-motor");
+  });
+
+  it("picks drivetrain side from wheel Z position before motor Z position", () => {
+    const base = createAssemblySet(["front-left", "front-right"]);
+    const modifiedParts = base.parts.map((part) => {
+      if (part.id === base.assignments[0].motorId) {
+        return { ...part, mountingZoneId: undefined, position: [0.2, 0.2, -0.05] as [number, number, number] };
+      }
+      if (part.id === base.assignments[0].wheelId) {
+        return { ...part, position: [0.2, 0.2, 0.6] as [number, number, number] };
+      }
+      return part;
+    });
+    const modifiedConnections = base.connections.map((c) =>
+      c.childId === base.assignments[0].motorId
+        ? { ...c, parentMountPointId: "foundation-left-rail" }
+        : c
+    );
+
+    const suggested = suggestDrivetrainMapping(
+      "differential-2",
+      modifiedParts,
+      modifiedConnections,
+      foundation
+    );
+    expect(suggested.left[0]).toEqual(base.assignments[0]);
+    expect(suggested.right[0]).toEqual(base.assignments[1]);
   });
 });

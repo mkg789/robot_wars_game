@@ -2,10 +2,20 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   batteryCatalogue,
   controllerCatalogue,
+  motorCatalogue,
   structuralCatalogue,
 } from "../../../hardware";
 import { initialParts } from "../data/initialRobot";
+import {
+  buildReplacementMotorPart,
+  clearCategorySpecificPartFields,
+  syncImportedPartFromSize,
+} from "./assemblyGraphSanitizer";
 import { validateRobotAssembly } from "./assemblyValidation";
+import {
+  evaluateComponentReplacementImpact,
+  evaluateMotorMountCompatibility,
+} from "./mechanicalCompatibility";
 import {
   computeAttachedChildTransform,
   evaluateInterfaceCompatibility,
@@ -453,6 +463,329 @@ describe("Phase 4.7: Workshop Construction & Mechanical Assembly Expansion", () 
       // Footprint must enclose front bumper extending past foundation length (2.0 + 2*0.14 = 2.28m)
       expect(worldInit.world!.getRobotFootprint().lengthM).toBeGreaterThanOrEqual(
         2.27
+      );
+    });
+  });
+
+  describe("7. Phase 3 — Interface Kinds, Actuator Exemption, Sanitizer & Clearance", () => {
+    it("separates motor-shaft from motor-mount, honors compatibleWith and supportedTypes, and preserves STL envelope faces", () => {
+      const housingToHub = evaluateInterfaceCompatibility(
+        {
+          id: "motor-mount",
+          label: "Housing",
+          kind: "motor-mount",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: ["foundation-rail", "bracket-face"],
+          compatibilityStatus: "compatible",
+        },
+        {
+          id: "wheel-hub",
+          label: "Hub",
+          kind: "wheel-hub",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: ["motor-shaft"],
+          compatibilityStatus: "compatible",
+        }
+      );
+      expect(housingToHub.status).toBe("incompatible");
+
+      const shaftToHub = evaluateInterfaceCompatibility(
+        {
+          id: "motor-shaft",
+          label: "Shaft",
+          kind: "motor-shaft",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: ["wheel-hub"],
+          compatibilityStatus: "compatible",
+        },
+        {
+          id: "wheel-hub",
+          label: "Hub",
+          kind: "wheel-hub",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: ["motor-shaft"],
+          compatibilityStatus: "compatible",
+        }
+      );
+      expect(shaftToHub.status).toBe("compatible");
+
+      const restrictedType = evaluateInterfaceCompatibility(
+        {
+          id: "plate",
+          label: "Sensor Plate",
+          kind: "plate-mount",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: ["plate-mount"],
+          supportedTypes: ["Sensor"],
+          compatibilityStatus: "compatible",
+        },
+        {
+          id: "bat-base",
+          label: "Battery Base",
+          kind: "plate-mount",
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: ["plate-mount"],
+          compatibilityStatus: "compatible",
+        },
+        { childType: "Battery" }
+      );
+      expect(restrictedType.status).toBe("incompatible");
+
+      const worldZWheel: RobotPart = {
+        id: "w-z",
+        name: "Z Wheel",
+        type: "Wheel",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.22, 0.22, 0.08],
+        color: "#222",
+        mass: 0.2,
+        geometry: { shape: "cylinder", diameter: 0.22, axialWidth: 0.08, axis: "z" },
+      };
+      const wheelHubIface = resolvePartMountingInterfaces(worldZWheel).find(
+        (i) => i.id === "wheel-hub"
+      );
+      expect(wheelHubIface?.position[2]).toBeCloseTo(-0.04, 5);
+      expect(wheelHubIface?.position[0]).toBe(0);
+
+      const sensorIface = resolvePartMountingInterfaces({
+        id: "sen-1",
+        name: "ToF Sensor",
+        type: "Sensor",
+        sensorCatalogueId: "vl53l0x-tof",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.025, 0.01, 0.012],
+        color: "#6d28d9",
+        mass: 0.005,
+      });
+      expect(sensorIface).toHaveLength(1);
+      expect(sensorIface[0].id).toBe("component-base");
+      expect(sensorIface[0].provenance?.method).toBe("estimated");
+
+      const stlWithCustom: RobotPart = {
+        id: "stl-bracket",
+        name: "STL Bracket",
+        type: "Structural Block",
+        meshAssetId: "mock-mesh-1",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.2, 0.1, 0.1],
+        color: "#555",
+        mass: 0.2,
+        customMountingInterfaces: [
+          {
+            id: "custom-anchor",
+            label: "Custom Anchor",
+            kind: "bracket-face",
+            position: [0, 0.05, 0],
+            rotation: [0, 0, 0],
+            compatibleWith: ["bracket-face"],
+            compatibilityStatus: "compatible",
+          },
+        ],
+      };
+      const stlIfaces = resolvePartMountingInterfaces(stlWithCustom);
+      expect(stlIfaces.some((i) => i.id === "custom-anchor")).toBe(true);
+      expect(stlIfaces.some((i) => i.id === "mount-bottom")).toBe(true);
+    });
+
+    it("clears stale category fields on motor replacement and scales custom multi-box colliders", () => {
+      const dirtyPart: RobotPart = {
+        id: "m-replace",
+        name: "Old Part",
+        type: "Sensor",
+        sensorCatalogueId: "vl53l0x-tof",
+        electricalCatalogueId: "elec-old",
+        electricalState: { switchClosed: false, fuseTripped: false },
+        mountingZoneId: "front-left",
+        meshAssetId: "stale-mesh",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.1, 0.1, 0.1],
+        color: "#000",
+        mass: 0.1,
+      };
+      expect(clearCategorySpecificPartFields().electricalState).toBeUndefined();
+      const replaced = buildReplacementMotorPart(dirtyPart, motorCatalogue[0]);
+      expect(replaced.type).toBe("Motor");
+      expect(replaced.sensorCatalogueId).toBeUndefined();
+      expect(replaced.electricalCatalogueId).toBeUndefined();
+      expect(replaced.electricalState).toBeUndefined();
+      expect(replaced.meshAssetId).toBeUndefined();
+      expect(replaced.mountingZoneId).toBe("front-left");
+
+      const multiBoxPart: RobotPart = {
+        id: "custom-multi",
+        name: "Multi STL",
+        type: "Structural Block",
+        meshAssetId: "mesh-multi",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [1.0, 0.5, 0.4],
+        color: "#666",
+        mass: 2,
+        collisionConfig: {
+          mode: "multi-box",
+          boxes: [
+            { id: "user-box-1", center: [0.25, 0, 0], size: [0.4, 0.5, 0.2] },
+            { id: "user-box-2", center: [-0.25, 0, 0], size: [0.4, 0.5, 0.2] },
+          ],
+          notes: "Custom multi-box",
+          envelopeSize: [1.0, 0.5, 0.4],
+          envelopeCenter: [0, 0, 0],
+          planarFootprint: { lengthM: 1.0, widthM: 0.4 },
+          isEstimated: true,
+        },
+      };
+      const scaledFields = syncImportedPartFromSize(
+        multiBoxPart,
+        [2.0, 1.0, 0.8]
+      );
+      expect(scaledFields.collisionConfig?.boxes).toHaveLength(2);
+      expect(scaledFields.collisionConfig?.boxes[0].center[0]).toBeCloseTo(0.5, 5);
+      expect(scaledFields.collisionConfig?.boxes[0].size).toEqual([0.8, 1.0, 0.4]);
+    });
+
+    it("exempts auxiliary actuators from drivetrain checks and cascades replacement wheel checks", () => {
+      const store = useRobotStore.getState();
+      const chassis: RobotPart = {
+        id: "foundation-chassis",
+        name: "Chassis",
+        type: "Structural Block",
+        position: [0, 0.2, 0],
+        rotation: [0, 0, 0],
+        size: [1.8, 0.24, 1.1],
+        color: "#334155",
+        mass: 12,
+      };
+      const servo: RobotPart = {
+        id: "aux-servo",
+        name: "Micro Servo",
+        type: "Motor",
+        motorCatalogueId: "elec-servo-actuator",
+        position: [0.2, 0.3, 0],
+        rotation: [0, 0, 0],
+        size: [0.04, 0.04, 0.02],
+        color: "#334155",
+        mass: 0.055,
+        parentAttachmentId: "conn-servo",
+      };
+      const mountEval = evaluateMotorMountCompatibility({
+        motor: servo,
+        parentPart: chassis,
+        foundation: store.foundation,
+      });
+      expect(
+        mountEval.checks.some((c) => c.id === "motor-shaft-orientation")
+      ).toBe(false);
+
+      const report = validateRobotAssembly({
+        foundation: store.foundation,
+        parts: [...store.parts, servo],
+        connections: [
+          {
+            id: "conn-servo",
+            sourceId: "foundation-chassis",
+            targetId: "aux-servo",
+            type: "Mechanical",
+            parentId: "foundation-chassis",
+            childId: "aux-servo",
+            parentMountPointId: "foundation-deck-center",
+            childMountPointId: "motor-mount",
+            relativePosition: [0.2, 0.3, 0],
+            relativeRotation: [0, 0, 0],
+          },
+        ],
+        drivetrain: store.drivetrain,
+      });
+      expect(
+        report.diagnostics.some((d) => d.code === "motor-missing-wheel")
+      ).toBe(false);
+      expect(
+        report.diagnostics.some((d) => d.code === "drivetrain-invalid")
+      ).toBe(false);
+
+      // Replacement impact cascades onto attached wheel clearance when bracket shifts inward
+      const rail: RobotPart = {
+        id: "rail-side",
+        name: "Narrow Rail",
+        type: "Structural Block",
+        structuralCategory: "rail",
+        position: [0, 0.2, 0.65],
+        rotation: [0, 0, 0],
+        size: [0.8, 0.05, 0.1],
+        color: "#64748b",
+        mass: 0.4,
+      };
+      const widerRail: RobotPart = {
+        ...rail,
+        position: [0, 0.2, 0.45],
+        size: [0.8, 0.05, 0.1],
+      };
+      const motor: RobotPart = {
+        id: "drv-m",
+        name: "Motor",
+        type: "Motor",
+        motorCatalogueId: "standard-dc",
+        position: [0, 0.2, 0.72],
+        rotation: [0, Math.PI / 2, 0],
+        size: [0.1, 0.05, 0.05],
+        color: "#f97316",
+        mass: 0.4,
+      };
+      const wheel: RobotPart = {
+        id: "drv-w",
+        name: "Wheel",
+        type: "Wheel",
+        wheelCatalogueId: "standard-rubber",
+        position: [0, 0.2, 0.65],
+        rotation: [0, Math.PI / 2, 0],
+        size: [0.07, 0.22, 0.22],
+        color: "#111",
+        mass: 0.2,
+        geometry: { shape: "cylinder", diameter: 0.22, axialWidth: 0.07, axis: "x" },
+      };
+      const impact = evaluateComponentReplacementImpact({
+        originalPart: rail,
+        candidateReplacement: widerRail,
+        parts: [chassis, rail, motor, wheel],
+        connections: [
+          {
+            id: "c-r-m",
+            sourceId: rail.id,
+            targetId: motor.id,
+            type: "Mechanical",
+            parentId: rail.id,
+            childId: motor.id,
+            parentMountPointId: "rail-top",
+            childMountPointId: "motor-mount",
+            relativePosition: [0, 0, 0.07],
+            relativeRotation: [0, 0, 0],
+          },
+          {
+            id: "c-m-w",
+            sourceId: motor.id,
+            targetId: wheel.id,
+            type: "Motor-Wheel",
+            parentId: motor.id,
+            childId: wheel.id,
+            parentMountPointId: "motor-shaft",
+            childMountPointId: "wheel-hub",
+            relativePosition: [0, 0, -0.07],
+            relativeRotation: [0, 0, 0],
+          },
+        ],
+        foundation: store.foundation,
+      });
+      expect(impact.affectedChildren.some((c) => c.childId === wheel.id)).toBe(
+        true
       );
     });
   });

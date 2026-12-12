@@ -1,3 +1,4 @@
+import { hardwareRegistry } from "../../../hardware";
 import { generateMotorMountZones } from "./mountingZones";
 import type {
   DrivetrainAssignment,
@@ -5,9 +6,44 @@ import type {
   DrivetrainSide,
   DrivetrainType,
   FoundationConfig,
+  MotorMountZone,
   RobotConnection,
   RobotPart,
 } from "../types/robot.types";
+
+/**
+ * Returns `true` when `part` is a drivetrain motor rather than a non-propulsion
+ * auxiliary actuator (`servo`, `solenoid`, etc.).
+ */
+export function isDrivetrainMotorPart(
+  part: Partial<RobotPart> | null | undefined
+): boolean {
+  if (!part || part.type !== "Motor") return false;
+  if (
+    part.engineeringSpec?.category === "motor" &&
+    part.engineeringSpec.isDrivetrainMotor === false
+  ) {
+    return false;
+  }
+  const mod = hardwareRegistry.resolveForPart(part);
+  if (mod?.specs.motorProfile?.isDrivetrainMotor === false) {
+    return false;
+  }
+  return true;
+}
+
+export type DrivetrainIssueCode =
+  | "missing-foundation"
+  | "missing-motor"
+  | "unmounted-motor"
+  | "non-drivetrain-motor"
+  | "missing-wheel"
+  | "wheel-not-mounted"
+  | "invalid-wheel-attachment"
+  | "duplicate-motor"
+  | "duplicate-wheel"
+  | "insufficient-side-assemblies"
+  | "excess-side-assemblies";
 
 export type PoweredWheelAssembly = DrivetrainAssignment & {
   motor: RobotPart;
@@ -19,7 +55,34 @@ export type PoweredWheelAssembly = DrivetrainAssignment & {
 export type DrivetrainValidation = {
   isValid: boolean;
   errors: string[];
+  issueCodes: DrivetrainIssueCode[];
 };
+
+export type MotorSupportLookup = {
+  readonly zonesById?: ReadonlyMap<string, MotorMountZone>;
+  readonly partsById?: ReadonlyMap<string, RobotPart>;
+  readonly mechanicalByChildId?: ReadonlyMap<string, RobotConnection>;
+};
+
+export function createMotorSupportLookup(
+  parts: readonly RobotPart[],
+  connections: readonly RobotConnection[],
+  foundation: FoundationConfig
+): Required<MotorSupportLookup> {
+  const zonesById = new Map(
+    generateMotorMountZones(foundation).map((zone) => [zone.id, zone])
+  );
+  const partsById = new Map(parts.map((part) => [part.id, part]));
+  const mechanicalByChildId = new Map<string, RobotConnection>();
+  for (const connection of connections) {
+    if (connection.type !== "Mechanical") continue;
+    const childId = connection.childId ?? connection.targetId;
+    if (!mechanicalByChildId.has(childId)) {
+      mechanicalByChildId.set(childId, connection);
+    }
+  }
+  return { zonesById, partsById, mechanicalByChildId };
+}
 
 const sideLabels: Record<DrivetrainSide, string> = {
   left: "Left",
@@ -55,20 +118,29 @@ export function resolveMotorMechanicalSupport(
   motor: RobotPart,
   parts: readonly RobotPart[],
   connections: readonly RobotConnection[],
-  foundation: FoundationConfig
+  foundation: FoundationConfig,
+  lookup?: MotorSupportLookup
 ): MotorMechanicalSupport {
-  const zones = new Map(
-    generateMotorMountZones(foundation).map((zone) => [zone.id, zone])
-  );
-  const partsById = new Map(parts.map((part) => [part.id, part]));
-  const mechanicalByChildId = new Map<string, RobotConnection>();
-  for (const connection of connections) {
-    if (connection.type !== "Mechanical") continue;
-    const { childId } = getConnectionPartIds(connection);
-    if (!mechanicalByChildId.has(childId)) {
-      mechanicalByChildId.set(childId, connection);
-    }
-  }
+  const zones =
+    lookup?.zonesById ??
+    new Map(
+      generateMotorMountZones(foundation).map((zone) => [zone.id, zone])
+    );
+  const partsById =
+    lookup?.partsById ?? new Map(parts.map((part) => [part.id, part]));
+  const mechanicalByChildId =
+    lookup?.mechanicalByChildId ??
+    (() => {
+      const map = new Map<string, RobotConnection>();
+      for (const connection of connections) {
+        if (connection.type !== "Mechanical") continue;
+        const { childId } = getConnectionPartIds(connection);
+        if (!map.has(childId)) {
+          map.set(childId, connection);
+        }
+      }
+      return map;
+    })();
 
   const directConnection = mechanicalByChildId.get(motor.id);
   if (!directConnection) {
@@ -178,7 +250,7 @@ export function getPoweredWheelAssemblies(
 ): PoweredWheelAssembly[] {
   if (!foundation) return [];
 
-  const partById = new Map(parts.map((part) => [part.id, part]));
+  const lookup = createMotorSupportLookup(parts, connections, foundation);
   const motorWheelConnections = connections.filter(
     (connection) => connection.type === "Motor-Wheel"
   );
@@ -186,13 +258,18 @@ export function getPoweredWheelAssemblies(
   return motorWheelConnections.flatMap((connection) => {
     const { parentId: motorId, childId: wheelId } =
       getConnectionPartIds(connection);
-    const motor = partById.get(motorId);
-    const wheel = partById.get(wheelId);
+    const motor = lookup.partsById.get(motorId);
+    const wheel = lookup.partsById.get(wheelId);
     const wheelConnections = motorWheelConnections.filter(
       (item) => getConnectionPartIds(item).childId === wheelId
     );
 
-    if (!motor || motor.type !== "Motor" || !wheel || wheel.type !== "Wheel") {
+    if (
+      !motor ||
+      !isDrivetrainMotorPart(motor) ||
+      !wheel ||
+      wheel.type !== "Wheel"
+    ) {
       return [];
     }
 
@@ -200,7 +277,8 @@ export function getPoweredWheelAssemblies(
       motor,
       parts,
       connections,
-      foundation
+      foundation,
+      lookup
     );
 
     if (
@@ -250,10 +328,14 @@ export function validateDrivetrain(
   precomputedAssemblies?: readonly PoweredWheelAssembly[]
 ): DrivetrainValidation {
   const errors = new Set<string>();
+  const issueCodes = new Set<DrivetrainIssueCode>();
   const requiredCount = getDrivetrainSlotCount(configuration.type);
   const assemblies =
     precomputedAssemblies ??
     getPoweredWheelAssemblies(parts, connections, foundation);
+  const lookup = foundation
+    ? createMotorSupportLookup(parts, connections, foundation)
+    : undefined;
   const motorsById = new Map(
     parts.filter((part) => part.type === "Motor").map((part) => [part.id, part])
   );
@@ -280,7 +362,10 @@ export function validateDrivetrain(
   const motorOwners = new Map<string, DrivetrainSide>();
   const wheelOwners = new Map<string, DrivetrainSide>();
 
-  if (!foundation) errors.add("A foundation is required before configuring a drivetrain.");
+  if (!foundation) {
+    errors.add("A foundation is required before configuring a drivetrain.");
+    issueCodes.add("missing-foundation");
+  }
 
   for (const { assignment, side } of assignments) {
     const motor = motorsById.get(assignment.motorId);
@@ -297,16 +382,29 @@ export function validateDrivetrain(
 
     if (!motor) {
       errors.add("The selected motor is no longer installed.");
+      issueCodes.add("missing-motor");
+    } else if (!isDrivetrainMotorPart(motor)) {
+      errors.add(
+        `${motor.name} is an auxiliary actuator and cannot be assigned to drivetrain propulsion.`
+      );
+      issueCodes.add("non-drivetrain-motor");
     } else if (
       !foundation ||
-      !resolveMotorMechanicalSupport(motor, parts, connections, foundation)
-        .supported
+      !resolveMotorMechanicalSupport(
+        motor,
+        parts,
+        connections,
+        foundation,
+        lookup
+      ).supported
     ) {
       errors.add(`${motor.name} is not mounted to the foundation.`);
+      issueCodes.add("unmounted-motor");
     }
 
     if (!wheel) {
       errors.add("The selected wheel is no longer installed.");
+      issueCodes.add("missing-wheel");
     }
 
     if (motor && wheel) {
@@ -320,18 +418,21 @@ export function validateDrivetrain(
             ? `The selected wheel is not mounted to ${motor.name}.`
             : `${motor.name} has no mounted wheel.`
         );
+        issueCodes.add("wheel-not-mounted");
       } else if (
         motorWheelConnections.length !== 1 ||
         wheelAttachments.length !== 1 ||
         wheel.parentAttachmentId !== motorWheelConnections[0].id
       ) {
         errors.add(`The wheel-to-motor attachment for ${motor.name} is invalid.`);
+        issueCodes.add("invalid-wheel-attachment");
       }
     }
 
     const existingMotorSide = motorOwners.get(assignment.motorId);
     if (existingMotorSide) {
       errors.add(`${motor?.name ?? "A motor"} is assigned more than once.`);
+      issueCodes.add("duplicate-motor");
     } else {
       motorOwners.set(assignment.motorId, side);
     }
@@ -343,6 +444,7 @@ export function validateDrivetrain(
           ? `${wheel?.name ?? "A wheel"} is assigned more than once.`
           : `This wheel is already assigned to the ${existingWheelSide} drive group.`
       );
+      issueCodes.add("duplicate-wheel");
     } else {
       wheelOwners.set(assignment.wheelId, side);
     }
@@ -357,6 +459,7 @@ export function validateDrivetrain(
 
     if (validCount < requiredCount) {
       errors.add(getRequiredAssignmentMessage(side, requiredCount));
+      issueCodes.add("insufficient-side-assemblies");
     }
     if (sideAssignments.length > requiredCount) {
       errors.add(
@@ -364,12 +467,14 @@ export function validateDrivetrain(
           requiredCount === 1 ? "assembly" : "assemblies"
         }.`
       );
+      issueCodes.add("excess-side-assemblies");
     }
   }
 
   return {
     isValid: errors.size === 0,
     errors: [...errors],
+    issueCodes: [...issueCodes],
   };
 }
 
@@ -415,15 +520,21 @@ export function suggestDrivetrainMapping(
       usedWheelIds.add(assembly.wheelId);
     }
 
-    // Fill any remaining slots with structurally-mounted motors matching side (+Z = left, -Z = right)
+    // Fill any remaining slots with structurally-mounted motors matching wheel side (+Z = left, -Z = right)
+    // Fall back to motor.position[2] only when the wheel is centered on Z.
+    const resolveEffectiveSideZ = (candidate: PoweredWheelAssembly) =>
+      Math.abs(candidate.wheel.position[2]) >= 1e-4
+        ? candidate.wheel.position[2]
+        : candidate.motor.position[2];
+
     const remainingSideAssemblies = assemblies
       .filter(
         (candidate) =>
           !usedMotorIds.has(candidate.motorId) &&
           !usedWheelIds.has(candidate.wheelId) &&
           (side === "left"
-            ? candidate.motor.position[2] >= 0
-            : candidate.motor.position[2] < 0)
+            ? resolveEffectiveSideZ(candidate) >= 0
+            : resolveEffectiveSideZ(candidate) < 0)
       )
       .sort((a, b) => b.motor.position[0] - a.motor.position[0]);
 

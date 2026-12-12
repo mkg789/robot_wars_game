@@ -149,20 +149,22 @@ export function createDefaultProceduralFoundationConfig(
       architecture === "patterned-frame" || architecture === "hybrid",
     includeReinforcementRibs:
       architecture === "flat-plate" || architecture === "hybrid",
-    mountingPattern: createDefaultMountingPattern({
-      id: `grid-${architecture}`,
-      label:
-        architecture === "t-slot-frame"
-          ? "Extrusion Slot Grid"
-          : architecture === "patterned-frame"
-            ? "Patterned Hole Matrix"
-            : "Chassis Mounting Grid",
-      lengthM: length,
-      widthM: width,
-      originY: height * 0.5,
-      spacingM: architecture === "patterned-frame" ? 0.025 : 0.12,
-      type: architecture === "t-slot-frame" ? "t-slot" : "grid",
-    }),
+    mountingPatterns: [
+      createDefaultMountingPattern({
+        id: `grid-${architecture}`,
+        label:
+          architecture === "t-slot-frame"
+            ? "Extrusion Slot Grid"
+            : architecture === "patterned-frame"
+              ? "Patterned Hole Matrix"
+              : "Chassis Mounting Grid",
+        lengthM: length,
+        widthM: width,
+        originY: height * 0.5,
+        spacingM: architecture === "patterned-frame" ? 0.025 : 0.12,
+        type: architecture === "t-slot-frame" ? "t-slot" : "grid",
+      }),
+    ],
   };
 }
 
@@ -714,7 +716,8 @@ export function generateProceduralFoundationAssembly(
     massKg: 0,
     isDatumAnchor: true,
     foundationModelId: foundation.modelId,
-    mountingPatterns: cfg.mountingPattern ? [cfg.mountingPattern] : undefined,
+    mountingPatterns:
+      cfg.mountingPatterns.length > 0 ? [...cfg.mountingPatterns] : undefined,
     geometry: {
       shape: "box",
       length,

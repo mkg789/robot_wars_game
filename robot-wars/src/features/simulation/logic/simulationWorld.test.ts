@@ -115,7 +115,11 @@ function createValidAssemblyData(): {
         parentAttachmentId: mechId,
         position: [s.zone.position[0], 0.11, s.zSign * (halfTrack - 0.2)],
         rotation: [...s.zone.rotation],
-        size: [...motorDef.dimensions],
+        size: [
+          motorDef.dimensions.length,
+          motorDef.dimensions.height,
+          motorDef.dimensions.width,
+        ],
         color: motorDef.color,
         mass: motorDef.massKg,
         massKg: motorDef.massKg,

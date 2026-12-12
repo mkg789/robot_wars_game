@@ -134,7 +134,7 @@ describe("Stage B: Geometry & Assembly Integrity (CF-3, HP-2, CF-2)", () => {
     expect(inertia.tensor[2][2]).toBeLessThan(inertia.tensor[0][0]);
 
     // Structural updateImportedPartConfiguration recomputes properties without falling back to foundation.imported
-    const massBefore = stlPart.massKg ?? stlPart.mass;
+    const massBefore = stlPart.massKg ?? stlPart.mass ?? 0;
     useRobotStore.getState().updateImportedPartConfiguration(stlPartId, {
       engineering: { materialId: "steel-mild", massMode: "estimated-density" },
       collision: { ...stlPart.collisionConfig!, mode: "multi-box" },

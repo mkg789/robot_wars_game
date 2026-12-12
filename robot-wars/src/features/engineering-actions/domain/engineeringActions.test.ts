@@ -1771,7 +1771,7 @@ describe("EA-1: Engineering Actions Foundation", () => {
       const currentPartsTotalExceptCustom2 = useRobotStore
         .getState()
         .parts.filter((p) => p.id !== custom2)
-        .reduce((sum, p) => sum + (p.massKg ?? p.mass), 0);
+        .reduce((sum, p) => sum + (p.massKg ?? p.mass ?? 0), 0);
       useRobotStore
         .getState()
         .updatePartMass(custom2, Number((10.0 - currentPartsTotalExceptCustom2).toFixed(3)));

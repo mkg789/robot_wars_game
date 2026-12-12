@@ -2,69 +2,20 @@ import type {
   CustomCollisionBox,
   CustomCollisionConfig,
   CustomCollisionMode,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
   ImportedMassMode,
   ImportedMaterialId,
-  ImportedMeshTransform,
   MeshAssetInspection,
 } from "../types/foundation.types";
 import { getMeshAssetRecord } from "./meshAssetRegistry";
-import { computeLocalStlExtents, STL_UNIT_TO_METERS } from "./stlParser";
+import { STL_UNIT_TO_METERS, computeLocalStlExtents } from "./stlParser";
+import {
+  IMPORTED_MATERIAL_PRESETS,
+  type ImportedMaterialPreset,
+} from "./structuralMaterialsProfiles";
 
-export interface ImportedMaterialPreset {
-  readonly id: ImportedMaterialId;
-  readonly name: string;
-  readonly densityKgM3?: number;
-  readonly note: string;
-}
-
-/**
- * Explicit nominal material density presets. Values are approximate bulk handbook values
- * and never represent verified alloy/print-infill measurements unless supplied by user.
- */
-export const IMPORTED_MATERIAL_PRESETS: readonly ImportedMaterialPreset[] = [
-  {
-    id: "unknown",
-    name: "Unknown Material",
-    note: "Material unspecified; volumetric density estimation disabled.",
-  },
-  {
-    id: "aluminum-6061",
-    name: "Aluminum (6061 nominal)",
-    densityKgM3: 2700,
-    note: "Nominal solid aluminum density (~2700 kg/m³); hollow pockets affect accuracy.",
-  },
-  {
-    id: "steel-mild",
-    name: "Mild Steel (nominal)",
-    densityKgM3: 7850,
-    note: "Nominal carbon steel density (~7850 kg/m³).",
-  },
-  {
-    id: "abs-plastic",
-    name: "ABS Plastic (solid nominal)",
-    densityKgM3: 1040,
-    note: "Solid ABS density (~1040 kg/m³); 3D-printed infill reduces effective density.",
-  },
-  {
-    id: "pla-plastic",
-    name: "PLA Plastic (solid nominal)",
-    densityKgM3: 1240,
-    note: "Solid PLA density (~1240 kg/m³); 3D-printed infill reduces effective density.",
-  },
-  {
-    id: "carbon-composite",
-    name: "Carbon Composite (nominal)",
-    densityKgM3: 1600,
-    note: "Nominal CFRP laminate density (~1600 kg/m³).",
-  },
-  {
-    id: "custom",
-    name: "Custom Density",
-    densityKgM3: 2700,
-    note: "User-defined bulk density assumption.",
-  },
-];
+export { IMPORTED_MATERIAL_PRESETS, type ImportedMaterialPreset };
 
 /**
  * Estimates mass, center of mass, and bounding-box inertia honestly with clear provenance.
@@ -72,7 +23,7 @@ export const IMPORTED_MATERIAL_PRESETS: readonly ImportedMaterialPreset[] = [
  */
 export function resolveImportedEngineeringProperties(params: {
   readonly inspection: MeshAssetInspection;
-  readonly transform: ImportedMeshTransform;
+  readonly transform: FoundationMeshTransform;
   readonly materialId: ImportedMaterialId;
   readonly customDensityKgM3?: number;
   readonly massMode: ImportedMassMode;
@@ -176,36 +127,56 @@ export function resolveImportedEngineeringProperties(params: {
         ? "unknown"
         : "estimated";
 
-  return {
+  const provenance =
+    method === "unknown"
+      ? ({
+          method: "unknown",
+          notes: "Mass, material, and inertia left unknown on imported STL geometry.",
+        } as const)
+      : method === "measured"
+        ? ({
+            method: "measured",
+            verified: true,
+            source: "user-imported-engineering",
+            notes: "User-entered mass, material, and inertia values.",
+          } as const)
+        : ({
+            method: "estimated",
+            basis:
+              params.massMode === "estimated-density"
+                ? "Solid closed-manifold STL volume × nominal material density; box inertia approximation."
+                : "User mass combined with uniform bounding-box inertia approximation.",
+          } as const);
+
+  const shared = {
     materialId: params.materialId,
     materialName: preset.name,
     materialDensityKgM3: density,
-    massMode: params.massMode,
-    massKg: resolvedMassKg,
     centerOfMassMode: params.centerOfMassMode,
     centerOfMassLocal,
     inertiaMode: params.inertiaMode,
     inertiaKgM2,
-    provenance:
-      method === "unknown"
-        ? {
-            method: "unknown",
-            notes: "Mass, material, and inertia left unknown on imported STL geometry.",
-          }
-        : method === "measured"
-          ? {
-              method: "measured",
-              verified: true,
-              source: "user-imported-engineering",
-              notes: "User-entered mass, material, and inertia values.",
-            }
-          : {
-              method: "estimated",
-              basis:
-                params.massMode === "estimated-density"
-                  ? "Solid closed-manifold STL volume × nominal material density; box inertia approximation."
-                  : "User mass combined with uniform bounding-box inertia approximation.",
-            },
+    provenance,
+  };
+
+  if (params.massMode === "unknown") {
+    return {
+      ...shared,
+      massMode: "unknown",
+      massKg: undefined,
+    };
+  }
+  if (params.massMode === "user") {
+    return {
+      ...shared,
+      massMode: "user",
+      massKg: resolvedMassKg,
+    };
+  }
+  return {
+    ...shared,
+    massMode: "estimated-density",
+    massKg: resolvedMassKg,
   };
 }
 

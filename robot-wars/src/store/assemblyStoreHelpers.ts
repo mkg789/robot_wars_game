@@ -601,10 +601,9 @@ export function createBatteryPart(
       definition.dimensions.width,
     ],
     color: definition.color,
-    mass: definition.weight,
+    massKg: definition.massKg,
     parentAttachmentId: connectionId,
     geometry: structuredClone(definition.geometry),
-    massKg: definition.massKg,
     electrical: definition.electrical
       ? structuredClone(definition.electrical)
       : undefined,
@@ -634,10 +633,9 @@ export function createControllerPart(
       definition.dimensions.width,
     ],
     color: definition.color,
-    mass: definition.weight,
+    massKg: definition.massKg,
     parentAttachmentId: connectionId,
     geometry: structuredClone(definition.geometry),
-    massKg: definition.massKg,
     electrical: definition.electrical
       ? structuredClone(definition.electrical)
       : undefined,
@@ -691,10 +689,9 @@ export function createSensorPart(
       definition.dimensions.width,
     ],
     color: definition.color,
-    mass: definition.weight,
+    massKg: definition.massKg,
     parentAttachmentId: connectionId,
     geometry: structuredClone(definition.geometry),
-    massKg: definition.massKg,
     electrical: definition.electrical
       ? structuredClone(definition.electrical)
       : undefined,

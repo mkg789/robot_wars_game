@@ -112,7 +112,7 @@ describe("robot assembly store", () => {
       compactDefinition?.dimensions.height,
       compactDefinition?.dimensions.width,
     ]);
-    expect(battery.mass).toBe(compactDefinition?.weight);
+    expect(battery.massKg ?? battery.mass).toBe(compactDefinition?.massKg);
     expect(battery.parentAttachmentId).toBeDefined();
     expect(
       state.connections.some(
@@ -249,7 +249,7 @@ describe("robot assembly store", () => {
       definition.dimensions.width,
     ]);
     expect(controller.color).toBe(definition.color);
-    expect(controller.mass).toBe(definition.weight);
+    expect(controller.massKg ?? controller.mass).toBe(definition.massKg);
     expect(
       state.connections.some(
         (connection) =>

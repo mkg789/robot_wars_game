@@ -420,7 +420,6 @@ describe("F1: Foundation Data Preservation & Assembly Graph Integrity", () => {
               batDef.dimensions.width,
             ],
             color: batDef.color,
-            mass: batDef.weight,
             massKg: batDef.massKg,
             parentAttachmentId: "conn-bat-legacy",
             geometry: structuredClone(batDef.geometry),

@@ -10,6 +10,7 @@ import type {
   AttachmentCompatibilityStatus,
   AttachmentInterface,
   AttachmentInterfaceKind,
+  ComponentType,
   FoundationConfig,
   RobotConnection,
   RobotPart,
@@ -81,7 +82,6 @@ const KNOWN_COMPATIBILITY: Readonly<
     "motor-mount",
   ],
   "motor-mount": [
-    "wheel-hub",
     "foundation-deck",
     "foundation-rail",
     "foundation-bumper",
@@ -90,7 +90,8 @@ const KNOWN_COMPATIBILITY: Readonly<
     "plate-mount",
     "generic-structural",
   ],
-  "wheel-hub": ["motor-mount"],
+  "motor-shaft": ["wheel-hub"],
+  "wheel-hub": ["motor-shaft"],
   "generic-structural": [
     "foundation-deck",
     "foundation-rail",
@@ -104,13 +105,19 @@ const KNOWN_COMPATIBILITY: Readonly<
   unknown: [],
 };
 
+export interface InterfaceCompatibilityOptions {
+  readonly parentType?: ComponentType;
+  readonly childType?: ComponentType;
+}
+
 /**
  * Evaluates compatibility between a parent interface and a child interface without
  * fabricating engineering certainty when metadata or interface kind is unknown.
  */
 export function evaluateInterfaceCompatibility(
   parentInterface: AttachmentInterface | null | undefined,
-  childInterface: AttachmentInterface | null | undefined
+  childInterface: AttachmentInterface | null | undefined,
+  options?: InterfaceCompatibilityOptions
 ): InterfaceCompatibilityResult {
   if (!parentInterface || !childInterface) {
     return {
@@ -131,12 +138,42 @@ export function evaluateInterfaceCompatibility(
     };
   }
 
-  const parentAcceptsChild =
-    parentInterface.compatibleWith.includes(childInterface.kind) ||
-    KNOWN_COMPATIBILITY[parentInterface.kind]?.includes(childInterface.kind);
-  const childAcceptsParent =
-    childInterface.compatibleWith.includes(parentInterface.kind) ||
-    KNOWN_COMPATIBILITY[childInterface.kind]?.includes(parentInterface.kind);
+  if (
+    options?.childType &&
+    parentInterface.supportedTypes &&
+    parentInterface.supportedTypes.length > 0 &&
+    !parentInterface.supportedTypes.includes(options.childType)
+  ) {
+    return {
+      status: "incompatible",
+      reason: `"${parentInterface.label}" does not accept component type "${options.childType}".`,
+    };
+  }
+
+  if (
+    options?.parentType &&
+    childInterface.supportedTypes &&
+    childInterface.supportedTypes.length > 0 &&
+    !childInterface.supportedTypes.includes(options.parentType)
+  ) {
+    return {
+      status: "incompatible",
+      reason: `"${childInterface.label}" cannot attach to component type "${options.parentType}".`,
+    };
+  }
+
+  // Non-empty explicit compatibleWith lists are authoritative over heuristic defaults.
+  const parentAllowedList =
+    parentInterface.compatibleWith.length > 0
+      ? parentInterface.compatibleWith
+      : KNOWN_COMPATIBILITY[parentInterface.kind] ?? [];
+  const childAllowedList =
+    childInterface.compatibleWith.length > 0
+      ? childInterface.compatibleWith
+      : KNOWN_COMPATIBILITY[childInterface.kind] ?? [];
+
+  const parentAcceptsChild = parentAllowedList.includes(childInterface.kind);
+  const childAcceptsParent = childAllowedList.includes(parentInterface.kind);
 
   if (parentAcceptsChild && childAcceptsParent) {
     return {
@@ -315,6 +352,29 @@ export function getFoundationMountingInterfaces(
  * Resolves available mounting interfaces in a part's local coordinate frame
  * based on canonical component dimensions and structural category.
  */
+function isBoardElectronicsPart(part: RobotPart): boolean {
+  if (
+    part.type === "Battery" ||
+    part.type === "Controller" ||
+    part.type === "Sensor" ||
+    part.type === "Motor Driver" ||
+    part.type === "Power Module" ||
+    part.type === "Communication Module"
+  ) {
+    return true;
+  }
+  if (part.type === "Motor" || part.type === "Wheel") {
+    return false;
+  }
+  return Boolean(
+    part.sensorCatalogueId ||
+      part.motorDriverCatalogueId ||
+      part.powerModuleCatalogueId ||
+      part.communicationCatalogueId ||
+      part.electricalCatalogueId
+  );
+}
+
 export function resolvePartMountingInterfaces(
   part: RobotPart,
   foundation?: FoundationConfig | null
@@ -323,22 +383,33 @@ export function resolvePartMountingInterfaces(
   const patternList = (part.mountingPatterns ?? []).flatMap((pattern) =>
     patternToAttachmentInterfaces(pattern)
   );
+  const authoredList = [...customList, ...patternList];
 
   if (part.id === "foundation-chassis" && foundation) {
-    if (foundation.mode === "imported") {
-      // For imported foundations, prefer user-defined mounting interfaces & optional patterns;
-      // expose nominal fallback envelope interfaces marked explicitly as estimated if none authored yet.
-      if (customList.length > 0 || patternList.length > 0) {
-        return [...customList, ...patternList];
-      }
+    if (foundation.mode === "imported" && authoredList.length > 0) {
+      const baseInterfaces = getFoundationMountingInterfaces(foundation);
+      const authoredIds = new Set(authoredList.map((iface) => iface.id));
+      return [
+        ...authoredList,
+        ...baseInterfaces.filter((iface) => !authoredIds.has(iface.id)),
+      ];
     }
-    return [...getFoundationMountingInterfaces(foundation), ...customList, ...patternList];
+    return [...getFoundationMountingInterfaces(foundation), ...authoredList];
   }
 
-  if (part.meshAssetId && (customList.length > 0 || patternList.length > 0)) {
-    return [...customList, ...patternList];
+  const envelopeInterfaces = resolveStandardEnvelopeInterfaces(part);
+  if (part.meshAssetId && authoredList.length > 0) {
+    const authoredIds = new Set(authoredList.map((iface) => iface.id));
+    return [
+      ...authoredList,
+      ...envelopeInterfaces.filter((iface) => !authoredIds.has(iface.id)),
+    ];
   }
 
+  return envelopeInterfaces;
+}
+
+function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface[] {
   const extents =
     part.geometry?.shape === "cylinder"
       ? getPartBoundingExtents(part)
@@ -371,7 +442,7 @@ export function resolvePartMountingInterfaces(
       {
         id: "motor-shaft",
         label: "Motor Output Shaft",
-        kind: "motor-mount",
+        kind: "motor-shaft",
         position: [hx + lx * 0.55, 0, 0],
         rotation: [0, 0, 0],
         compatibleWith: ["wheel-hub"],
@@ -388,14 +459,22 @@ export function resolvePartMountingInterfaces(
   }
 
   if (part.type === "Wheel") {
+    const cylAxis =
+      part.geometry?.shape === "cylinder" ? part.geometry.axis : "x";
+    const hubPosition: [number, number, number] =
+      cylAxis === "z"
+        ? [0, 0, -hz]
+        : cylAxis === "y"
+          ? [0, -hhy, 0]
+          : [-hx, 0, 0];
     return [
       {
         id: "wheel-hub",
         label: "Wheel Hub Bore",
         kind: "wheel-hub",
-        position: [-hx, 0, 0],
+        position: hubPosition,
         rotation: [0, 0, 0],
-        compatibleWith: ["motor-mount"],
+        compatibleWith: ["motor-shaft"],
         compatibilityStatus:
           part.engineeringSpec?.category === "wheel" && part.engineeringSpec.hub
             ? "compatible"
@@ -408,7 +487,7 @@ export function resolvePartMountingInterfaces(
     ];
   }
 
-  if (part.type === "Battery" || part.type === "Controller") {
+  if (isBoardElectronicsPart(part)) {
     return [
       {
         id: "component-base",
@@ -423,6 +502,7 @@ export function resolvePartMountingInterfaces(
           "generic-structural",
         ],
         compatibilityStatus: "compatible",
+        provenance: ESTIMATED_INTERFACE_PROVENANCE,
       },
     ];
   }

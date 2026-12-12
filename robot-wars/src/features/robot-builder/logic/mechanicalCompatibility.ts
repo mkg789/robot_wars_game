@@ -1,5 +1,9 @@
-import { Euler, Vector3 } from "three";
-import { getMotorCatalogue, getWheelCatalogue } from "../../../hardware";
+import { Euler, Quaternion, Vector3 } from "three";
+import {
+  getAllMotorsAndActuatorsCatalogue,
+  getWheelCatalogue,
+} from "../../../hardware";
+import { isDrivetrainMotorPart } from "./drivetrain";
 import type { ProvenanceMeta } from "../types/engineering.types";
 import type {
   AttachmentCompatibilityStatus,
@@ -10,7 +14,6 @@ import type {
 } from "../types/robot.types";
 import {
   getPartBoundingExtents,
-  getPartBoxExtents,
   getPartCylinderDimensions,
 } from "./geometryAdapters";
 import {
@@ -153,7 +156,10 @@ export function evaluateComponentAttachmentCompatibility(params: {
   const parentIface = params.parentInterface ?? pInterfaces[0] ?? null;
   const childIface = params.childInterface ?? cInterfaces[0] ?? null;
 
-  const ifaceCompat = evaluateInterfaceCompatibility(parentIface, childIface);
+  const ifaceCompat = evaluateInterfaceCompatibility(parentIface, childIface, {
+    parentType: parentPart.type,
+    childType: childPart.type,
+  });
   if (ifaceCompat.status === "incompatible") {
     checks.push({
       id: "interface-type-check",
@@ -231,7 +237,7 @@ export function evaluateComponentAttachmentCompatibility(params: {
   }
 
   // Mass / payload heuristic check for slender spacers/standoffs
-  const childMassKg = childPart.massKg ?? childPart.mass;
+  const childMassKg = childPart.massKg ?? childPart.mass ?? 0;
   const maxPayloadKg = parentIface?.dimensionConstraint?.maxPayloadKg;
   if (
     maxPayloadKg !== undefined &&
@@ -340,7 +346,7 @@ export function evaluateMotorMountCompatibility(params: {
       });
     } else if (
       parentPart.structuralCategory === "spacer" &&
-      (motor.massKg ?? motor.mass) > 0.25
+      (motor.massKg ?? motor.mass ?? 0) > 0.25
     ) {
       checks.push({
         id: "motor-spacer-warning",
@@ -362,44 +368,57 @@ export function evaluateMotorMountCompatibility(params: {
     }
   }
 
-  // Check motor local +X output shaft direction relative to robot frame (+Z left, -Z right)
-  const shaftAxisWorld = new Vector3(1, 0, 0).applyEuler(
-    new Euler(...(motor.rotation ?? [0, 0, 0]), "XYZ")
-  );
-  const lateralAlignment = Math.abs(shaftAxisWorld.z);
-  const longitudinalComponent = Math.abs(shaftAxisWorld.x);
-
-  if (lateralAlignment < 0.7 || longitudinalComponent > 0.6) {
+  if (!isDrivetrainMotorPart(motor)) {
     checks.push({
-      id: "motor-shaft-orientation",
-      aspect: "orientation-alignment",
-      status: "warning",
-      message: `${motor.name} shaft points fore/aft (|Z|=${lateralAlignment.toFixed(2)}) instead of laterally (±Z) for skid-steer drive.`,
-      assumption: "Planar differential drivetrain expects wheel axles perpendicular to +X heading.",
-      provenance: { method: "estimated", basis: "Euler XYZ shaft projection check" },
-      correctiveAction: "Rotate motor yaw toward ±90° (±π/2 rad) so the output shaft faces left (+Z) or right (-Z).",
-    });
-  } else if (
-    foundation &&
-    motor.position[2] * shaftAxisWorld.z < -0.05 &&
-    Math.abs(motor.position[2]) > foundation.width * 0.25
-  ) {
-    checks.push({
-      id: "motor-inward-shaft",
-      aspect: "surface-clearance",
-      status: "warning",
-      message: `${motor.name} output shaft faces inward toward chassis centerline, risking wheel-chassis interference.`,
-      provenance: { method: "estimated", basis: "Shaft sign vs lateral mounting offset check" },
-      correctiveAction: "Use 'Rotate 180°' or adjust Yaw so the shaft points outward away from chassis.",
-    });
-  } else {
-    checks.push({
-      id: "motor-orientation-ok",
+      id: "motor-actuator-orientation",
       aspect: "orientation-alignment",
       status: "pass",
-      message: `${motor.name} output shaft aligns laterally for differential wheel drive.`,
-      provenance: { method: "estimated", basis: "Euler XYZ shaft axis orientation check" },
+      message: `${motor.name} is an auxiliary actuator; lateral ±Z differential drive orientation is not required.`,
+      provenance: {
+        method: "estimated",
+        basis: "Auxiliary actuator bypasses skid-steer axle orientation rule",
+      },
     });
+  } else {
+    // Check motor local +X output shaft direction relative to robot frame (+Z left, -Z right)
+    const shaftAxisWorld = new Vector3(1, 0, 0).applyEuler(
+      new Euler(...(motor.rotation ?? [0, 0, 0]), "XYZ")
+    );
+    const lateralAlignment = Math.abs(shaftAxisWorld.z);
+    const longitudinalComponent = Math.abs(shaftAxisWorld.x);
+
+    if (lateralAlignment < 0.7 || longitudinalComponent > 0.6) {
+      checks.push({
+        id: "motor-shaft-orientation",
+        aspect: "orientation-alignment",
+        status: "warning",
+        message: `${motor.name} shaft points fore/aft (|Z|=${lateralAlignment.toFixed(2)}) instead of laterally (±Z) for skid-steer drive.`,
+        assumption: "Planar differential drivetrain expects wheel axles perpendicular to +X heading.",
+        provenance: { method: "estimated", basis: "Euler XYZ shaft projection check" },
+        correctiveAction: "Rotate motor yaw toward ±90° (±π/2 rad) so the output shaft faces left (+Z) or right (-Z).",
+      });
+    } else if (
+      foundation &&
+      motor.position[2] * shaftAxisWorld.z < -0.05 &&
+      Math.abs(motor.position[2]) > foundation.width * 0.25
+    ) {
+      checks.push({
+        id: "motor-inward-shaft",
+        aspect: "surface-clearance",
+        status: "warning",
+        message: `${motor.name} output shaft faces inward toward chassis centerline, risking wheel-chassis interference.`,
+        provenance: { method: "estimated", basis: "Shaft sign vs lateral mounting offset check" },
+        correctiveAction: "Use 'Rotate 180°' or adjust Yaw so the shaft points outward away from chassis.",
+      });
+    } else {
+      checks.push({
+        id: "motor-orientation-ok",
+        aspect: "orientation-alignment",
+        status: "pass",
+        message: `${motor.name} output shaft aligns laterally for differential wheel drive.`,
+        provenance: { method: "estimated", basis: "Euler XYZ shaft axis orientation check" },
+      });
+    }
   }
 
   const status = summarizeStatusFromChecks(checks);
@@ -447,12 +466,14 @@ export function evaluateMotorWheelCompatibility(params: {
     };
   }
 
-  // 1. Catalogue & physical coupling compatibility check
+  // 1. Catalogue compatibility check (compatibleMotorIds matrix)
   const wheelDef = wheel.wheelCatalogueId
     ? getWheelCatalogue().find((w) => w.id === wheel.wheelCatalogueId)
     : undefined;
   const motorDef = motor.motorCatalogueId
-    ? getMotorCatalogue().find((m) => m.id === motor.motorCatalogueId)
+    ? getAllMotorsAndActuatorsCatalogue().find(
+        (m) => m.id === motor.motorCatalogueId
+      )
     : undefined;
 
   const motorShaft =
@@ -468,25 +489,7 @@ export function evaluateMotorWheelCompatibility(params: {
         ? wheelDef.engineeringSpec.hub
         : undefined;
 
-  const hasVerifiedShaftHubMatch =
-    Boolean(motorShaft && wheelHub) &&
-    motorShaft!.profile === wheelHub!.profile &&
-    (motorShaft!.diameterM === undefined ||
-      wheelHub!.boreDiameterM === undefined ||
-      Math.abs(motorShaft!.diameterM - wheelHub!.boreDiameterM) <= 0.001);
-
-  if (hasVerifiedShaftHubMatch) {
-    checks.push({
-      id: "wheel-motor-catalogue",
-      aspect: "catalogue-compatibility",
-      status: "pass",
-      message: `${wheel.name} matches ${motor.name} shaft/hub specification (${motorShaft!.profile}).`,
-      provenance: wheel.engineeringSpec?.generalProvenance ?? {
-        method: "estimated",
-        basis: "Verified shaft/hub coupling specifications",
-      },
-    });
-  } else if (wheelDef && motor.motorCatalogueId) {
+  if (wheelDef && wheelDef.compatibleMotorIds.length > 0 && motor.motorCatalogueId) {
     if (!wheelDef.compatibleMotorIds.includes(motor.motorCatalogueId)) {
       checks.push({
         id: "wheel-motor-catalogue",
@@ -505,7 +508,7 @@ export function evaluateMotorWheelCompatibility(params: {
         provenance: { method: "estimated", basis: "Catalogue motor-wheel pairing matrix" },
       });
     }
-  } else {
+  } else if (!motorShaft || !wheelHub) {
     const assumption = "Wheel/motor lack catalogue pairing metadata; mechanical coupling compatibility is unverified.";
     assumptions.push(assumption);
     checks.push({
@@ -568,24 +571,34 @@ export function evaluateMotorWheelCompatibility(params: {
     });
   }
 
-  // 3. Wheel-chassis side clearance check
+  // 3. Wheel-chassis side clearance check evaluated in chassis-local coordinates
   if (foundation) {
     const cyl = getPartCylinderDimensions(wheel);
-    const wheelInnerZ = Math.abs(wheel.position[2]) - cyl.width * 0.5;
-    const halfFoundationW = foundation.width * 0.5;
+    const chassisPos = params.parentChassis?.position ?? [0, foundation.height * 0.5, 0];
+    const chassisRot = params.parentChassis?.rotation ?? [0, 0, 0];
+    const chassisInvQuat = new Quaternion()
+      .setFromEuler(new Euler(chassisRot[0], chassisRot[1], chassisRot[2], "XYZ"))
+      .invert();
+    const localWheelPos = new Vector3(
+      wheel.position[0] - chassisPos[0],
+      wheel.position[1] - chassisPos[1],
+      wheel.position[2] - chassisPos[2]
+    ).applyQuaternion(chassisInvQuat);
+
+    const chassisLength = params.parentChassis?.size?.[0] ?? foundation.length;
+    const halfFoundationW = (params.parentChassis?.size?.[2] ?? foundation.width) * 0.5;
+    const wheelInnerZ = Math.abs(localWheelPos.z) - cyl.width * 0.5;
     const overlapsChassisZ =
-      Math.abs(wheel.position[0]) < foundation.length * 0.5 + cyl.radius &&
+      Math.abs(localWheelPos.x) < chassisLength * 0.5 + cyl.radius &&
       wheelInnerZ < halfFoundationW - 0.005;
 
     if (overlapsChassisZ) {
-      const motorBox = getPartBoxExtents(motor);
-      void motorBox;
       checks.push({
         id: "wheel-chassis-clearance",
         aspect: "surface-clearance",
         status: "warning",
         message: `${wheel.name} inner sidewall sits inside foundation width (${halfFoundationW.toFixed(2)} m), indicating chassis interference.`,
-        provenance: { method: "estimated", basis: "Wheel inner sidewall vs chassis half-width comparison" },
+        provenance: { method: "estimated", basis: "Wheel inner sidewall vs chassis-local half-width comparison" },
         correctiveAction: "Move motor outward laterally or narrow foundation width for tyre clearance.",
       });
     } else if (wheelInnerZ - halfFoundationW < 0.015 && wheelInnerZ >= halfFoundationW - 0.005) {
@@ -679,6 +692,65 @@ export function evaluateComponentReplacementImpact(params: {
       childName: childPart.name,
       evaluation,
     });
+
+    // Cascade replacement shift onto wheels attached to affected child motors
+    if (childPart.type === "Motor") {
+      const parentChassis = parts.find((p) => p.id === "foundation-chassis") ?? null;
+      const origExtents = getPartBoundingExtents(originalPart);
+      const nextExtents = getPartBoundingExtents(candidateReplacement);
+      const deltaPos: [number, number, number] = [
+        candidateReplacement.position[0] -
+          originalPart.position[0] +
+          (nextExtents[0] - origExtents[0]) * 0.5 * Math.sign(childPart.position[0] - originalPart.position[0]),
+        candidateReplacement.position[1] - originalPart.position[1],
+        candidateReplacement.position[2] -
+          originalPart.position[2] +
+          (nextExtents[2] - origExtents[2]) * 0.5 * Math.sign(childPart.position[2] - originalPart.position[2]),
+      ];
+
+      const shiftedMotor: RobotPart = {
+        ...childPart,
+        position: [
+          childPart.position[0] + deltaPos[0],
+          childPart.position[1] + deltaPos[1],
+          childPart.position[2] + deltaPos[2],
+        ],
+      };
+
+      const motorWheelChildren = connections.filter(
+        (mc) =>
+          mc.type === "Motor-Wheel" &&
+          (mc.parentId ?? mc.sourceId) === childPart.id
+      );
+
+      for (const mwConn of motorWheelChildren) {
+        const wheelId = mwConn.childId ?? mwConn.targetId;
+        const wheelPart = parts.find((p) => p.id === wheelId);
+        if (!wheelPart || wheelPart.type !== "Wheel") continue;
+
+        const shiftedWheel: RobotPart = {
+          ...wheelPart,
+          position: [
+            wheelPart.position[0] + deltaPos[0],
+            wheelPart.position[1] + deltaPos[1],
+            wheelPart.position[2] + deltaPos[2],
+          ],
+        };
+
+        const wheelEval = evaluateMotorWheelCompatibility({
+          motor: shiftedMotor,
+          wheel: shiftedWheel,
+          foundation,
+          parentChassis,
+        });
+
+        affectedChildren.push({
+          childId: wheelPart.id,
+          childName: wheelPart.name,
+          evaluation: wheelEval,
+        });
+      }
+    }
   }
 
   const brokenCount = affectedChildren.filter(

@@ -102,8 +102,7 @@ describe("Phase 3.2 — Engineering Specification Resolver / Adapter", () => {
         id: "standard-dc",
         name: "Standard DC Motor",
         description: "Test motor with cat spec",
-        dimensions: [0.38, 0.34, 0.42],
-        weight: 0.48,
+        dimensions: { length: 0.38, height: 0.34, width: 0.42 },
         rpm: 150,
         torque: 0.8,
         mountingFootprint: [0.54, 0.42],
@@ -561,6 +560,173 @@ describe("Phase 3.2 — Engineering Specification Resolver / Adapter", () => {
       expect(resolved.role).toBe("chassis-frame");
       expect(resolved.material?.material).toBe("aluminum-6061-t6");
       expect(resolved.material?.densityKgM3).toBe(2700);
+    });
+  });
+
+  describe("Phase 2 — Expanded 8-Category & Accuracy Fixes", () => {
+    it("omits controller interfaces when absent instead of defaulting to {}", () => {
+      const unknownController: RobotPart = {
+        id: "ctrl-unknown",
+        name: "Custom MCU",
+        type: "Controller",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.05, 0.02, 0.04],
+        color: "#222",
+        mass: 0.02,
+      };
+
+      const resolved = resolveControllerEngineeringSpec(unknownController);
+      expect(resolved.interfaces).toBeUndefined();
+      expect(resolved.generalProvenance?.method).toBe("unknown");
+    });
+
+    it("maps NiMH and Li-Ion battery chemistries from catalogue definitions", () => {
+      const basePart: RobotPart = {
+        id: "bat-test",
+        name: "Pack",
+        type: "Battery",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.1, 0.05, 0.05],
+        color: "#111",
+        mass: 0.2,
+      };
+
+      const nimh = resolveBatteryEngineeringSpec(basePart, {
+        id: "nimh-test",
+        name: "7.2V NiMH",
+        voltage: 7.2,
+        capacityMah: 2000,
+        chemistry: "NiMH",
+        dimensions: { length: 0.1, width: 0.05, height: 0.05 },
+        massKg: 0.25,
+        color: "#000",
+        geometry: { shape: "box", length: 0.1, width: 0.05, height: 0.05 },
+        electrical: { nominalVoltageV: 7.2, capacityMah: 2000 },
+      });
+      expect(nimh.chemistry).toBe("nimh");
+
+      const liion = resolveBatteryEngineeringSpec(basePart, {
+        id: "liion-test",
+        name: "10.8V Li-Ion",
+        voltage: 10.8,
+        capacityMah: 3000,
+        chemistry: "Li-Ion",
+        dimensions: { length: 0.1, width: 0.05, height: 0.05 },
+        massKg: 0.2,
+        color: "#000",
+        geometry: { shape: "box", length: 0.1, width: 0.05, height: 0.05 },
+        electrical: { nominalVoltageV: 10.8, capacityMah: 3000 },
+      });
+      expect(liion.chemistry).toBe("li-ion");
+    });
+
+    it("does not match structural foundation models solely by display part.name", () => {
+      const renamedOrCollisionPart: RobotPart = {
+        id: "user-custom-block",
+        name: "Compact Square", // Display name collides, no foundationModelId
+        type: "Structural Block",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.1, 0.1, 0.1],
+        color: "#444",
+        mass: 0.5,
+      };
+
+      const resolved = resolveStructuralEngineeringSpec(renamedOrCollisionPart);
+      expect(resolved.generalProvenance?.method).toBe("estimated");
+    });
+
+    it("resolves sensor, motor-driver, power-module, communication-module, and auxiliary actuators", () => {
+      const sensorPart: RobotPart = {
+        id: "sen-1",
+        name: "VL53L0X",
+        type: "Sensor",
+        sensorCatalogueId: "vl53l0x-tof",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.025, 0.01, 0.012],
+        color: "#6d28d9",
+        mass: 0.005,
+      };
+      const sensorSpec = resolveComponentEngineeringSpec(sensorPart);
+      expect(sensorSpec?.category).toBe("sensor");
+      if (sensorSpec?.category === "sensor") {
+        expect(sensorSpec.sensorType).toBe("LiDAR");
+        expect(sensorSpec.interfaceProtocol).toBe("I2C");
+      }
+
+      const driverPart: RobotPart = {
+        id: "drv-1",
+        name: "L298N",
+        type: "Motor Driver",
+        motorDriverCatalogueId: "elec-l298n-hbridge",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.043, 0.027, 0.043],
+        color: "#b91c1c",
+        mass: 0.032,
+      };
+      const driverSpec = resolveComponentEngineeringSpec(driverPart);
+      expect(driverSpec?.category).toBe("motor-driver");
+      if (driverSpec?.category === "motor-driver") {
+        expect(driverSpec.channelCount).toBe(2);
+        expect(driverSpec.electrical?.continuousCurrentPerChannelA).toBe(2);
+      }
+
+      const powerPart: RobotPart = {
+        id: "pwr-1",
+        name: "Buck 5V",
+        type: "Power Module",
+        powerModuleCatalogueId: "elec-buck-5v",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.043, 0.014, 0.021],
+        color: "#2563eb",
+        mass: 0.015,
+      };
+      const powerSpec = resolveComponentEngineeringSpec(powerPart);
+      expect(powerSpec?.category).toBe("power-module");
+      if (powerSpec?.category === "power-module") {
+        expect(powerSpec.powerRole).toBe("buck");
+        expect(powerSpec.electrical?.nominalOutputVoltageV).toBe(5);
+      }
+
+      const commPart: RobotPart = {
+        id: "comm-1",
+        name: "I2C Pull-Up",
+        type: "Communication Module",
+        communicationCatalogueId: "elec-passive-pullup",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.02, 0.005, 0.015],
+        color: "#0ea5e9",
+        mass: 0.003,
+      };
+      const commSpec = resolveComponentEngineeringSpec(commPart);
+      expect(commSpec?.category).toBe("communication-module");
+      if (commSpec?.category === "communication-module") {
+        expect(commSpec.protocol).toBe("I2C");
+      }
+
+      const solenoidPart: RobotPart = {
+        id: "act-1",
+        name: "12V Solenoid",
+        type: "Motor",
+        motorCatalogueId: "elec-solenoid-actuator",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.04, 0.025, 0.025],
+        color: "#64748b",
+        mass: 0.08,
+      };
+      const solenoidSpec = resolveComponentEngineeringSpec(solenoidPart);
+      expect(solenoidSpec?.category).toBe("motor");
+      if (solenoidSpec?.category === "motor") {
+        expect(solenoidSpec.technology).toBe("solenoid");
+        expect(solenoidSpec.isDrivetrainMotor).toBe(false);
+      }
     });
   });
 });

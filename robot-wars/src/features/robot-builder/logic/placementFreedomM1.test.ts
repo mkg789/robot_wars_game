@@ -30,7 +30,6 @@ function addCataloguedWheelPart(wheelCatalogueId: "standard-rubber" | "heavy-dut
             wheelDiameter: def.diameter,
             wheelWidth: def.width,
             size: [def.diameter, def.width, def.diameter],
-            mass: def.weight,
             massKg: def.massKg,
             geometry: {
               shape: "cylinder",

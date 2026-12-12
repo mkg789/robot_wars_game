@@ -143,7 +143,13 @@ function combineProvenance(
   a?: ElectricalProvenance,
   b?: ElectricalProvenance
 ): ElectricalProvenance {
-  if (!a || !b || a.method === "unknown" || b.method === "unknown") {
+  if (!a || !b) {
+    return {
+      method: "unknown",
+      notes: "One or more electrical endpoint specifications are unknown or incomplete.",
+    };
+  }
+  if (a.method === "unknown" || b.method === "unknown") {
     return {
       method: "unknown",
       notes: "One or more electrical endpoint specifications are unknown or incomplete.",
@@ -155,23 +161,33 @@ function combineProvenance(
       basis: "Evaluated with at least one estimated electrical specification.",
     };
   }
-  if (a.method === "user-supplied" || b.method === "user-supplied") {
+  if (
+    a.method === "user-authored" ||
+    a.method === "user-supplied" ||
+    b.method === "user-authored" ||
+    b.method === "user-supplied"
+  ) {
     return {
-      method: "user-supplied",
-      notes: "Evaluated from user-supplied electrical metadata.",
+      method:
+        a.method === "user-authored" || b.method === "user-authored"
+          ? "user-authored"
+          : "user-supplied",
+      notes: "Evaluated from user electrical metadata.",
     };
   }
-  if (a.verified && b.verified) {
+  if ("verified" in a && "verified" in b && a.verified && b.verified) {
     return {
       method: a.method,
       verified: true,
       source: `${a.source}; ${b.source}`,
     };
   }
+  const sourceA = "source" in a && a.source ? a.source : a.method;
+  const sourceB = "source" in b && b.source ? b.source : b.method;
   return {
     method: a.method,
     verified: false,
-    source: `${a.source}; ${b.source}`,
+    source: `${sourceA}; ${sourceB}`,
     notes: "Derived from unverified catalogue preset specifications.",
   };
 }

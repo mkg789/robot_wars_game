@@ -17,10 +17,10 @@ import type {
 import type {
   CustomCollisionConfig,
   FoundationMemberRole,
+  FoundationMeshTransform,
   FoundationWorkflowMode,
   ImportedEngineeringProperties,
   ImportedFoundationConfig,
-  ImportedMeshTransform,
   MountingPatternConfig,
   ProceduralFoundationConfig,
   StructuralMaterialId,
@@ -67,6 +67,7 @@ export type AttachmentInterfaceKind =
   | "bracket-face"
   | "plate-mount"
   | "motor-mount"
+  | "motor-shaft"
   | "wheel-hub"
   | "generic-structural"
   | "unknown";
@@ -97,7 +98,14 @@ export type AttachmentInterface = {
   clearanceRadiusM?: number;
   provenance?: ProvenanceMeta;
   isCustom?: boolean;
-  interfaceCategory?: "point" | "plane" | "pattern" | "motor-mount" | "wheel-mount" | "generic";
+  interfaceCategory?:
+    | "point"
+    | "plane"
+    | "pattern"
+    | "motor-mount"
+    | "motor-shaft"
+    | "wheel-mount"
+    | "generic";
   mountingPattern?: MountingPatternConfig;
 };
 
@@ -109,7 +117,8 @@ export type RobotPart = {
   rotation: [number, number, number];
   size: [number, number, number];
   color: string;
-  mass: number;
+  /** @deprecated Legacy alias migrated to massKg during v2 -> v3 project load. */
+  mass?: number;
   parentAttachmentId?: string;
   motorCatalogueId?: MotorCatalogueId;
   mountingZoneId?: string;
@@ -119,6 +128,9 @@ export type RobotPart = {
   batteryCatalogueId?: BatteryCatalogueId;
   controllerCatalogueId?: ControllerCatalogueId;
   sensorCatalogueId?: SensorCatalogueId;
+  motorDriverCatalogueId?: string;
+  powerModuleCatalogueId?: string;
+  communicationCatalogueId?: string;
   foundationModelId?: FoundationModelId;
   structuralCatalogueId?: StructuralCatalogueId;
   structuralCategory?: StructuralCategory;
@@ -132,7 +144,7 @@ export type RobotPart = {
   mountingPatterns?: MountingPatternConfig[];
   customMountingInterfaces?: AttachmentInterface[];
   meshAssetId?: string;
-  meshTransform?: ImportedMeshTransform;
+  meshTransform?: FoundationMeshTransform;
   collisionConfig?: CustomCollisionConfig;
   importedEngineering?: ImportedEngineeringProperties;
   customInertiaKgM2?: [number, number, number];
@@ -192,7 +204,10 @@ export type ComponentType =
   | "Motor"
   | "Battery"
   | "Controller"
-  | "Sensor";
+  | "Sensor"
+  | "Motor Driver"
+  | "Power Module"
+  | "Communication Module";
 
 export type BuiltInFoundationModelId =
   | "compact-square"
@@ -287,7 +302,10 @@ export type DrivetrainConfiguration = {
 export type BuiltInMotorCatalogueId =
   | "small-dc"
   | "standard-dc"
-  | "high-torque-dc";
+  | "high-torque-dc"
+  | "elec-dc-motor-actuator"
+  | "elec-servo-actuator"
+  | "elec-solenoid-actuator";
 
 export type MotorCatalogueId = BuiltInMotorCatalogueId | (string & {});
 
@@ -311,7 +329,6 @@ export type BatteryDefinition = {
     width: number;
     height: number;
   };
-  weight: number;
   color: string;
   geometry: BoxGeometry;
   massKg: number;
@@ -342,7 +359,6 @@ export type ControllerDefinition = {
     width: number;
     height: number;
   };
-  weight: number;
   color: string;
   processor: string;
   clockMHz: number;
@@ -383,7 +399,6 @@ export type SensorDefinition = {
     width: number;
     height: number;
   };
-  weight: number;
   color: string;
   interfaceProtocol: "GPIO" | "I2C" | "UART" | "Analog" | (string & {});
   operatingVoltage: string;
@@ -398,13 +413,16 @@ export type MotorDefinition = {
   id: MotorCatalogueId;
   name: string;
   description: string;
-  dimensions: [number, number, number];
-  weight: number;
+  dimensions: {
+    length: number;
+    width: number;
+    height: number;
+  };
   rpm: number;
   torque: number;
   mountingFootprint: [number, number];
   color: string;
-  geometry: BoxGeometry;
+  geometry: BoxGeometry | CylinderGeometry;
   massKg: number;
   mechanical: MechanicalSpecs;
   isDrivetrainMotor?: boolean;
@@ -502,7 +520,6 @@ export type WheelDefinition = {
   description: string;
   diameter: number;
   width: number;
-  weight: number;
   category: "Rubber" | "Heavy-duty" | "Grip" | "Omni" | (string & {});
   color: string;
   compatibleMotorIds: MotorCatalogueId[];

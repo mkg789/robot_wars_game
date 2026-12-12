@@ -1,9 +1,26 @@
 import type {
+  CanonicalMaterialId,
+  ImportedMaterialId,
   StructuralMaterialId,
   StructuralProfileKind,
   StructuralSectionProperties,
 } from "../types/foundation.types";
 import type { StructuralMaterialType } from "../types/engineering.types";
+
+export interface CanonicalMaterialProfile {
+  readonly id: CanonicalMaterialId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly densityKgM3?: number;
+  readonly yieldStrengthPa?: number;
+  readonly colorHex?: string;
+  readonly engineeringMaterialType?: StructuralMaterialType;
+  readonly structuralPreset?: boolean;
+  readonly importedPreset?: boolean;
+  readonly importedName?: string;
+  readonly importedNote?: string;
+  readonly notes: string;
+}
 
 export interface StructuralMaterialDefinition {
   readonly id: StructuralMaterialId;
@@ -18,12 +35,28 @@ export interface StructuralMaterialDefinition {
   readonly notes: string;
 }
 
+export interface ImportedMaterialPreset {
+  readonly id: ImportedMaterialId;
+  readonly name: string;
+  readonly densityKgM3?: number;
+  readonly note: string;
+}
+
 export const DEFAULT_STRUCTURAL_MATERIAL_ID: StructuralMaterialId = "aluminum-6061";
 export const DEFAULT_WALL_THICKNESS_M = 0.001;
 export const MIN_WALL_THICKNESS_M = 0.001;
 export const MAX_WALL_THICKNESS_M = 0.04;
 
-export const STRUCTURAL_MATERIAL_PRESETS: readonly StructuralMaterialDefinition[] = [
+export const CANONICAL_MATERIAL_PROFILES: readonly CanonicalMaterialProfile[] = [
+  {
+    id: "unknown",
+    name: "Unknown Material",
+    shortName: "Unknown",
+    importedPreset: true,
+    importedName: "Unknown Material",
+    importedNote: "Material unspecified; volumetric density estimation disabled.",
+    notes: "Material unspecified.",
+  },
   {
     id: "aluminum-6061",
     name: "Aluminum (6061-T6)",
@@ -32,6 +65,11 @@ export const STRUCTURAL_MATERIAL_PRESETS: readonly StructuralMaterialDefinition[
     yieldStrengthPa: 276e6,
     colorHex: "#94a3b8",
     engineeringMaterialType: "aluminum-6061-t6",
+    structuralPreset: true,
+    importedPreset: true,
+    importedName: "Aluminum (6061 nominal)",
+    importedNote:
+      "Nominal solid aluminum density (~2700 kg/m³); hollow pockets affect accuracy.",
     notes: "Standard structural 6061-T6 aluminum alloy (2700 kg/m³).",
   },
   {
@@ -42,6 +80,10 @@ export const STRUCTURAL_MATERIAL_PRESETS: readonly StructuralMaterialDefinition[
     yieldStrengthPa: 250e6,
     colorHex: "#64748b",
     engineeringMaterialType: "steel-mild",
+    structuralPreset: true,
+    importedPreset: true,
+    importedName: "Mild Steel (nominal)",
+    importedNote: "Nominal carbon steel density (~7850 kg/m³).",
     notes: "Carbon structural steel (7850 kg/m³); high stiffness and armor toughness.",
   },
   {
@@ -52,9 +94,110 @@ export const STRUCTURAL_MATERIAL_PRESETS: readonly StructuralMaterialDefinition[
     yieldStrengthPa: 26e6,
     colorHex: "#334155",
     engineeringMaterialType: "uhmw-pe",
+    structuralPreset: true,
     notes: "Lightweight impact-resistant high-density polyethylene (955 kg/m³).",
   },
+  {
+    id: "abs-plastic",
+    name: "ABS Plastic",
+    shortName: "ABS",
+    densityKgM3: 1040,
+    yieldStrengthPa: 40e6,
+    engineeringMaterialType: "abs",
+    importedPreset: true,
+    importedName: "ABS Plastic (solid nominal)",
+    importedNote:
+      "Solid ABS density (~1040 kg/m³); 3D-printed infill reduces effective density.",
+    notes: "Nominal solid ABS thermoplastics (1040 kg/m³).",
+  },
+  {
+    id: "pla-plastic",
+    name: "PLA Plastic",
+    shortName: "PLA",
+    densityKgM3: 1240,
+    yieldStrengthPa: 50e6,
+    engineeringMaterialType: "pla",
+    importedPreset: true,
+    importedName: "PLA Plastic (solid nominal)",
+    importedNote:
+      "Solid PLA density (~1240 kg/m³); 3D-printed infill reduces effective density.",
+    notes: "Nominal solid PLA filament (1240 kg/m³).",
+  },
+  {
+    id: "carbon-composite",
+    name: "Carbon Composite",
+    shortName: "CFRP",
+    densityKgM3: 1600,
+    yieldStrengthPa: 600e6,
+    engineeringMaterialType: "carbon-fiber",
+    importedPreset: true,
+    importedName: "Carbon Composite (nominal)",
+    importedNote: "Nominal CFRP laminate density (~1600 kg/m³).",
+    notes: "Nominal carbon-fiber composite laminate (1600 kg/m³).",
+  },
+  {
+    id: "custom",
+    name: "Custom Density",
+    shortName: "Custom",
+    densityKgM3: 2700,
+    importedPreset: true,
+    importedName: "Custom Density",
+    importedNote: "User-defined bulk density assumption.",
+    notes: "User-defined bulk density assumption.",
+  },
 ];
+
+export const STRUCTURAL_MATERIAL_PRESETS: readonly StructuralMaterialDefinition[] =
+  CANONICAL_MATERIAL_PROFILES.filter(
+    (
+      m
+    ): m is CanonicalMaterialProfile & {
+      id: StructuralMaterialId;
+      densityKgM3: number;
+      yieldStrengthPa: number;
+      colorHex: string;
+      engineeringMaterialType: StructuralMaterialType;
+    } => Boolean(m.structuralPreset)
+  ).map((m) => ({
+    id: m.id,
+    name: m.name,
+    shortName: m.shortName,
+    densityKgM3: m.densityKgM3,
+    yieldStrengthPa: m.yieldStrengthPa,
+    colorHex: m.colorHex,
+    engineeringMaterialType: m.engineeringMaterialType,
+    notes: m.notes,
+  }));
+
+export const IMPORTED_MATERIAL_PRESETS: readonly ImportedMaterialPreset[] =
+  CANONICAL_MATERIAL_PROFILES.filter(
+    (m): m is CanonicalMaterialProfile & { id: ImportedMaterialId } =>
+      Boolean(m.importedPreset)
+  ).map((m) => ({
+    id: m.id,
+    name: m.importedName ?? m.name,
+    densityKgM3: m.densityKgM3,
+    note: m.importedNote ?? m.notes,
+  }));
+
+export function normalizeCanonicalMaterialId(
+  materialId?: string | null
+): CanonicalMaterialId {
+  switch (materialId) {
+    case "aluminum-6061-t6":
+      return "aluminum-6061";
+    case "uhmw-pe":
+      return "hdpe";
+    case "abs":
+      return "abs-plastic";
+    case "pla":
+      return "pla-plastic";
+    case "carbon-fiber":
+      return "carbon-composite";
+    default:
+      return (materialId as CanonicalMaterialId) || "aluminum-6061";
+  }
+}
 
 export type CanonicalStructuralProfileId =
   StructuralSectionProperties["canonicalProfile"];
@@ -160,14 +303,9 @@ export function profileUsesWallThickness(
 export function resolveStructuralMaterial(
   materialId?: StructuralMaterialId | string | null
 ): StructuralMaterialDefinition {
-  if (materialId === "steel-mild") {
-    return STRUCTURAL_MATERIAL_PRESETS[1];
-  }
-  if (materialId === "hdpe" || materialId === "uhmw-pe") {
-    return STRUCTURAL_MATERIAL_PRESETS[2];
-  }
+  const normalized = normalizeCanonicalMaterialId(materialId);
   return (
-    STRUCTURAL_MATERIAL_PRESETS.find((m) => m.id === materialId) ??
+    STRUCTURAL_MATERIAL_PRESETS.find((m) => m.id === normalized) ??
     STRUCTURAL_MATERIAL_PRESETS[0]
   );
 }

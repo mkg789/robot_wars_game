@@ -27,10 +27,10 @@ import type {
   CustomCollisionConfig,
   CustomCollisionMode,
   FoundationConfig,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
   ImportedMassMode,
   ImportedMaterialId,
-  ImportedMeshTransform,
   RobotConnection,
   RobotPart,
   StructuralCatalogueId,
@@ -73,7 +73,7 @@ interface PartInspectorPanelProps {
   readonly onUpdateImportedConfig?: (
     partId: string,
     patch: {
-      transform?: Partial<ImportedMeshTransform>;
+      transform?: Partial<FoundationMeshTransform>;
       engineering?: Partial<ImportedEngineeringProperties>;
       collision?: CustomCollisionConfig;
     }
@@ -453,7 +453,7 @@ export default function PartInspectorPanel({
               : part.structuralCategory
                 ? ` · ${part.structuralCategory}`
                 : ""}{" "}
-            · {(part.massKg ?? part.mass).toFixed(2)} kg
+            · {(part.massKg ?? part.mass ?? 0).toFixed(2)} kg
           </div>
         </div>
       </div>
@@ -965,6 +965,7 @@ export default function PartInspectorPanel({
                 <option value="plane">Mounting Plane</option>
                 <option value="pattern">Mounting Pattern Anchor</option>
                 <option value="motor-mount">Motor Mount</option>
+                <option value="motor-shaft">Motor Output Shaft</option>
                 <option value="wheel-mount">Wheel / Axle Mount</option>
                 <option value="generic">Generic Structural Interface</option>
               </select>
@@ -994,19 +995,23 @@ export default function PartInspectorPanel({
               style={{ marginTop: 6 }}
               onClick={() => {
                 const kind =
-                  newIfaceCategory === "motor-mount"
-                    ? "motor-mount"
-                    : newIfaceCategory === "wheel-mount"
-                      ? "wheel-hub"
-                      : newIfaceCategory === "plane"
-                        ? "plate-mount"
-                        : "generic-structural";
+                  newIfaceCategory === "motor-shaft"
+                    ? "motor-shaft"
+                    : newIfaceCategory === "motor-mount"
+                      ? "motor-mount"
+                      : newIfaceCategory === "wheel-mount"
+                        ? "wheel-hub"
+                        : newIfaceCategory === "plane"
+                          ? "plate-mount"
+                          : "generic-structural";
                 const compatWith =
-                  kind === "motor-mount"
-                    ? (["wheel-hub", "foundation-rail", "rail-slot", "bracket-face"] as const)
-                    : kind === "wheel-hub"
-                      ? (["motor-mount"] as const)
-                      : (["plate-mount", "bracket-face", "rail-slot", "motor-mount", "generic-structural"] as const);
+                  kind === "motor-shaft"
+                    ? (["wheel-hub"] as const)
+                    : kind === "motor-mount"
+                      ? (["foundation-rail", "rail-slot", "bracket-face"] as const)
+                      : kind === "wheel-hub"
+                        ? (["motor-shaft"] as const)
+                        : (["plate-mount", "bracket-face", "rail-slot", "motor-mount", "generic-structural"] as const);
                 onAddCustomInterface(part.id, {
                   id: `custom-${crypto.randomUUID().slice(0, 8)}`,
                   label: newIfaceLabel.trim() || "Custom Interface",

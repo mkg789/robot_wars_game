@@ -1,8 +1,8 @@
 import type {
   RobotPart,
   FoundationConfig,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
-  ImportedMeshTransform,
   ProceduralFoundationConfig,
 } from "../../features/robot-builder/types/robot.types";
 import { getFoundationModels } from "../../hardware";
@@ -133,16 +133,16 @@ export function createFoundationSlice(
                 ...currentProc.flanges,
                 heightM: Math.min(model.height, currentProc.flanges.heightM),
               },
-              mountingPattern: {
-                ...currentProc.mountingPattern,
+              mountingPatterns: currentProc.mountingPatterns.map((pattern) => ({
+                ...pattern,
                 origin: [
-                  currentProc.mountingPattern.origin[0],
+                  pattern.origin[0],
                   model.height * 0.5,
-                  currentProc.mountingPattern.origin[2],
+                  pattern.origin[2],
                 ] as [number, number, number],
                 boundsLengthM: Math.max(0.1, model.length * 0.85),
                 boundsWidthM: Math.max(0.1, model.width * 0.85),
-              },
+              })),
             }
           : createDefaultProceduralFoundationConfig("perimeter-frame", {
               length: model.length,
@@ -219,16 +219,18 @@ export function createFoundationSlice(
                   length: clampedLength,
                   width: clampedWidth,
                   height: clampedHeight,
-                  mountingPattern: {
-                    ...state.foundation.procedural.mountingPattern,
-                    origin: [
-                      state.foundation.procedural.mountingPattern.origin[0],
-                      clampedHeight * 0.5,
-                      state.foundation.procedural.mountingPattern.origin[2],
-                    ],
-                    boundsLengthM: Math.max(0.1, clampedLength * 0.85),
-                    boundsWidthM: Math.max(0.1, clampedWidth * 0.85),
-                  },
+                  mountingPatterns: state.foundation.procedural.mountingPatterns.map(
+                    (pattern) => ({
+                      ...pattern,
+                      origin: [
+                        pattern.origin[0],
+                        clampedHeight * 0.5,
+                        pattern.origin[2],
+                      ] as [number, number, number],
+                      boundsLengthM: Math.max(0.1, clampedLength * 0.85),
+                      boundsWidthM: Math.max(0.1, clampedWidth * 0.85),
+                    })
+                  ),
                 },
               }
             : {}),
@@ -319,18 +321,18 @@ export function createFoundationSlice(
           flanges: patch.flanges
             ? { ...baseProc.flanges, ...patch.flanges }
             : baseProc.flanges,
-          mountingPattern: patch.mountingPattern
-            ? { ...baseProc.mountingPattern, ...patch.mountingPattern }
-            : {
-                ...baseProc.mountingPattern,
+          mountingPatterns: patch.mountingPatterns
+            ? patch.mountingPatterns.map((p) => ({ ...p }))
+            : baseProc.mountingPatterns.map((pattern) => ({
+                ...pattern,
                 origin: [
-                  baseProc.mountingPattern.origin[0],
+                  pattern.origin[0],
                   nextHeight * 0.5,
-                  baseProc.mountingPattern.origin[2],
-                ],
+                  pattern.origin[2],
+                ] as [number, number, number],
                 boundsLengthM: Math.max(0.1, nextLength * 0.85),
                 boundsWidthM: Math.max(0.1, nextWidth * 0.85),
-              },
+              })),
         };
 
         const foundation: FoundationConfig = {
@@ -617,7 +619,7 @@ export function createFoundationSlice(
           (state.foundation?.imported?.assetId === target.meshAssetId
             ? state.foundation.imported.inspection
             : undefined) ?? getMeshAssetRecord(target.meshAssetId)?.inspection;
-        const nextTransform: ImportedMeshTransform | undefined = target.meshTransform
+        const nextTransform: FoundationMeshTransform | undefined = target.meshTransform
           ? {
               ...target.meshTransform,
               ...patch.transform,
@@ -957,7 +959,7 @@ export function createFoundationSlice(
                 ...state.foundation,
                 procedural: {
                   ...state.foundation.procedural,
-                  mountingPattern: pattern,
+                  mountingPatterns: nextPatterns,
                 },
               }
             : state.foundation;

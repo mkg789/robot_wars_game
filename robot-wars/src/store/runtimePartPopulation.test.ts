@@ -143,7 +143,7 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
         width: 0.42,
       });
       expect(motor?.massKg).toBe(0.48);
-      expect(motor?.mass).toBe(0.48);
+      expect(motor?.mass).toBeUndefined();
       expect(motor?.size).toEqual([0.38, 0.34, 0.42]);
       expect(motor?.mechanical).toEqual({
         stallTorqueNm: 0.8,
@@ -208,7 +208,7 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
         axis: "x",
       });
       expect(wheel?.massKg).toBe(0.16);
-      expect(wheel?.mass).toBe(0.16);
+      expect(wheel?.mass).toBeUndefined();
       expect(wheel?.wheelDiameter).toBe(0.22);
       expect(wheel?.wheelWidth).toBe(0.07);
       expect(wheel?.size).toEqual([0.22, 0.07, 0.22]);
@@ -267,7 +267,7 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
         width: 0.09,
       });
       expect(battery?.massKg).toBe(0.22);
-      expect(battery?.mass).toBe(0.22);
+      expect(battery?.mass).toBeUndefined();
       expect(battery?.size).toEqual([0.2, 0.04, 0.09]);
       expect(battery?.electrical).toEqual({
         nominalVoltageV: 11.1,
@@ -294,7 +294,7 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
         width: 0.028,
       });
       expect(controller?.massKg).toBe(0.009);
-      expect(controller?.mass).toBe(0.009);
+      expect(controller?.mass).toBeUndefined();
       expect(controller?.size).toEqual([0.055, 0.01, 0.028]);
       expect(controller?.electrical).toEqual({
         nominalVoltageV: 3.3,
@@ -494,11 +494,14 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(controller.electrical).not.toBe(controllerCat.electrical);
 
       // Mutate runtime object fields
-      const originalMotorGeoLength = motorCat.geometry.length;
+      const originalMotorGeoLength =
+        motorCat.geometry.shape === "box" ? motorCat.geometry.length : 0;
       if (motor.geometry?.shape === "box") {
         (motor.geometry as { length: number }).length = 999;
       }
-      expect(motorCat.geometry.length).toBe(originalMotorGeoLength);
+      if (motorCat.geometry.shape === "box") {
+        expect(motorCat.geometry.length).toBe(originalMotorGeoLength);
+      }
 
       const originalBatteryVoltage = batteryCat.electrical?.nominalVoltageV;
       if (battery.electrical) {

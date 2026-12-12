@@ -5,13 +5,13 @@ import { STL_UNIT_TO_METERS } from "../../features/robot-builder/logic/stlParser
 import type {
   AttachmentInterface,
   CustomCollisionConfig,
-  ImportedMeshTransform,
+  FoundationMeshTransform,
   MountingPatternConfig,
 } from "../../features/robot-builder/types/robot.types";
 
 interface CustomMeshModelProps {
   readonly assetId: string;
-  readonly meshTransform?: ImportedMeshTransform;
+  readonly meshTransform?: FoundationMeshTransform;
   readonly color?: string;
   readonly selected?: boolean;
   readonly preview?: boolean;

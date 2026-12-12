@@ -6,7 +6,7 @@ import type {
   BuildStage,
   DrivetrainConfiguration,
   FoundationConfig,
-  ImportedMeshTransform,
+  FoundationMeshTransform,
   MotorDefinition,
   RobotConnection,
   RobotPart,
@@ -454,7 +454,7 @@ export function syncImportedPartFromSize(
   const prevExtents = getPartBoxExtents(part);
   const rawDims = asset?.inspection.rawDimensions;
 
-  let nextTransform: ImportedMeshTransform | undefined = part.meshTransform
+  let nextTransform: FoundationMeshTransform | undefined = part.meshTransform
     ? { ...part.meshTransform }
     : undefined;
 
@@ -521,34 +521,37 @@ export function syncImportedPartFromSize(
     });
   }
 
-  let singleCustomBoxes:
+  const isProxyBox = (id: string) =>
+    id.startsWith("proxy-primary") ||
+    id.startsWith("proxy-quad-") ||
+    id.startsWith("proxy-left") ||
+    id.startsWith("proxy-right");
+
+  let scaledCustomBoxes:
     | NonNullable<RobotPart["collisionConfig"]>["boxes"]
     | undefined;
   if (
-    part.collisionConfig?.mode === "single-box" &&
-    part.collisionConfig.boxes.length === 1 &&
-    !part.collisionConfig.boxes[0].id.startsWith("proxy-primary") &&
-    !part.collisionConfig.boxes[0].id.startsWith("proxy-quad-")
+    (part.collisionConfig?.mode === "single-box" ||
+      part.collisionConfig?.mode === "multi-box") &&
+    part.collisionConfig.boxes.length > 0 &&
+    part.collisionConfig.boxes.every((box) => !isProxyBox(box.id))
   ) {
     const sx = nextLocalSize[0] / Math.max(1e-5, prevExtents[0]);
     const sy = nextLocalSize[1] / Math.max(1e-5, prevExtents[1]);
     const sz = nextLocalSize[2] / Math.max(1e-5, prevExtents[2]);
-    const prevBox = part.collisionConfig.boxes[0];
-    singleCustomBoxes = [
-      {
-        ...prevBox,
-        center: [
-          prevBox.center[0] * sx,
-          prevBox.center[1] * sy,
-          prevBox.center[2] * sz,
-        ],
-        size: [
-          Math.max(0.01, prevBox.size[0] * sx),
-          Math.max(0.01, prevBox.size[1] * sy),
-          Math.max(0.01, prevBox.size[2] * sz),
-        ],
-      },
-    ];
+    scaledCustomBoxes = part.collisionConfig.boxes.map((prevBox) => ({
+      ...prevBox,
+      center: [
+        prevBox.center[0] * sx,
+        prevBox.center[1] * sy,
+        prevBox.center[2] * sz,
+      ],
+      size: [
+        Math.max(0.01, prevBox.size[0] * sx),
+        Math.max(0.01, prevBox.size[1] * sy),
+        Math.max(0.01, prevBox.size[2] * sz),
+      ],
+    }));
   }
 
   const nextCollision = part.collisionConfig
@@ -556,10 +559,7 @@ export function syncImportedPartFromSize(
         mode: part.collisionConfig.mode,
         extents: nextLocalSize,
         assetId: part.meshAssetId,
-        customBoxes:
-          part.collisionConfig.mode === "single-box"
-            ? singleCustomBoxes
-            : undefined,
+        customBoxes: scaledCustomBoxes,
       })
     : undefined;
 
@@ -580,12 +580,70 @@ export function syncImportedPartFromSize(
   };
 }
 
+/** Clears category-specific catalogue, STL, electrical, and mechanical fields when changing part identity. */
+export function clearCategorySpecificPartFields(): Pick<
+  RobotPart,
+  | "motorCatalogueId"
+  | "mountingZoneId"
+  | "wheelCatalogueId"
+  | "wheelDiameter"
+  | "wheelWidth"
+  | "batteryCatalogueId"
+  | "controllerCatalogueId"
+  | "sensorCatalogueId"
+  | "motorDriverCatalogueId"
+  | "powerModuleCatalogueId"
+  | "communicationCatalogueId"
+  | "foundationModelId"
+  | "structuralCatalogueId"
+  | "structuralCategory"
+  | "structuralVisualShape"
+  | "meshAssetId"
+  | "meshTransform"
+  | "collisionConfig"
+  | "importedEngineering"
+  | "customInertiaKgM2"
+  | "electricalCatalogueId"
+  | "electrical"
+  | "electricalSpec"
+  | "electricalState"
+  | "mechanical"
+> {
+  return {
+    motorCatalogueId: undefined,
+    mountingZoneId: undefined,
+    wheelCatalogueId: undefined,
+    wheelDiameter: undefined,
+    wheelWidth: undefined,
+    batteryCatalogueId: undefined,
+    controllerCatalogueId: undefined,
+    sensorCatalogueId: undefined,
+    motorDriverCatalogueId: undefined,
+    powerModuleCatalogueId: undefined,
+    communicationCatalogueId: undefined,
+    foundationModelId: undefined,
+    structuralCatalogueId: undefined,
+    structuralCategory: undefined,
+    structuralVisualShape: undefined,
+    meshAssetId: undefined,
+    meshTransform: undefined,
+    collisionConfig: undefined,
+    importedEngineering: undefined,
+    customInertiaKgM2: undefined,
+    electricalCatalogueId: undefined,
+    electrical: undefined,
+    electricalSpec: undefined,
+    electricalState: undefined,
+    mechanical: undefined,
+  };
+}
+
 /** Ensures structural replacement strips any leftover electrical catalogue metadata if inapplicable */
 export function buildReplacementElectricalFields(
   existingPart: RobotPart
 ): Pick<
   RobotPart,
-  "electricalCatalogueId" | "electrical" | "electricalSpec"
+  "electricalCatalogueId" | "electrical" | "electricalSpec" | "electricalState"
 > {
   if (
     existingPart.electricalCatalogueId &&
@@ -597,6 +655,7 @@ export function buildReplacementElectricalFields(
     electricalCatalogueId: undefined,
     electrical: undefined,
     electricalSpec: undefined,
+    electricalState: undefined,
   };
 }
 
@@ -738,19 +797,12 @@ export function prepareStructuralPartReplacement(params: {
 
   const candidateReplacement: RobotPart = {
     ...originalPart,
+    ...clearCategorySpecificPartFields(),
     name: definition.name,
     type: definition.componentType,
     structuralCatalogueId: definition.id,
     structuralCategory: definition.category,
     structuralVisualShape: definition.visualShape,
-    meshAssetId: undefined,
-    meshTransform: undefined,
-    collisionConfig: undefined,
-    importedEngineering: undefined,
-    customInertiaKgM2: undefined,
-    electricalCatalogueId: undefined,
-    electrical: undefined,
-    electricalSpec: undefined,
     size: [
       definition.dimensions.length,
       definition.dimensions.height,
@@ -995,24 +1047,22 @@ export function buildReplacementMotorPart(
 ): RobotPart {
   return {
     ...existing,
+    ...clearCategorySpecificPartFields(),
     name: definition.name,
+    type: "Motor",
     motorCatalogueId: definition.id,
-    size: [...definition.dimensions] as [number, number, number],
+    mountingZoneId: existing.mountingZoneId,
+    size: [
+      definition.dimensions.length,
+      definition.dimensions.height,
+      definition.dimensions.width,
+    ],
     color: definition.color,
-    mass: definition.weight,
     geometry: structuredClone(definition.geometry),
     massKg: definition.massKg,
     mechanical: definition.mechanical
       ? structuredClone(definition.mechanical)
       : undefined,
-    electrical: undefined,
-    electricalSpec: undefined,
-    wheelDiameter: undefined,
-    wheelWidth: undefined,
-    wheelCatalogueId: undefined,
-    batteryCatalogueId: undefined,
-    controllerCatalogueId: undefined,
-    foundationModelId: undefined,
     engineeringSpec: definition.engineeringSpec
       ? structuredClone(definition.engineeringSpec)
       : undefined,

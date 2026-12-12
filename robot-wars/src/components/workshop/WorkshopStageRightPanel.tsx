@@ -953,7 +953,7 @@ export function WorkshopStageRightPanel({
             <div className="property-row">
               <span>Weight</span>
               <span>
-                {formatMass(selectedBatteryDefinition.weight, "kg", {
+                {formatMass(selectedBatteryDefinition.massKg, "kg", {
                   decimals: 2,
                 })}
               </span>
@@ -1111,7 +1111,7 @@ export function WorkshopStageRightPanel({
             <div className="property-row">
               <span>Weight</span>
               <span>
-                {formatMass(selectedControllerDefinition.weight, "g", {
+                {formatMass(selectedControllerDefinition.massKg, "g", {
                   decimals: 0,
                 })}
               </span>
@@ -1248,7 +1248,7 @@ export function WorkshopStageRightPanel({
             <div className="property-row">
               <span>Weight</span>
               <span>
-                {formatMass(selectedSensorDefinition.weight, "g", {
+                {formatMass(selectedSensorDefinition.massKg, "g", {
                   decimals: 0,
                 })}
               </span>
@@ -1332,7 +1332,7 @@ export function WorkshopStageRightPanel({
             </div>
             <div className="property-row">
               <span>Weight</span>
-              <span>{selectedMotorDefinition.weight.toFixed(2)} kg</span>
+              <span>{selectedMotorDefinition.massKg.toFixed(2)} kg</span>
             </div>
             <div className="property-row">
               <span>RPM</span>
@@ -1552,7 +1552,7 @@ export function WorkshopStageRightPanel({
             <div className="property-row">
               <span>Weight</span>
               <span>
-                {formatMass(selectedWheelDefinition.weight, "kg", {
+                {formatMass(selectedWheelDefinition.massKg, "kg", {
                   decimals: 2,
                 })}
               </span>

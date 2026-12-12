@@ -1,4 +1,5 @@
 import { createStarterPresets } from "../../programming/logic/programPersistence";
+import { normalizeCanonicalMaterialId } from "../../robot-builder/logic/structuralMaterialsProfiles";
 import { SIMULATION_ARENA_PRESETS } from "../../simulation/logic/simulationWorld";
 import {
   CURRENT_PROJECT_SCHEMA_VERSION,
@@ -109,60 +110,118 @@ export function migrateProjectPayload(raw: unknown): ProjectMigrationResult {
     };
   }
 
-  // Migrate Schema v1 -> v2
-  const v1 = sanitizedRaw as unknown as LegacyRobotWarsProjectV1;
-  const nowIso = new Date().toISOString();
-  const starterProgram = createStarterPresets()[0];
+  let workingPayload: Record<string, unknown>;
+  let migratedFromVersion = schemaVersion;
 
-  const migratedV2: Record<string, unknown> = {
-    format: PROJECT_FORMAT_ID,
-    schemaVersion: CURRENT_PROJECT_SCHEMA_VERSION,
-    metadata: {
-      name:
-        typeof v1.name === "string" && v1.name.trim().length > 0
-          ? v1.name.trim()
-          : "Migrated Robot Project",
-      createdAtIso: typeof v1.createdAtIso === "string" ? v1.createdAtIso : nowIso,
-      updatedAtIso: typeof v1.updatedAtIso === "string" ? v1.updatedAtIso : nowIso,
-      appName: "Robot Wars",
-    },
-    build: {
-      stage: v1.stage ?? "foundation",
-      foundationId: v1.foundationId ?? null,
-      foundation: v1.foundation ?? null,
-      parts: Array.isArray(v1.parts) ? v1.parts : [],
-      connections: Array.isArray(v1.connections) ? v1.connections : [],
-      drivetrain: v1.drivetrain ?? {
-        type: "differential-2",
-        left: [null],
-        right: [null],
-        mappingCustomized: false,
+  if (schemaVersion === 1) {
+    // Migrate Schema v1 -> v2 base shape
+    const v1 = sanitizedRaw as unknown as LegacyRobotWarsProjectV1;
+    const nowIso = new Date().toISOString();
+    const starterProgram = createStarterPresets()[0];
+
+    workingPayload = {
+      format: PROJECT_FORMAT_ID,
+      schemaVersion: 2,
+      metadata: {
+        name:
+          typeof v1.name === "string" && v1.name.trim().length > 0
+            ? v1.name.trim()
+            : "Migrated Robot Project",
+        createdAtIso: typeof v1.createdAtIso === "string" ? v1.createdAtIso : nowIso,
+        updatedAtIso: typeof v1.updatedAtIso === "string" ? v1.updatedAtIso : nowIso,
+        appName: "Robot Wars",
       },
-      hiddenPartIds: Array.isArray(v1.hiddenPartIds) ? v1.hiddenPartIds : [],
-      selectedId: v1.selectedId ?? null,
-    },
-    electrical: {
-      connections: Array.isArray(v1.electricalConnections)
-        ? v1.electricalConnections
-        : [],
-    },
-    simulation: {
-      selectedArenaId:
-        typeof v1.selectedArenaId === "string"
-          ? v1.selectedArenaId
-          : SIMULATION_ARENA_PRESETS[0].id,
-    },
-    programming: {
-      activeProgram: v1.visualProgram ?? starterProgram,
-    },
-    assets: Array.isArray(v1.assets) ? v1.assets : [],
-  };
+      build: {
+        stage: v1.stage ?? "foundation",
+        foundationId: v1.foundationId ?? null,
+        foundation: v1.foundation ?? null,
+        parts: Array.isArray(v1.parts) ? v1.parts : [],
+        connections: Array.isArray(v1.connections) ? v1.connections : [],
+        drivetrain: v1.drivetrain ?? {
+          type: "differential-2",
+          left: [null],
+          right: [null],
+          mappingCustomized: false,
+        },
+        hiddenPartIds: Array.isArray(v1.hiddenPartIds) ? v1.hiddenPartIds : [],
+        selectedId: v1.selectedId ?? null,
+      },
+      electrical: {
+        connections: Array.isArray(v1.electricalConnections)
+          ? v1.electricalConnections
+          : [],
+      },
+      simulation: {
+        selectedArenaId:
+          typeof v1.selectedArenaId === "string"
+            ? v1.selectedArenaId
+            : SIMULATION_ARENA_PRESETS[0].id,
+      },
+      programming: {
+        activeProgram: v1.visualProgram ?? starterProgram,
+      },
+      assets: Array.isArray(v1.assets) ? v1.assets : [],
+    };
+    migratedFromVersion = 1;
+  } else {
+    workingPayload = structuredClone(sanitizedRaw);
+    migratedFromVersion = schemaVersion;
+  }
 
-  warnings.push("Migrated legacy v1 project file to schemaVersion 2.");
+  // Upgrade v2 -> v3 canonical field normalization (massKg, mountingPatterns, canonical materials)
+  const build = isPlainObject(workingPayload.build) ? workingPayload.build : null;
+  if (build) {
+    const foundation = isPlainObject(build.foundation) ? build.foundation : null;
+    if (foundation) {
+      if (typeof foundation.materialId === "string") {
+        foundation.materialId = normalizeCanonicalMaterialId(foundation.materialId);
+      }
+      if (isPlainObject(foundation.procedural)) {
+        const proc = foundation.procedural;
+        if (typeof proc.materialId === "string") {
+          proc.materialId = normalizeCanonicalMaterialId(proc.materialId);
+        }
+        if (proc.mountingPattern && !Array.isArray(proc.mountingPatterns)) {
+          proc.mountingPatterns = [proc.mountingPattern];
+        }
+        delete proc.mountingPattern;
+      }
+    }
+
+    if (Array.isArray(build.parts)) {
+      build.parts = build.parts.map((rawPart) => {
+        if (!isPlainObject(rawPart)) return rawPart;
+        const part = { ...rawPart };
+        if (typeof part.massKg !== "number" && typeof part.mass === "number") {
+          part.massKg = part.mass;
+        }
+        delete part.mass;
+        if (part.mountingPattern && !Array.isArray(part.mountingPatterns)) {
+          part.mountingPatterns = [part.mountingPattern];
+        }
+        delete part.mountingPattern;
+        if (
+          part.id === "foundation-chassis" &&
+          part.foundationModelId === undefined &&
+          foundation &&
+          typeof foundation.modelId === "string"
+        ) {
+          part.foundationModelId = foundation.modelId;
+        }
+        return part;
+      });
+    }
+  }
+
+  workingPayload.format = PROJECT_FORMAT_ID;
+  workingPayload.schemaVersion = CURRENT_PROJECT_SCHEMA_VERSION;
+  warnings.push(
+    `Migrated legacy v${migratedFromVersion} project file to schemaVersion ${CURRENT_PROJECT_SCHEMA_VERSION}.`
+  );
   return {
     success: true,
-    payload: migratedV2,
-    migratedFromVersion: 1,
+    payload: workingPayload,
+    migratedFromVersion,
     warnings,
     errors,
   };

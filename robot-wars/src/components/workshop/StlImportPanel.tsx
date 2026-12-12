@@ -17,10 +17,10 @@ import {
 import type {
   CustomCollisionConfig,
   CustomCollisionMode,
+  FoundationMeshTransform,
   ImportedEngineeringProperties,
   ImportedMassMode,
   ImportedMaterialId,
-  ImportedMeshTransform,
   MeshAssetInspection,
   StlLengthUnit,
 } from "../../features/robot-builder/types/robot.types";
@@ -31,7 +31,7 @@ interface StlImportPanelProps {
     assetId: string;
     fileName: string;
     inspection: MeshAssetInspection;
-    transform: ImportedMeshTransform;
+    transform: FoundationMeshTransform;
     engineering: ImportedEngineeringProperties;
     collision: CustomCollisionConfig;
     name?: string;
@@ -101,7 +101,7 @@ export default function StlImportPanel({
     }
   };
 
-  const transform: ImportedMeshTransform = useMemo(
+  const transform: FoundationMeshTransform = useMemo(
     () => ({
       unit,
       unitConfirmed,
