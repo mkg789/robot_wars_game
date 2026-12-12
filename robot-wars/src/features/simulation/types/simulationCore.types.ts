@@ -59,8 +59,22 @@ export interface SimulationState {
   readonly batteryTerminalVoltageV: number;
   readonly totalCurrentDrawA: number;
   readonly isBatteryCutoff?: boolean;
+  readonly mAhConsumed?: number;
+  readonly remainingUsableMah?: number;
+  readonly rollingAverageCurrentA?: number;
+  readonly estimatedMinutesRemaining?: number | null;
+  readonly usableDoDFactor?: number;
 
   // Forces and torques
   readonly netDriveForceN: number;
   readonly netYawTorqueNm: number;
+}
+
+/**
+ * Time-bucketed battery current sample for the 30-second sliding average runtime window.
+ */
+export interface BatteryCurrentWindowSample {
+  readonly endTimeSeconds: number;
+  readonly dtSeconds: number;
+  readonly ampSeconds: number;
 }

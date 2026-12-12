@@ -118,6 +118,9 @@ export function createInitialSimulationState(
     rightSlipRatio: 0,
     batteryTerminalVoltageV: batteryVoltageV,
     totalCurrentDrawA: 0,
+    mAhConsumed: 0,
+    rollingAverageCurrentA: 0,
+    estimatedMinutesRemaining: null,
     netDriveForceN: 0,
     netYawTorqueNm: 0,
   };
@@ -395,11 +398,21 @@ export function stepDrivetrainDynamics(
   totalCurrentDrawA?: number,
   surface?: GroundSurface,
   arena?: ArenaConfig,
-  perMotorElectrical?: Readonly<Record<string, MotorRuntimeElectricalState>>
+  perMotorElectrical?: Readonly<Record<string, MotorRuntimeElectricalState>>,
+  slopeRadians = 0
 ): DynamicsStepResult {
   // 1. Validation & Safety
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new Error(`Invalid timestep: dt must be a positive finite number, received: ${dt}`);
+  }
+  if (
+    !Number.isFinite(slopeRadians) ||
+    slopeRadians <= -Math.PI / 2 ||
+    slopeRadians >= Math.PI / 2
+  ) {
+    throw new Error(
+      `Invalid slopeRadians: must be a finite angle in (-π/2, π/2), received: ${slopeRadians}`
+    );
   }
   if (!input || !Number.isFinite(input.leftThrottle) || !Number.isFinite(input.rightThrottle)) {
     throw new Error("Invalid drivetrain input: leftThrottle and rightThrottle must be finite numbers.");
@@ -543,8 +556,10 @@ export function stepDrivetrainDynamics(
     const { surface: resolvedSurface, contactWorldPosition } =
       resolveWheelGroundSurface(config, currentState, wheel, surface, arena);
 
-    // Normal force and traction limit: F_trac_max = μ * F_N
-    const normalForceN = resolveWheelNormalForce(wheel, config, totalDrivenWheels);
+    // Normal force (scaled by cos θ on ramps) and traction limit: F_trac_max = μ * F_N
+    const slopeCos = slopeRadians === 0 ? 1 : Math.cos(slopeRadians);
+    const normalForceN =
+      resolveWheelNormalForce(wheel, config, totalDrivenWheels) * slopeCos;
     const frictionCoeff = resolveEffectiveStaticFriction(
       wheel.staticFrictionCoeff,
       resolvedSurface
@@ -607,9 +622,14 @@ export function stepDrivetrainDynamics(
     });
   }
 
-  // 3. Planar Rigid-Body Dynamics
-  // Longitudinal net force: F_net = F_left + F_right
+  // 3. Planar + Longitudinal Incline Rigid-Body Dynamics
+  // Longitudinal drive force + ramp grade gravity force: F_grade = -m * g * sin(θ)
   const netDriveForceN = leftTotalGroundForceN + rightTotalGroundForceN;
+  const gradeForceN =
+    slopeRadians === 0
+      ? 0
+      : -config.totalMassKg * STANDARD_GRAVITY_MPS2 * Math.sin(slopeRadians);
+  const netLongitudinalForceN = netDriveForceN + gradeForceN;
 
   // Yaw torque about vertical +Y axis:
   // Right wheels located at -w/2 (-Z) push forward (+X), creating positive torque (+Y, turning left).
@@ -618,7 +638,7 @@ export function stepDrivetrainDynamics(
   const netYawTorqueNm = halfTrackWidthM * (rightTotalGroundForceN - leftTotalGroundForceN);
 
   // Linear and angular accelerations
-  const longitudinalAccelerationMps2 = netDriveForceN / config.totalMassKg;
+  const longitudinalAccelerationMps2 = netLongitudinalForceN / config.totalMassKg;
   const angularAccelerationRadPerSec2 = netYawTorqueNm / config.yawInertiaKgM2;
 
   // 4. Semi-Implicit Euler Integration
@@ -770,7 +790,7 @@ export function stepDrivetrainDynamics(
     timestepSeconds: dt,
     leftDriveForceN: leftTotalGroundForceN,
     rightDriveForceN: rightTotalGroundForceN,
-    netLongitudinalForceN: netDriveForceN,
+    netLongitudinalForceN: netLongitudinalForceN,
     netYawTorqueNm,
     linearAccelerationMps2: longitudinalAccelerationMps2,
     angularAccelerationRadPerSec2,
@@ -778,6 +798,8 @@ export function stepDrivetrainDynamics(
     isTractionLimited: anyTractionLimited,
     leftThrottle,
     rightThrottle,
+    slopeRadians,
+    gradeForceN,
   };
 
   return {

@@ -36,17 +36,31 @@
  */
 
 import type {
+  BatteryCurrentWindowSample,
   BatteryDynamicsDiagnostics,
   BatterySimulationConfig,
   BatterySimulationOptions,
   CompiledElectricalRegulator,
+  DriverThermalRuntimeState,
   DrivetrainInput,
+  ElectricalSimulationProfile,
   MotorRuntimeElectricalState,
   MotorSimulationConfig,
   SimulationAssumption,
   SimulationRobotConfig,
   SimulationState,
 } from "../types/simulation.types";
+
+/**
+ * Standard default usable depth-of-discharge factor (80%) for LiPo/Li-ion packs
+ * to prevent irreversible cell degradation and preserve voltage stability under load.
+ */
+export const DEFAULT_USABLE_DOD_FACTOR = 0.8;
+
+/**
+ * Sliding-window duration in seconds for rolling average current runtime prediction.
+ */
+export const ROLLING_CURRENT_WINDOW_SECONDS = 30;
 
 /**
  * Standard default assumed internal resistance for multi-cell LiPo battery packs (25 mΩ).
@@ -299,6 +313,279 @@ export function estimateTotalDriveCurrent(
 export interface ElectricalRuntimeControl {
   readonly switchStates?: Readonly<Record<string, boolean>>;
   readonly trippedFuseIds?: readonly string[];
+  readonly driverDerateFactors?: Readonly<Record<string, number>>;
+}
+
+/**
+ * Resolves nominal and usable battery capacity (mAh) accounting for depth-of-discharge safety margin.
+ */
+export function resolveUsableBatteryCapacityMah(
+  battery: BatterySimulationConfig | null,
+  options?: BatterySimulationOptions
+): {
+  readonly nominalCapacityMah: number | null;
+  readonly usableCapacityMah: number | null;
+  readonly usableDoDFactor: number;
+} {
+  const rawDoD = options?.usableDoDFactor;
+  const usableDoDFactor =
+    rawDoD !== undefined && Number.isFinite(rawDoD) && rawDoD > 0 && rawDoD <= 1
+      ? rawDoD
+      : DEFAULT_USABLE_DOD_FACTOR;
+
+  const nominalCapacityMah =
+    battery?.capacityMah !== undefined &&
+    Number.isFinite(battery.capacityMah) &&
+    battery.capacityMah > 0
+      ? battery.capacityMah
+      : null;
+
+  const usableCapacityMah =
+    nominalCapacityMah !== null ? nominalCapacityMah * usableDoDFactor : null;
+
+  return {
+    nominalCapacityMah,
+    usableCapacityMah,
+    usableDoDFactor,
+  };
+}
+
+/**
+ * Integrates cumulative Coulomb discharge (Σ I · Δt) in mAh and computes remaining usable mAh.
+ */
+export function integrateBatteryCoulombCount(params: {
+  readonly currentDrawA: number;
+  readonly dtSeconds: number;
+  readonly prevMahConsumed: number;
+  readonly usableCapacityMah: number | null;
+}): {
+  readonly nextMahConsumed: number;
+  readonly remainingUsableMah: number | null;
+  readonly isDepleted: boolean;
+} {
+  const safeCurrentA =
+    Number.isFinite(params.currentDrawA) && params.currentDrawA > 0
+      ? params.currentDrawA
+      : 0;
+  const safeDt =
+    Number.isFinite(params.dtSeconds) && params.dtSeconds > 0
+      ? params.dtSeconds
+      : 0;
+  const prevMah =
+    Number.isFinite(params.prevMahConsumed) && params.prevMahConsumed >= 0
+      ? params.prevMahConsumed
+      : 0;
+
+  // 1 A · 1 s = (1000 / 3600) mAh = 1 / 3.6 mAh
+  const deltaMah = (safeCurrentA * safeDt) / 3.6;
+  const nextMahConsumed = prevMah + deltaMah;
+
+  if (params.usableCapacityMah === null) {
+    return {
+      nextMahConsumed,
+      remainingUsableMah: null,
+      isDepleted: false,
+    };
+  }
+
+  const remainingUsableMah = Math.max(
+    0,
+    params.usableCapacityMah - nextMahConsumed
+  );
+  return {
+    nextMahConsumed,
+    remainingUsableMah,
+    isDepleted: remainingUsableMah <= 1e-9,
+  };
+}
+
+const SLIDING_BUCKET_RESOLUTION_SEC = 0.25;
+
+/**
+ * Updates a 30-second sliding-window average current tracker using coalesced time buckets
+ * so length stays bounded (<= ~121 entries) across arbitrary-length sessions.
+ */
+export function advanceRollingCurrentWindow(
+  prevSamples: readonly BatteryCurrentWindowSample[] | undefined,
+  currentTimeSeconds: number,
+  dtSeconds: number,
+  currentDrawA: number,
+  windowSeconds = ROLLING_CURRENT_WINDOW_SECONDS
+): {
+  readonly samples: readonly BatteryCurrentWindowSample[];
+  readonly rollingAverageCurrentA: number;
+} {
+  const safeDt =
+    Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
+  const safeCurrent =
+    Number.isFinite(currentDrawA) && currentDrawA >= 0 ? currentDrawA : 0;
+  const endTime = Number.isFinite(currentTimeSeconds) ? currentTimeSeconds : 0;
+  const cutoffTime = endTime - Math.max(1, windowSeconds);
+
+  const nextSamples: BatteryCurrentWindowSample[] = [];
+  for (const s of prevSamples ?? []) {
+    if (s.endTimeSeconds >= cutoffTime && s.dtSeconds > 0) {
+      nextSamples.push(s);
+    }
+  }
+
+  if (safeDt > 0) {
+    const ampSeconds = safeCurrent * safeDt;
+    const last = nextSamples[nextSamples.length - 1];
+    if (last && last.dtSeconds + safeDt <= SLIDING_BUCKET_RESOLUTION_SEC) {
+      nextSamples[nextSamples.length - 1] = {
+        endTimeSeconds: endTime,
+        dtSeconds: last.dtSeconds + safeDt,
+        ampSeconds: last.ampSeconds + ampSeconds,
+      };
+    } else {
+      nextSamples.push({
+        endTimeSeconds: endTime,
+        dtSeconds: safeDt,
+        ampSeconds,
+      });
+    }
+  }
+
+  let totalDt = 0;
+  let totalAmpSec = 0;
+  for (const s of nextSamples) {
+    totalDt += s.dtSeconds;
+    totalAmpSec += s.ampSeconds;
+  }
+
+  return {
+    samples: nextSamples,
+    rollingAverageCurrentA: totalDt > 1e-6 ? totalAmpSec / totalDt : safeCurrent,
+  };
+}
+
+/**
+ * Estimates remaining operating time in minutes from remaining usable mAh and rolling average load current.
+ */
+export function estimateBatteryRuntimeMinutes(
+  remainingUsableMah: number | null,
+  averageCurrentA: number
+): number | null {
+  if (
+    remainingUsableMah === null ||
+    !Number.isFinite(remainingUsableMah) ||
+    !Number.isFinite(averageCurrentA) ||
+    averageCurrentA <= 1e-4
+  ) {
+    return null;
+  }
+  if (remainingUsableMah <= 0) {
+    return 0;
+  }
+  const remainingAh = remainingUsableMah / 1000;
+  return (remainingAh / averageCurrentA) * 60;
+}
+
+const ESC_THERMAL_HEATING_TAU_SECONDS = 8.0;
+const ESC_THERMAL_COOLING_TAU_SECONDS = 12.0;
+
+/**
+ * Integrates first-order I^2*R thermal accumulation per motor driver / ESC across physics timesteps.
+ * Returns normalized thermal ratio (1.0 = steady-state continuous limit), temperature proxy,
+ * and derating scale factor once sustained over-current heats past the thermal margin.
+ */
+export function updateDriverThermalStates(params: {
+  readonly profile: ElectricalSimulationProfile | null | undefined;
+  readonly perMotorStates: readonly MotorRuntimeElectricalState[] | undefined;
+  readonly prevThermalStates: readonly DriverThermalRuntimeState[] | undefined;
+  readonly dtSeconds: number;
+}): {
+  readonly thermalStates: readonly DriverThermalRuntimeState[];
+  readonly derateFactors: Readonly<Record<string, number>>;
+  readonly thermalWarnings: readonly string[];
+} {
+  const { profile, perMotorStates = [], prevThermalStates = [], dtSeconds } = params;
+  if (!profile || profile.mode !== "electrical-connected") {
+    return { thermalStates: [], derateFactors: {}, thermalWarnings: [] };
+  }
+
+  const prevByDriver = new Map(prevThermalStates.map((s) => [s.driverPartId, s]));
+  const driverAgg = new Map<
+    string,
+    { contA: number; peakA?: number; instA: number; stressA: number }
+  >();
+
+  for (const mp of profile.motorPaths) {
+    if (!mp.driverPartId) continue;
+    const contA = mp.driverContinuousCurrentA ?? mp.driverPeakCurrentA;
+    if (contA === undefined || contA <= 0) continue;
+
+    const mState = perMotorStates.find((m) => m.motorId === mp.motorId);
+    const actualA = mState?.currentDrawA ?? 0;
+    const demandedA = mState?.demandedCurrentA ?? actualA;
+    // Reflect thermal stress from sustained stall / overcurrent demand bounded by peak switch current
+    const stressCeiling =
+      mp.driverPeakCurrentA !== undefined && mp.driverPeakCurrentA > contA
+        ? mp.driverPeakCurrentA
+        : contA * 1.65;
+    const channelStressA = Math.min(stressCeiling, Math.max(actualA, demandedA));
+
+    const prevEntry = driverAgg.get(mp.driverPartId);
+    if (!prevEntry) {
+      driverAgg.set(mp.driverPartId, {
+        contA,
+        peakA: mp.driverPeakCurrentA,
+        instA: actualA,
+        stressA: channelStressA,
+      });
+    } else {
+      prevEntry.instA = Math.max(prevEntry.instA, actualA);
+      prevEntry.stressA = Math.max(prevEntry.stressA, channelStressA);
+    }
+  }
+
+  const thermalStates: DriverThermalRuntimeState[] = [];
+  const derateFactors: Record<string, number> = {};
+  const thermalWarnings: string[] = [];
+  const safeDt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
+
+  for (const [driverPartId, agg] of driverAgg.entries()) {
+    const prevQ = prevByDriver.get(driverPartId)?.thermalRatio ?? 0;
+    const targetQ = Math.pow(agg.stressA / agg.contA, 2);
+    const tau =
+      targetQ > prevQ
+        ? ESC_THERMAL_HEATING_TAU_SECONDS
+        : ESC_THERMAL_COOLING_TAU_SECONDS;
+    const alpha = safeDt > 0 ? 1 - Math.exp(-safeDt / tau) : 0;
+    const nextQ = Math.max(0, Math.min(2.5, prevQ + (targetQ - prevQ) * alpha));
+    const estimatedTempC = 25 + nextQ * 55;
+
+    let derateScaleFactor = 1.0;
+    let status: DriverThermalRuntimeState["status"] = "normal";
+
+    if (nextQ >= 1.25) {
+      status = "derated";
+      derateScaleFactor = Math.max(0.35, 1 - (nextQ - 1.25) * 0.65);
+      thermalWarnings.push(
+        `ESC/Driver "${driverPartId}" thermally derated (${estimatedTempC.toFixed(0)}°C est., ${(derateScaleFactor * 100).toFixed(0)}% cap)`
+      );
+    } else if (nextQ >= 1.05) {
+      status = "warning";
+      thermalWarnings.push(
+        `ESC/Driver "${driverPartId}" approaching thermal limit (${estimatedTempC.toFixed(0)}°C est.)`
+      );
+    }
+
+    derateFactors[driverPartId] = derateScaleFactor;
+    thermalStates.push({
+      driverPartId,
+      continuousCurrentA: agg.contA,
+      peakCurrentA: agg.peakA,
+      instantaneousCurrentA: agg.instA,
+      thermalRatio: nextQ,
+      estimatedTempC,
+      derateScaleFactor,
+      status,
+    });
+  }
+
+  return { thermalStates, derateFactors, thermalWarnings };
 }
 
 function resolveRegulatorStepVoltage(
@@ -393,8 +680,19 @@ export function calculateBatteryOperatingPoint(
         : [])
   );
 
-  // If cutoff has already latched and cutoff protection is active, remain shutdown
-  if (wasCutoff && enableCutoff) {
+  const { usableCapacityMah } = resolveUsableBatteryCapacityMah(
+    batteryConfig,
+    options
+  );
+  const isCoulombDepleted =
+    usableCapacityMah !== null &&
+    (state.mAhConsumed ?? 0) >= usableCapacityMah - 1e-9;
+
+  // If cutoff or DoD depletion has already triggered and protection is active, remain shutdown
+  if ((wasCutoff || isCoulombDepleted) && enableCutoff) {
+    const faultLabel = isCoulombDepleted
+      ? "Battery usable DoD capacity exhausted (80% DoD limit)"
+      : "Battery low-voltage cutoff latched";
     return {
       openCircuitVoltageV,
       terminalVoltageV: 0,
@@ -416,9 +714,9 @@ export function calculateBatteryOperatingPoint(
         currentDrawA: 0,
         torqueScaleFactor: 0,
         isCurrentLimited: false,
-        faultReason: "Battery low-voltage cutoff latched",
+        faultReason: faultLabel,
       })),
-      activeElectricalFaults: ["Battery low-voltage cutoff latched"],
+      activeElectricalFaults: [faultLabel],
       assumptions: [rAssumption],
     };
   }
@@ -653,11 +951,17 @@ export function calculateBatteryOperatingPoint(
           supplyVoltageV
         );
 
-        const driverLimitA =
+        const rawDriverLimitA =
           mPath.driverContinuousCurrentA ?? mPath.driverPeakCurrentA;
+        const thermalDerate =
+          mPath.driverPartId !== undefined
+            ? (electricalControl?.driverDerateFactors?.[mPath.driverPartId] ?? 1.0)
+            : 1.0;
+        const driverLimitA =
+          rawDriverLimitA !== undefined ? rawDriverLimitA * thermalDerate : undefined;
         let clampedMotorCurrentA = demandedCurrentA;
         let torqueScaleFactor = 1.0;
-        let isCurrentLimited = false;
+        let isCurrentLimited = thermalDerate < 1.0 - 1e-6;
 
         if (
           driverLimitA !== undefined &&
@@ -667,6 +971,8 @@ export function calculateBatteryOperatingPoint(
           clampedMotorCurrentA = driverLimitA;
           torqueScaleFactor = driverLimitA / demandedCurrentA;
           isCurrentLimited = true;
+        } else if (thermalDerate < 1.0 - 1e-6) {
+          torqueScaleFactor = thermalDerate;
         }
 
         rawDraftMotors.push({

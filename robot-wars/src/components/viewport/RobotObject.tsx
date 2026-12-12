@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { TransformControls, RoundedBox } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { Group } from "three";
@@ -47,6 +47,71 @@ type RobotObjectProps = {
   hasProceduralMembers?: boolean;
 };
 
+function FallbackPrimitiveMesh({
+  part,
+  boxExtents,
+  cylinderDimensions,
+  materialColor,
+}: {
+  readonly part: RobotPart;
+  readonly boxExtents: [number, number, number];
+  readonly cylinderDimensions: {
+    readonly radius: number;
+    readonly diameter: number;
+    readonly width: number;
+  };
+  readonly materialColor: string;
+}) {
+  if (part.geometry?.shape === "cylinder") {
+    return (
+      <mesh
+        rotation={
+          part.geometry.axis === "x"
+            ? [0, 0, Math.PI / 2]
+            : part.geometry.axis === "z"
+              ? [Math.PI / 2, 0, 0]
+              : [0, 0, 0]
+        }
+        castShadow
+        receiveShadow
+      >
+        <cylinderGeometry
+          args={[
+            cylinderDimensions.radius,
+            cylinderDimensions.radius,
+            cylinderDimensions.width,
+            32,
+          ]}
+        />
+        <meshStandardMaterial
+          color={materialColor}
+          metalness={0.55}
+          roughness={0.4}
+        />
+      </mesh>
+    );
+  }
+
+  if (part.type === "Front Bumper") {
+    return (
+      <RoundedBox args={boxExtents} radius={0.04} smoothness={3} castShadow receiveShadow>
+        <meshStandardMaterial color={materialColor} metalness={0.55} roughness={0.4} />
+      </RoundedBox>
+    );
+  }
+
+  return (
+    <mesh castShadow receiveShadow>
+      <boxGeometry args={boxExtents} />
+      <meshStandardMaterial
+        color={materialColor}
+        metalness={part.type === "Armor Plate" ? 0.8 : 0.55}
+        roughness={part.type === "Armor Plate" ? 0.3 : 0.4}
+      />
+    </mesh>
+  );
+}
+
 export default function RobotObject({
   part,
   selected,
@@ -66,49 +131,10 @@ export default function RobotObject({
 }: RobotObjectProps) {
   const groupRef = useRef<Group>(null);
   const isTransformingRef = useRef(false);
+  const isHoveredRef = useRef(false);
 
-  useLayoutEffect(() => {
-    const group = groupRef.current;
-    if (!group || isTransformingRef.current) return;
-
-    group.position.set(...part.position);
-    group.rotation.set(...(part.rotation ?? [0, 0, 0]));
-    group.scale.set(1, 1, 1);
-  }, [part.position, part.rotation, part.size, part.geometry]);
-
-  const boxExtents = getPartBoxExtents(part);
-  const cylinderDimensions = getPartCylinderDimensions(part);
-
-  const materialColor =
-    selected || highlighted ? "#fbbf24" : part.color;
-  useHardwareRegistryVersion();
-  const componentModule = hardwareRegistry.resolveForPart(part);
-
-  const geometry = (() => {
-    switch (part.type) {
-      case "Armor Plate":
-        return <boxGeometry args={boxExtents} />;
-
-      case "Front Bumper":
-        return (
-          <RoundedBox
-            args={boxExtents}
-            radius={0.04}
-            smoothness={3}
-          />
-        );
-
-      case "Wheel":
-        return null;
-
-      case "Motor":
-        return null;
-
-      case "Structural Block":
-      default:
-        return <boxGeometry args={boxExtents} />;
-    }
-  })();
+  const isSelectedOrHighlighted = selected || highlighted;
+  const fallbackColor = isSelectedOrHighlighted ? "#fbbf24" : part.color;
 
   const isFoundationStructural =
     part.id === "foundation-chassis" ||
@@ -119,6 +145,69 @@ export default function RobotObject({
   const isMovableComponent = !isFoundationStructural && !isLockedAttachedWheel;
   const isDirectInteractable =
     isMovableComponent && transformMode === "translate";
+
+  const useDirectComponentManipulator =
+    isMovableComponent &&
+    (transformMode === "translate" || transformMode === "rotate");
+
+  const allowGizmo = shouldAllowPartGizmo({
+    partId: part.id,
+    partType: part.type,
+    part,
+    selected,
+    transformMode,
+    attached,
+  });
+
+  const showTransformControls =
+    allowGizmo && transformMode !== "select" && !useDirectComponentManipulator;
+
+  // Release camera hover lock if direct interaction disables or unmounts mid-hover
+  useEffect(() => {
+    if (!isDirectInteractable && isHoveredRef.current) {
+      isHoveredRef.current = false;
+      onHoverInteractiveChange?.(false);
+    }
+  }, [isDirectInteractable, onHoverInteractiveChange]);
+
+  useEffect(() => {
+    return () => {
+      if (isHoveredRef.current) {
+        isHoveredRef.current = false;
+        onHoverInteractiveChange?.(false);
+      }
+    };
+  }, [onHoverInteractiveChange]);
+
+  // Reset transform drag flag if TransformControls unmounts mid-drag
+  useEffect(() => {
+    if (!showTransformControls && isTransformingRef.current) {
+      isTransformingRef.current = false;
+      onTransformEnd();
+    }
+  }, [showTransformControls, onTransformEnd]);
+
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (!group || isTransformingRef.current) return;
+
+    group.position.set(...part.position);
+    group.rotation.set(...(part.rotation ?? [0, 0, 0]));
+    group.scale.set(1, 1, 1);
+  }, [
+    part.position,
+    part.rotation,
+    part.size,
+    part.geometry,
+    transformMode,
+    showTransformControls,
+  ]);
+
+  const boxExtents = getPartBoxExtents(part);
+  const cylinderDimensions = getPartCylinderDimensions(part);
+
+  useHardwareRegistryVersion();
+  const componentModule = hardwareRegistry.resolveForPart(part);
   const handleDirectPointerDown = onComponentPointerDown ?? onMotorPointerDown;
 
   const robotMesh = (
@@ -128,6 +217,7 @@ export default function RobotObject({
         isDirectInteractable
           ? (event) => {
               event.stopPropagation();
+              isHoveredRef.current = true;
               onHoverInteractiveChange?.(true);
             }
           : undefined
@@ -135,6 +225,7 @@ export default function RobotObject({
       onPointerOut={
         isDirectInteractable
           ? () => {
+              isHoveredRef.current = false;
               onHoverInteractiveChange?.(false);
             }
           : undefined
@@ -150,7 +241,10 @@ export default function RobotObject({
       }
       onClick={(event) => {
         event.stopPropagation();
-        if (isFoundationStructural && (suppressChassisClick || transformMode !== "select")) {
+        if (
+          isFoundationStructural &&
+          (suppressChassisClick || transformMode !== "select")
+        ) {
           return;
         }
         onSelect();
@@ -166,7 +260,7 @@ export default function RobotObject({
           assetId={part.meshAssetId}
           meshTransform={part.meshTransform}
           color={part.color}
-          selected={selected || highlighted}
+          selected={isSelectedOrHighlighted}
           collisionConfig={part.collisionConfig}
           showCollisionOverlay={selected}
           customInterfaces={part.customMountingInterfaces}
@@ -175,8 +269,8 @@ export default function RobotObject({
       ) : part.id === "foundation-top-plate" ? (
         <TopPlateModel
           size={boxExtents}
-          color={materialColor}
-          selected={selected || highlighted}
+          color={part.color}
+          selected={isSelectedOrHighlighted}
         />
       ) : componentModule ? (
         <componentModule.Graphics
@@ -189,8 +283,8 @@ export default function RobotObject({
                 ]
               : boxExtents
           }
-          color={part.type === "Wheel" ? materialColor : part.color}
-          selected={selected || highlighted}
+          color={part.color}
+          selected={isSelectedOrHighlighted}
           part={part}
           specs={componentModule.specs}
           proceduralDatumOnly={
@@ -201,7 +295,7 @@ export default function RobotObject({
         <ChassisBaseGraphics
           size={boxExtents}
           color={part.color}
-          selected={selected || highlighted}
+          selected={isSelectedOrHighlighted}
           proceduralDatumOnly={hasProceduralMembers}
           mountingPatterns={part.mountingPatterns}
         />
@@ -209,82 +303,33 @@ export default function RobotObject({
         <DcGearMotorGraphics
           size={boxExtents}
           housingColor={part.color}
-          selected={selected || highlighted}
+          selected={isSelectedOrHighlighted}
         />
       ) : part.electricalCatalogueId ? (
         <GenericElectronicModuleGraphics
           size={boxExtents}
-          color={materialColor}
-          selected={selected || highlighted}
+          color={part.color}
+          selected={isSelectedOrHighlighted}
         />
       ) : part.type === "Wheel" ? (
         <WheelBaseGraphics
           radius={cylinderDimensions.radius}
           width={cylinderDimensions.width}
-          color={materialColor}
-          selected={selected || highlighted}
+          color={part.color}
+          selected={isSelectedOrHighlighted}
         />
-      ) : part.geometry?.shape === "cylinder" ? (
-        <mesh
-          rotation={
-            part.geometry.axis === "x"
-              ? [0, 0, Math.PI / 2]
-              : part.geometry.axis === "z"
-                ? [Math.PI / 2, 0, 0]
-                : [0, 0, 0]
-          }
-          castShadow
-          receiveShadow
-        >
-          <cylinderGeometry
-            args={[
-              cylinderDimensions.radius,
-              cylinderDimensions.radius,
-              cylinderDimensions.width,
-              32,
-            ]}
-          />
-          <meshStandardMaterial
-            color={materialColor}
-            metalness={0.55}
-            roughness={0.4}
-          />
-        </mesh>
       ) : (
-        <mesh
-          rotation={[0, 0, 0]}
-          castShadow
-          receiveShadow
-        >
-          {geometry}
-          <meshStandardMaterial
-            color={materialColor}
-            metalness={part.type === "Armor Plate" ? 0.8 : 0.55}
-            roughness={part.type === "Armor Plate" ? 0.3 : 0.4}
-          />
-        </mesh>
+        <FallbackPrimitiveMesh
+          part={part}
+          boxExtents={boxExtents}
+          cylinderDimensions={cylinderDimensions}
+          materialColor={fallbackColor}
+        />
       )}
     </group>
   );
 
-  const useDirectComponentManipulator =
-    isMovableComponent &&
-    (transformMode === "translate" || transformMode === "rotate");
-
-  const allowGizmo = shouldAllowPartGizmo({
-    partId: part.id,
-    partType: part.type,
-    part,
-    selected,
-    transformMode,
-    attached,
-  });
-
-  if (
-    !allowGizmo ||
-    transformMode === "select" ||
-    useDirectComponentManipulator
-  ) {
+  if (!showTransformControls) {
     return robotMesh;
   }
 
@@ -297,7 +342,6 @@ export default function RobotObject({
       }}
       onMouseUp={() => {
         const group = groupRef.current;
-
         if (!group) return;
 
         const releasedPosition: [number, number, number] = [
@@ -336,6 +380,12 @@ export default function RobotObject({
                 ? rawScaledSize[0]
                 : rawScaledSize[1];
             scaledSize = [nextDiam, rawScaledSize[2], nextDiam];
+          } else {
+            const nextDiam =
+              Math.abs(group.scale.x - 1) >= Math.abs(group.scale.z - 1)
+                ? rawScaledSize[0]
+                : rawScaledSize[2];
+            scaledSize = [nextDiam, rawScaledSize[1], nextDiam];
           }
         }
 

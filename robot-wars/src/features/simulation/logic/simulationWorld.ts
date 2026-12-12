@@ -38,7 +38,13 @@ import type {
 import type {
   EncoderAccumulatorState,
   RobotSensorsSnapshot,
+  SensorDescriptor,
 } from "../../programming/types/sensor.types";
+import {
+  simulateDistanceSensor,
+  simulateIrProximitySensor,
+} from "../../programming/logic/sensorSimulation";
+import { DEFAULT_IR_THRESHOLD_METERS } from "../../../hardware/shared/sensorMath";
 import type {
   DrivetrainConfiguration,
   FoundationConfig,
@@ -58,15 +64,23 @@ import type {
   SimulationState,
 } from "../types/simulation.types";
 import type {
+  ArenaOperationalState,
+  BatteryHealthBand,
+  RobotDiegeticTelemetry,
+  SensorBeamSnapshot,
   SimulationArenaPreset,
   SimulationCollisionSnapshot,
   SimulationDriveControls,
+  SimulationFrameSnapshot,
+  SimulationImpactEvent,
   SimulationLifecycleStatus,
   SimulationRenderPose,
   SimulationTelemetrySnapshot,
+  SimulationWaypointMarker,
   SimulationWorldDiagnostics,
   SimulationWorldInitResult,
   SimulationWorldOptions,
+  WheelContactTelemetry,
 } from "../types/simulationWorld.types";
 import {
   createRectangularArena,
@@ -84,6 +98,7 @@ import {
 import { compileSimulationConfig } from "./simulationConfigCompiler";
 import {
   advanceSimulation,
+  buildDriverDerateMap,
   buildUpdatedElectricalState,
   createInitialRunnerState,
   DEFAULT_FIXED_TIMESTEP_SECONDS,
@@ -92,13 +107,25 @@ import {
   setSimulationSwitchState,
   stepSimulationFixed,
 } from "./simulationRunner";
-import { calculateBatteryOperatingPoint } from "./batteryDynamics";
+import {
+  calculateBatteryOperatingPoint,
+  estimateBatteryRuntimeMinutes,
+  resolveUsableBatteryCapacityMah,
+} from "./batteryDynamics";
 
 /**
  * Default maximum frame delta passed into advanceSimulation per render tick (100 ms)
  * to avoid spiral-of-death catchup bursts after browser tab switching.
  */
 export const DEFAULT_MAX_FRAME_DELTA_SECONDS = 0.1;
+
+/**
+ * Maximum fixed-rate simulation snapshots stored for rewind & ghost comparison (~15s at 60Hz).
+ */
+export const DEFAULT_MAX_FRAME_HISTORY = 900;
+
+const SNAPSHOT_MIN_INTERVAL_SECONDS = 1 / 60;
+const RAD_PER_SEC_TO_RPM = 60 / (Math.PI * 2);
 
 /**
  * Neutral zero-input drive control state.
@@ -322,6 +349,173 @@ export function buildTelemetrySnapshot(
   };
 }
 
+function deriveBatteryHealthBand(
+  telemetry: SimulationTelemetrySnapshot,
+  robotConfig: SimulationRobotConfig
+): BatteryHealthBand {
+  if (telemetry.isBatteryCutoff) {
+    return "cutoff";
+  }
+  const nominalV = robotConfig.battery?.nominalVoltageV ?? 11.1;
+  const cutoffV = robotConfig.battery?.cutoffVoltageV ?? nominalV * 0.78;
+  const spanV = Math.max(0.5, nominalV - cutoffV);
+  const ratio = (telemetry.batteryTerminalVoltageV - cutoffV) / spanV;
+  if (ratio <= 0.18) {
+    return "critical";
+  }
+  if (ratio <= 0.4) {
+    return "low";
+  }
+  return "good";
+}
+
+function buildWheelContactsForSnapshot(
+  robotConfig: SimulationRobotConfig,
+  state: SimulationState
+): readonly WheelContactTelemetry[] {
+  const cosH = Math.cos(state.headingRadians);
+  const sinH = Math.sin(state.headingRadians);
+  const halfTrack = Math.max(0.08, robotConfig.trackWidthM / 2);
+  const normalLoadMap = new Map<string, number>();
+  for (const loadEntry of robotConfig.normalLoads?.perWheelLoads ?? []) {
+    normalLoadMap.set(loadEntry.wheelId, loadEntry.normalForceN);
+  }
+
+  return robotConfig.wheels.map((wheel) => {
+    const isLeft = wheel.side === "left";
+    const localX = wheel.localPosition?.x ?? 0;
+    const localZ = wheel.localPosition?.z ?? (isLeft ? halfTrack : -halfTrack);
+    const worldX = state.xMeters + localX * cosH - localZ * sinH;
+    const worldZ = state.zMeters + localX * sinH + localZ * cosH;
+    return {
+      wheelId: wheel.wheelId,
+      side: isLeft ? "left" : "right",
+      radiusM: wheel.radiusM,
+      widthM: wheel.widthM ?? Math.max(0.02, wheel.radiusM * 0.45),
+      localX,
+      localZ,
+      worldX,
+      worldZ,
+      slipRatio: isLeft ? state.leftSlipRatio : state.rightSlipRatio,
+      angularVelocityRadPerSec: isLeft
+        ? state.leftWheelAngularVelocityRadPerSec
+        : state.rightWheelAngularVelocityRadPerSec,
+      linearSurfaceSpeedMps: isLeft
+        ? state.leftWheelLinearSurfaceSpeedMps
+        : state.rightWheelLinearSurfaceSpeedMps,
+      normalLoadN:
+        normalLoadMap.get(wheel.wheelId) ?? wheel.normalLoadN ?? 0,
+    };
+  });
+}
+
+function buildSensorBeamsForSnapshot(params: {
+  readonly descriptors: readonly SensorDescriptor[];
+  readonly simState: SimulationState;
+  readonly arena: ArenaConfig;
+}): readonly SensorBeamSnapshot[] {
+  const { descriptors, simState, arena } = params;
+  const beams: SensorBeamSnapshot[] = [];
+
+  for (const desc of descriptors) {
+    if (
+      desc.sensorKind !== "ultrasonic" &&
+      desc.sensorKind !== "tof-distance" &&
+      desc.sensorKind !== "ir-proximity"
+    ) {
+      continue;
+    }
+
+    if (desc.sensorKind === "ir-proximity") {
+      const reading = simulateIrProximitySensor({
+        descriptors,
+        simState,
+        arena,
+        sensorId: desc.sensorId,
+      });
+      const threshold = reading.data?.thresholdMeters ?? DEFAULT_IR_THRESHOLD_METERS;
+      beams.push({
+        sensorId: desc.sensorId,
+        name: desc.name,
+        kind: "ir-proximity",
+        localOrigin: desc.localMountOffset,
+        localYawOffsetRadians: desc.mountYawOffsetRadians,
+        coneHalfAngleRadians: 0.18,
+        minRangeMeters: 0.01,
+        maxRangeMeters: Math.max(threshold * 2.2, 0.8),
+        measuredDistanceMeters: reading.data?.distanceMeters ?? null,
+        thresholdMeters: threshold,
+        detected: Boolean(reading.data?.detected),
+        inRange: Boolean(reading.data?.detected),
+        availability: desc.availability,
+        hitBarrierId: reading.data?.hitBarrierId ?? null,
+      });
+      continue;
+    }
+
+    const reading = simulateDistanceSensor({
+      descriptors,
+      simState,
+      arena,
+      sensorId: desc.sensorId,
+    });
+    const isTof = desc.sensorKind === "tof-distance";
+    beams.push({
+      sensorId: desc.sensorId,
+      name: desc.name,
+      kind: isTof ? "tof-distance" : "ultrasonic",
+      localOrigin: desc.localMountOffset,
+      localYawOffsetRadians: desc.mountYawOffsetRadians,
+      coneHalfAngleRadians: isTof ? 0.1 : 0.26,
+      minRangeMeters: reading.data?.minRangeMeters ?? (isTof ? 0.03 : 0.02),
+      maxRangeMeters: reading.data?.maxRangeMeters ?? (isTof ? 2.0 : 4.0),
+      measuredDistanceMeters:
+        reading.data?.inRange === true ? reading.data.distanceMeters : null,
+      thresholdMeters: isTof ? 0.35 : 0.45,
+      detected: Boolean(reading.data?.inRange && reading.data.distanceMeters <= 0.45),
+      inRange: Boolean(reading.data?.inRange),
+      availability: desc.availability,
+      hitBarrierId: reading.data?.hitBarrierId ?? null,
+    });
+  }
+
+  return beams;
+}
+
+function buildImpactEventFromCollision(
+  state: SimulationState,
+  collisionResponse?: CollisionResponseResult
+): SimulationImpactEvent | null {
+  if (
+    !collisionResponse ||
+    !collisionResponse.hasCollisions ||
+    collisionResponse.totalNormalImpulseNs <= 0 ||
+    collisionResponse.contacts.length === 0
+  ) {
+    return null;
+  }
+
+  let strongest = collisionResponse.contacts[0];
+  for (let i = 1; i < collisionResponse.contacts.length; i++) {
+    if (collisionResponse.contacts[i].normalImpulseNs > strongest.normalImpulseNs) {
+      strongest = collisionResponse.contacts[i];
+    }
+  }
+
+  return {
+    stepCount: state.stepCount,
+    timeSeconds: state.timeSeconds,
+    worldX: strongest.contactPoint.x,
+    worldZ: strongest.contactPoint.z,
+    normalX: strongest.normal.x,
+    normalZ: strongest.normal.z,
+    normalImpulseNs: collisionResponse.totalNormalImpulseNs,
+    barrierIds: Array.from(
+      new Set(collisionResponse.contacts.map((contact) => contact.barrierId))
+    ),
+  };
+}
+
 function validateCompiledRobotConfigForWorld(config: SimulationRobotConfig): string[] {
   const errors: string[] = [];
   if (!config || typeof config !== "object") {
@@ -373,6 +567,19 @@ export class SimulationWorld {
   private readonly baseParts: readonly RobotPart[];
   private readonly electricalConnections: readonly ElectricalConnection[];
   private pausedByWorld = false;
+  private timeScale = 1;
+  private plannedWaypoints: readonly SimulationWaypointMarker[] = [];
+  private latestImpactEvent: SimulationImpactEvent | null = null;
+  private frameHistory: {
+    readonly snapshot: SimulationFrameSnapshot;
+    readonly runnerState: SimulationRunnerState;
+    readonly encoderAccumulator: EncoderAccumulatorState;
+    readonly collision: SimulationCollisionSnapshot;
+    readonly impactEvent: SimulationImpactEvent | null;
+  }[] = [];
+  private activeHistoryIndex = 0;
+  private nextFrameId = 0;
+  private baselineReplay: SimulationFrameSnapshot[] = [];
   private encoderAccumulator: EncoderAccumulatorState = {
     leftRadians: 0,
     rightRadians: 0,
@@ -460,6 +667,7 @@ export class SimulationWorld {
       simState: this.runnerState.simulationState,
       encoderAccumulator: this.encoderAccumulator,
     });
+    this.recordHistorySnapshot(true, true);
   }
 
   private syncRuntimeElectricalContext(): void {
@@ -666,6 +874,289 @@ export class SimulationWorld {
       this.latestCollision,
       this.runnerState.electricalState
     );
+  }
+
+  getTimeScale(): number {
+    return this.timeScale;
+  }
+
+  setTimeScale(scale: number): void {
+    if (!Number.isFinite(scale) || scale <= 0) {
+      return;
+    }
+    this.timeScale = Math.max(0.05, Math.min(4, scale));
+    this.notify();
+  }
+
+  setPlannedWaypoints(waypoints: readonly SimulationWaypointMarker[]): void {
+    this.plannedWaypoints = waypoints.map((wp) => ({
+      xMeters: wp.xMeters,
+      zMeters: wp.zMeters,
+    }));
+    this.notify();
+  }
+
+  getPlannedWaypoints(): readonly SimulationWaypointMarker[] {
+    return this.plannedWaypoints;
+  }
+
+  getLatestImpactEvent(): SimulationImpactEvent | null {
+    return this.latestImpactEvent;
+  }
+
+  private buildFrameSnapshot(frameIndex: number): SimulationFrameSnapshot {
+    const state = this.runnerState.simulationState;
+    const telemetry = this.getTelemetrySnapshot();
+    const ctrlState = this.controlController.getState();
+    const electricalState = this.runnerState.electricalState;
+    const sensors = this.controlController.readSensorsSnapshot();
+    const descriptors = sensors?.installedSensors ?? [];
+
+    const autonomousMode =
+      ctrlState.controlSource !== "manual" &&
+      (ctrlState.programStatus === "running" ||
+        this.controlController.hasActiveMotion() ||
+        this.controlController.hasActiveNavigation());
+
+    const wiringFault =
+      (electricalState?.activeFaults.length ?? 0) > 0 ||
+      (electricalState?.trippedFuseIds.length ?? 0) > 0;
+
+    const motorStall =
+      (Math.abs(this.activeInput.leftThrottle) > 0.25 &&
+        Math.abs(state.leftWheelAngularVelocityRadPerSec) < 0.35) ||
+      (Math.abs(this.activeInput.rightThrottle) > 0.25 &&
+        Math.abs(state.rightWheelAngularVelocityRadPerSec) < 0.35) ||
+      Boolean(electricalState?.motorStates.some((m) => m.isCurrentLimited));
+
+    const diegetic: RobotDiegeticTelemetry = {
+      batteryHealth: deriveBatteryHealthBand(telemetry, this.robotConfig),
+      autonomousMode,
+      motorStall,
+      wiringFault,
+      isStopped:
+        this.lifecycleStatus !== "running" ||
+        (Math.abs(state.longitudinalVelocityMps) < 0.03 &&
+          Math.abs(state.yawRateRadPerSec) < 0.05),
+    };
+
+    const arenaOperationalState: ArenaOperationalState =
+      this.lifecycleStatus === "error" ||
+      diegetic.wiringFault ||
+      diegetic.batteryHealth === "cutoff"
+        ? "fault"
+        : this.lifecycleStatus === "running"
+          ? "running"
+          : this.lifecycleStatus === "paused" || ctrlState.programStatus === "paused"
+            ? "armed"
+            : "idle";
+
+    const activeNavWaypoints = ctrlState.navigation?.waypoints;
+    const plannedWaypoints: readonly SimulationWaypointMarker[] =
+      activeNavWaypoints && activeNavWaypoints.length > 0
+        ? activeNavWaypoints.map((wp) => ({ xMeters: wp.xMeters, zMeters: wp.zMeters }))
+        : this.plannedWaypoints;
+
+    const { usableCapacityMah } = resolveUsableBatteryCapacityMah(
+      this.robotConfig.battery,
+      this.runnerOptions.battery
+    );
+    const mAhConsumed = state.mAhConsumed ?? 0;
+    const remainingUsableMah =
+      state.remainingUsableMah !== undefined
+        ? state.remainingUsableMah
+        : usableCapacityMah !== null
+          ? Math.max(0, usableCapacityMah - mAhConsumed)
+          : null;
+    const rollingAverageCurrentA =
+      state.rollingAverageCurrentA ?? telemetry.totalCurrentDrawA;
+    const estimatedMinutesRemaining =
+      state.estimatedMinutesRemaining !== undefined
+        ? state.estimatedMinutesRemaining
+        : estimateBatteryRuntimeMinutes(remainingUsableMah, rollingAverageCurrentA);
+
+    return {
+      frameIndex,
+      timeSeconds: state.timeSeconds,
+      stepCount: state.stepCount,
+      pose: this.getRenderPose(),
+      telemetry,
+      leftWheelAngularVelocityRadPerSec: state.leftWheelAngularVelocityRadPerSec,
+      rightWheelAngularVelocityRadPerSec: state.rightWheelAngularVelocityRadPerSec,
+      leftWheelRpm: state.leftWheelAngularVelocityRadPerSec * RAD_PER_SEC_TO_RPM,
+      rightWheelRpm: state.rightWheelAngularVelocityRadPerSec * RAD_PER_SEC_TO_RPM,
+      wheelContacts: buildWheelContactsForSnapshot(this.robotConfig, state),
+      sensorBeams: buildSensorBeamsForSnapshot({
+        descriptors,
+        simState: state,
+        arena: this.arena,
+      }),
+      diegetic,
+      arenaOperationalState,
+      plannedWaypoints,
+      impactEvent: this.latestImpactEvent,
+      mAhConsumed,
+      usableCapacityMah,
+      remainingUsableMah,
+      rollingAverageCurrentA,
+      estimatedMinutesRemaining,
+      driverThermalStates: electricalState?.driverThermalStates ?? [],
+    };
+  }
+
+  private recordHistorySnapshot(force = false, clearExisting = false): void {
+    if (clearExisting) {
+      this.frameHistory = [];
+      this.activeHistoryIndex = 0;
+      this.nextFrameId = 0;
+    } else if (
+      this.frameHistory.length > 0 &&
+      this.activeHistoryIndex < this.frameHistory.length - 1
+    ) {
+      this.frameHistory = this.frameHistory.slice(0, this.activeHistoryIndex + 1);
+    }
+
+    const simTime = this.runnerState.simulationState.timeSeconds;
+    const lastEntry =
+      this.frameHistory.length > 0
+        ? this.frameHistory[this.frameHistory.length - 1]
+        : null;
+
+    if (
+      !force &&
+      !this.latestImpactEvent &&
+      lastEntry &&
+      simTime - lastEntry.snapshot.timeSeconds < SNAPSHOT_MIN_INTERVAL_SECONDS - 1e-6
+    ) {
+      return;
+    }
+
+    const snapshot = this.buildFrameSnapshot(this.nextFrameId++);
+    this.frameHistory.push({
+      snapshot,
+      runnerState: this.runnerState,
+      encoderAccumulator: { ...this.encoderAccumulator },
+      collision: this.latestCollision,
+      impactEvent: this.latestImpactEvent,
+    });
+
+    if (this.frameHistory.length > DEFAULT_MAX_FRAME_HISTORY) {
+      this.frameHistory.shift();
+    }
+    this.activeHistoryIndex = this.frameHistory.length - 1;
+  }
+
+  getLatestFrameSnapshot(): SimulationFrameSnapshot {
+    return this.buildFrameSnapshot(this.nextFrameId);
+  }
+
+  getFrameHistory(): readonly SimulationFrameSnapshot[] {
+    return this.frameHistory.map((entry) => entry.snapshot);
+  }
+
+  getActiveHistoryIndex(): number {
+    return this.activeHistoryIndex;
+  }
+
+  seekToHistoryFrame(historyArrayIndex: number): SimulationFrameSnapshot | null {
+    if (this.frameHistory.length === 0 || !Number.isFinite(historyArrayIndex)) {
+      return null;
+    }
+    const clampedIndex = Math.max(
+      0,
+      Math.min(this.frameHistory.length - 1, Math.trunc(historyArrayIndex))
+    );
+    const entry = this.frameHistory[clampedIndex];
+    if (!entry) {
+      return null;
+    }
+
+    if (this.lifecycleStatus === "running") {
+      if (this.controlController.getState().programStatus === "running") {
+        this.controlController.pauseProgram();
+        this.pausedByWorld = true;
+      } else {
+        this.pausedByWorld = false;
+      }
+      this.clearInputs();
+      this.lifecycleStatus = "paused";
+    }
+
+    this.runnerState = entry.runnerState;
+    this.encoderAccumulator = { ...entry.encoderAccumulator };
+    this.latestCollision = entry.collision;
+    this.latestImpactEvent = entry.impactEvent;
+    this.activeHistoryIndex = clampedIndex;
+
+    this.controlController.updateSensorContext({
+      arena: this.arena,
+      simState: this.runnerState.simulationState,
+      encoderAccumulator: this.encoderAccumulator,
+    });
+    this.syncRuntimeElectricalContext();
+    this.notify();
+    return entry.snapshot;
+  }
+
+  rewindSeconds(seconds = 10): SimulationFrameSnapshot | null {
+    if (this.frameHistory.length === 0) {
+      return null;
+    }
+    const currentEntry = this.frameHistory[this.activeHistoryIndex] ?? this.frameHistory[this.frameHistory.length - 1];
+    const targetTime = Math.max(
+      this.frameHistory[0].snapshot.timeSeconds,
+      currentEntry.snapshot.timeSeconds - Math.max(0, seconds)
+    );
+    let bestIndex = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i <= this.activeHistoryIndex && i < this.frameHistory.length; i++) {
+      const diff = Math.abs(this.frameHistory[i].snapshot.timeSeconds - targetTime);
+      if (diff <= bestDiff) {
+        bestDiff = diff;
+        bestIndex = i;
+      }
+    }
+    return this.seekToHistoryFrame(bestIndex);
+  }
+
+  saveBaselineRun(): readonly SimulationFrameSnapshot[] {
+    this.baselineReplay = this.frameHistory.map((entry) => entry.snapshot);
+    this.notify();
+    return this.baselineReplay;
+  }
+
+  clearBaselineRun(): void {
+    this.baselineReplay = [];
+    this.notify();
+  }
+
+  getBaselineReplayFrames(): readonly SimulationFrameSnapshot[] {
+    return this.baselineReplay;
+  }
+
+  getBaselineFrameAtTime(timeSeconds: number): SimulationFrameSnapshot | null {
+    const frames = this.baselineReplay;
+    if (frames.length === 0 || !Number.isFinite(timeSeconds)) {
+      return null;
+    }
+    if (timeSeconds <= frames[0].timeSeconds) {
+      return frames[0];
+    }
+    const lastIdx = frames.length - 1;
+    if (timeSeconds >= frames[lastIdx].timeSeconds) {
+      return frames[lastIdx];
+    }
+    let lo = 0;
+    let hi = lastIdx;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (frames[mid].timeSeconds < timeSeconds) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return frames[lo];
   }
 
   getElectricalState(): RuntimeElectricalState | undefined {
@@ -1218,8 +1709,10 @@ export class SimulationWorld {
     this.controlController.resetLocalization();
     this.latestCollision = EMPTY_COLLISION_SNAPSHOT;
     this.latestStepDiagnostics = null;
+    this.latestImpactEvent = null;
     this.lastError = null;
     this.lifecycleStatus = "ready";
+    this.recordHistorySnapshot(true, true);
     this.notify();
   }
 
@@ -1320,6 +1813,11 @@ export class SimulationWorld {
       this.latestCollision = buildCollisionSnapshot(
         collidingStep?.collisionResponse ?? lastStep.collisionResponse
       );
+      this.latestImpactEvent = buildImpactEventFromCollision(
+        lastStep.state,
+        collidingStep?.collisionResponse ?? lastStep.collisionResponse
+      );
+      this.recordHistorySnapshot(Boolean(this.latestImpactEvent), false);
       return;
     }
 
@@ -1364,7 +1862,8 @@ export class SimulationWorld {
       return null;
     }
 
-    const clampedDelta = Math.min(frameDeltaSeconds, this.maxFrameDeltaSeconds);
+    const clampedDelta =
+      Math.min(frameDeltaSeconds, this.maxFrameDeltaSeconds) * this.timeScale;
 
     try {
       const ctrlState = this.controlController.getState();
@@ -1414,6 +1913,9 @@ export class SimulationWorld {
           ? {
               switchStates: this.runnerState.electricalState.switchStates,
               trippedFuseIds: this.runnerState.electricalState.trippedFuseIds,
+              driverDerateFactors: buildDriverDerateMap(
+                this.runnerState.electricalState.driverThermalStates
+              ),
             }
           : undefined;
         const stepRes = stepSimulationFixed(
@@ -1423,7 +1925,11 @@ export class SimulationWorld {
           fixedTimestep,
           this.runnerOptions,
           this.runnerState.isCutoff,
-          elecControl
+          elecControl,
+          {
+            rollingCurrentSamples: this.runnerState.rollingCurrentSamples,
+            driverThermalStates: this.runnerState.electricalState?.driverThermalStates,
+          }
         );
 
         latestBatteryDiag = stepRes.batteryDiagnostics;
@@ -1438,6 +1944,7 @@ export class SimulationWorld {
           totalSimulatedTimeSeconds:
             this.runnerState.totalSimulatedTimeSeconds + fixedTimestep,
           totalPhysicsSteps: this.runnerState.totalPhysicsSteps + 1,
+          rollingCurrentSamples: stepRes.rollingCurrentSamples,
           ...(updatedElec && { electricalState: updatedElec }),
         };
         stepDiagnostics.push(stepRes.diagnostics);

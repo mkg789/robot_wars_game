@@ -3,10 +3,13 @@ import { resolvePartElectricalSpec } from "../../features/electrical/logic/elect
 import { handleTabListKeyDown } from "../../features/robot-builder/logic/uiAccessibility";
 import type { AssemblyValidationReport } from "../../features/robot-builder/logic/assemblyValidation";
 import type {
+  ElectricalComponentSpec,
   ElectricalConnection,
+  ElectricalConnectionKind,
   ElectricalConnectorSpec,
   ElectricalDiagnostic,
   ElectricalDiagnosticSeverity,
+  ElectricalSignalType,
 } from "../../features/electrical/types/electrical.types";
 import type {
   AttachmentInterface,
@@ -161,6 +164,75 @@ const ELECTRICAL_RIGHT_TABS = [
   "guide",
 ] as const;
 
+const BUS_PROTOCOLS: ReadonlySet<ElectricalSignalType> = new Set([
+  "i2c",
+  "spi",
+  "can",
+  "uart",
+]);
+
+function inferPortConnectionDefaults(
+  srcSpec: ElectricalComponentSpec | null,
+  srcIfaceId: string,
+  dstSpec?: ElectricalComponentSpec | null,
+  dstIfaceId?: string
+): {
+  connectionType: ElectricalConnectionKind;
+  signalProtocol: string;
+} {
+  const srcIface = srcSpec?.interfaces.find((i) => i.interfaceId === srcIfaceId);
+  const dstIface = dstSpec?.interfaces.find((i) => i.interfaceId === dstIfaceId);
+
+  if (srcIface?.role === "ground" || dstIface?.role === "ground") {
+    return { connectionType: "ground", signalProtocol: "" };
+  }
+  if (
+    srcIface?.role.startsWith("power") ||
+    dstIface?.role.startsWith("power")
+  ) {
+    return { connectionType: "power", signalProtocol: "" };
+  }
+
+  const srcSigs = srcIface?.supportedSignals ?? [];
+  const dstSigs = dstIface?.supportedSignals ?? [];
+  const shared =
+    srcSigs.length > 0 && dstSigs.length > 0
+      ? srcSigs.filter((s) => dstSigs.includes(s))
+      : [];
+  const signals =
+    shared.length > 0
+      ? shared
+      : srcSigs.length > 0
+        ? srcSigs
+        : dstSigs;
+
+  const autoProtocol = shared.length === 1 ? shared[0] : "";
+
+  if (signals.some((s) => BUS_PROTOCOLS.has(s))) {
+    return { connectionType: "bus", signalProtocol: autoProtocol };
+  }
+  if (signals.includes("pwm")) {
+    return { connectionType: "pwm", signalProtocol: autoProtocol };
+  }
+  return { connectionType: "signal", signalProtocol: autoProtocol };
+}
+
+function formatRailVoltage(voltageV?: {
+  readonly minV?: number;
+  readonly maxV?: number;
+}): string {
+  if (!voltageV) return "Voltage unknown";
+  const { minV, maxV } = voltageV;
+  if (
+    minV !== undefined &&
+    maxV !== undefined &&
+    Math.abs(maxV - minV) < 1e-6
+  ) {
+    return `${minV}V`;
+  }
+  return `${minV ?? "?"}–${maxV ?? "?"}V`;
+}
+
 export default function ElectricalWorkspaceView({
   parts,
   connections,
@@ -230,30 +302,79 @@ export default function ElectricalWorkspaceView({
   const [draftSourcePort, setDraftSourcePort] =
     useState<DraftPinSelection | null>(null);
 
-  const electricalParts = useMemo(
-    () => parts.filter((p) => Boolean(resolvePartElectricalSpec(p))),
+  const partsById = useMemo(
+    () => new Map(parts.map((part) => [part.id, part])),
     [parts]
   );
 
+  const electricalSpecsByPartId = useMemo(() => {
+    const map = new Map<string, ElectricalComponentSpec>();
+    for (const part of parts) {
+      const spec = resolvePartElectricalSpec(part);
+      if (spec) map.set(part.id, spec);
+    }
+    return map;
+  }, [parts]);
+
   const [draft, setDraft] = useState<WiringDraftState>(() => {
-    const first = electricalParts[0];
-    const second = electricalParts[1];
-    const firstSpec = first ? resolvePartElectricalSpec(first) : null;
-    const secondSpec = second ? resolvePartElectricalSpec(second) : null;
+    const entries = Array.from(electricalSpecsByPartId.entries());
+    const [firstId, firstSpec] = entries[0] ?? ["", undefined];
+    const [secondId, secondSpec] = entries[1] ?? ["", undefined];
+    const firstIface = firstSpec?.interfaces[0];
+    const secondIface = secondSpec?.interfaces[0];
+    const inferred = inferPortConnectionDefaults(
+      firstSpec ?? null,
+      firstIface?.interfaceId ?? "",
+      secondSpec ?? null,
+      secondIface?.interfaceId ?? ""
+    );
     return {
-      sourcePartId: first?.id ?? "",
-      sourceInterfaceId: firstSpec?.interfaces[0]?.interfaceId ?? "",
-      sourcePinId: firstSpec?.interfaces[0]?.pinIds[0] ?? "",
-      targetPartId: second?.id ?? "",
-      targetInterfaceId: secondSpec?.interfaces[0]?.interfaceId ?? "",
-      targetPinId: secondSpec?.interfaces[0]?.pinIds[0] ?? "",
-      connectionType: "power",
-      signalProtocol: "",
+      sourcePartId: firstId,
+      sourceInterfaceId: firstIface?.interfaceId ?? "",
+      sourcePinId: firstIface?.pinIds[0] ?? "",
+      targetPartId: secondId,
+      targetInterfaceId: secondIface?.interfaceId ?? "",
+      targetPinId: secondIface?.pinIds[0] ?? "",
+      connectionType: inferred.connectionType,
+      signalProtocol: inferred.signalProtocol,
       wireGaugeAwg: "",
       wireColor: "",
       notes: "",
     };
   });
+
+  // Sanitize draft endpoints if a referenced part was deleted
+  const effectiveDraft = useMemo<WiringDraftState>(() => {
+    const hasSource =
+      Boolean(draft.sourcePartId) &&
+      electricalSpecsByPartId.has(draft.sourcePartId);
+    const hasTarget =
+      Boolean(draft.targetPartId) &&
+      electricalSpecsByPartId.has(draft.targetPartId);
+    if (
+      (hasSource || !draft.sourcePartId) &&
+      (hasTarget || !draft.targetPartId)
+    ) {
+      return draft;
+    }
+    return {
+      ...draft,
+      sourcePartId: hasSource ? draft.sourcePartId : "",
+      sourceInterfaceId: hasSource ? draft.sourceInterfaceId : "",
+      sourcePinId: hasSource ? draft.sourcePinId : "",
+      targetPartId: hasTarget ? draft.targetPartId : "",
+      targetInterfaceId: hasTarget ? draft.targetInterfaceId : "",
+      targetPinId: hasTarget ? draft.targetPinId : "",
+    };
+  }, [draft, electricalSpecsByPartId]);
+
+  const effectiveDraftSourcePort = useMemo(
+    () =>
+      draftSourcePort && electricalSpecsByPartId.has(draftSourcePort.partId)
+        ? draftSourcePort
+        : null,
+    [draftSourcePort, electricalSpecsByPartId]
+  );
 
   const electricalReport = validationReport.electricalReport ?? {
     isValid: true,
@@ -265,37 +386,36 @@ export default function ElectricalWorkspaceView({
     connectionResults: {},
   };
 
-  const selectedPart = parts.find((p) => p.id === selectedId) ?? null;
+  const filteredDiagnostics = useMemo(
+    () =>
+      electricalReport.diagnostics.filter(
+        (d) => diagFilter === "all" || d.severity === diagFilter
+      ),
+    [electricalReport.diagnostics, diagFilter]
+  );
+
+  const selectedPart = selectedId ? (partsById.get(selectedId) ?? null) : null;
   const selectedPartDiagnostics = selectedPart
     ? (validationReport.diagnosticsByPartId[selectedPart.id] ?? [])
     : [];
 
   const handlePortClick = (port: DraftPinSelection) => {
-    if (!draftSourcePort) {
+    const clickedSpec = electricalSpecsByPartId.get(port.partId) ?? null;
+
+    if (!effectiveDraftSourcePort) {
       setDraftSourcePort(port);
-      const spec = parts.find((p) => p.id === port.partId)
-        ? resolvePartElectricalSpec(parts.find((p) => p.id === port.partId)!)
-        : null;
-      const iface = spec?.interfaces.find(
-        (i) => i.interfaceId === port.interfaceId
+      const inferred = inferPortConnectionDefaults(
+        clickedSpec,
+        port.interfaceId
       );
-      const inferredKind =
-        iface?.role === "ground"
-          ? "ground"
-          : iface?.role.startsWith("power")
-            ? "power"
-            : iface?.supportedSignals?.includes("i2c") ||
-                iface?.supportedSignals?.includes("spi")
-              ? "bus"
-              : iface?.supportedSignals?.includes("pwm")
-                ? "pwm"
-                : "signal";
       setDraft((prev) => ({
+        ...effectiveDraft,
         ...prev,
         sourcePartId: port.partId,
         sourceInterfaceId: port.interfaceId,
         sourcePinId: port.pinId ?? "",
-        connectionType: inferredKind,
+        connectionType: inferred.connectionType,
+        signalProtocol: inferred.signalProtocol,
       }));
       onSelectPart(port.partId);
       setRightTab("wiring");
@@ -303,19 +423,34 @@ export default function ElectricalWorkspaceView({
     }
 
     if (
-      draftSourcePort.partId === port.partId &&
-      draftSourcePort.interfaceId === port.interfaceId &&
-      draftSourcePort.pinId === port.pinId
+      effectiveDraftSourcePort.partId === port.partId &&
+      effectiveDraftSourcePort.interfaceId === port.interfaceId &&
+      effectiveDraftSourcePort.pinId === port.pinId
     ) {
       setDraftSourcePort(null);
       return;
     }
 
+    const srcSpec =
+      electricalSpecsByPartId.get(effectiveDraftSourcePort.partId) ?? null;
+    const inferred = inferPortConnectionDefaults(
+      srcSpec,
+      effectiveDraftSourcePort.interfaceId,
+      clickedSpec,
+      port.interfaceId
+    );
+
     setDraft((prev) => ({
+      ...effectiveDraft,
       ...prev,
+      sourcePartId: effectiveDraftSourcePort.partId,
+      sourceInterfaceId: effectiveDraftSourcePort.interfaceId,
+      sourcePinId: effectiveDraftSourcePort.pinId ?? "",
       targetPartId: port.partId,
       targetInterfaceId: port.interfaceId,
       targetPinId: port.pinId ?? "",
+      connectionType: inferred.connectionType,
+      signalProtocol: inferred.signalProtocol,
     }));
     setDraftSourcePort(null);
     setRightTab("wiring");
@@ -346,7 +481,7 @@ export default function ElectricalWorkspaceView({
         selectedPartId={selectedId}
         selectedConnectionId={selectedElectricalConnectionId}
         selectedPinId={selectedElectricalPinId}
-        draftSourcePort={draftSourcePort}
+        draftSourcePort={effectiveDraftSourcePort}
         onSelectPart={(id) => {
           onSelectPart(id);
           setRightTab("inspector");
@@ -362,7 +497,11 @@ export default function ElectricalWorkspaceView({
       <aside className="right-panel">
         <div className="panel-heading">WIRING &amp; ELECTRICAL DIAGNOSTICS</div>
 
-        <div className="workshop-right-tabs" role="tablist" aria-label="Electrical workspace tabs">
+        <div
+          className="workshop-right-tabs"
+          role="tablist"
+          aria-label="Electrical workspace tabs"
+        >
           <button
             id="electrical-tab-wiring"
             type="button"
@@ -373,7 +512,12 @@ export default function ElectricalWorkspaceView({
             className={`sim-tab-btn ${rightTab === "wiring" ? "active" : ""}`}
             onClick={() => setRightTab("wiring")}
             onKeyDown={(event) =>
-              handleTabListKeyDown(event, ELECTRICAL_RIGHT_TABS, rightTab, setRightTab)
+              handleTabListKeyDown(
+                event,
+                ELECTRICAL_RIGHT_TABS,
+                rightTab,
+                setRightTab
+              )
             }
           >
             Wire ({electricalConnections.length})
@@ -388,7 +532,12 @@ export default function ElectricalWorkspaceView({
             className={`sim-tab-btn ${rightTab === "inspector" ? "active" : ""}`}
             onClick={() => setRightTab("inspector")}
             onKeyDown={(event) =>
-              handleTabListKeyDown(event, ELECTRICAL_RIGHT_TABS, rightTab, setRightTab)
+              handleTabListKeyDown(
+                event,
+                ELECTRICAL_RIGHT_TABS,
+                rightTab,
+                setRightTab
+              )
             }
           >
             Part
@@ -403,7 +552,12 @@ export default function ElectricalWorkspaceView({
             className={`sim-tab-btn ${rightTab === "diagnostics" ? "active" : ""}`}
             onClick={() => setRightTab("diagnostics")}
             onKeyDown={(event) =>
-              handleTabListKeyDown(event, ELECTRICAL_RIGHT_TABS, rightTab, setRightTab)
+              handleTabListKeyDown(
+                event,
+                ELECTRICAL_RIGHT_TABS,
+                rightTab,
+                setRightTab
+              )
             }
           >
             Validate ({electricalReport.diagnostics.length})
@@ -418,7 +572,12 @@ export default function ElectricalWorkspaceView({
             className={`sim-tab-btn ${rightTab === "guide" ? "active" : ""}`}
             onClick={() => setRightTab("guide")}
             onKeyDown={(event) =>
-              handleTabListKeyDown(event, ELECTRICAL_RIGHT_TABS, rightTab, setRightTab)
+              handleTabListKeyDown(
+                event,
+                ELECTRICAL_RIGHT_TABS,
+                rightTab,
+                setRightTab
+              )
             }
           >
             Guide
@@ -437,9 +596,9 @@ export default function ElectricalWorkspaceView({
               electricalConnections={electricalConnections}
               connectionResults={electricalReport.connectionResults}
               selectedConnectionId={selectedElectricalConnectionId}
-              draft={draft}
+              draft={effectiveDraft}
               onDraftChange={(patch) =>
-                setDraft((prev) => ({ ...prev, ...patch }))
+                setDraft((prev) => ({ ...effectiveDraft, ...prev, ...patch }))
               }
               onCreateConnection={onCreateConnection}
               onUpdateConnection={onUpdateConnection}
@@ -478,13 +637,16 @@ export default function ElectricalWorkspaceView({
               <div className="placeholder-content">
                 <div className="placeholder-icon">⚡</div>
                 <p>
-                  Select any installed electrical component in the list or schematic to inspect pins, ratings, or mechanical attachment.
+                  Select any installed electrical component in the list or
+                  schematic to inspect pins, ratings, or mechanical attachment.
                 </p>
               </div>
             )
           ) : rightTab === "diagnostics" ? (
             <div className="workshop-validation-panel">
-              <div className="section-label">ELECTRICAL ARCHITECTURE VALIDATION</div>
+              <div className="section-label">
+                ELECTRICAL ARCHITECTURE VALIDATION
+              </div>
               <div
                 className={`workshop-subsystem-card ${electricalReport.healthStatus}`}
               >
@@ -492,7 +654,8 @@ export default function ElectricalWorkspaceView({
                   Health: {electricalReport.healthStatus.toUpperCase()}
                 </strong>
                 <small>
-                  {electricalReport.errorCount} err · {electricalReport.warningCount} warn ·{" "}
+                  {electricalReport.errorCount} err ·{" "}
+                  {electricalReport.warningCount} warn ·{" "}
                   {electricalReport.unknownCount} unknown
                 </small>
               </div>
@@ -509,7 +672,11 @@ export default function ElectricalWorkspaceView({
                           key={rail.railId}
                           type="button"
                           className={`workshop-diag-item ${
-                            rail.status === "unknown" ? "info" : rail.status === "healthy" ? "" : rail.status
+                            rail.status === "unknown"
+                              ? "info"
+                              : rail.status === "healthy"
+                                ? ""
+                                : rail.status
                           }`}
                           onClick={() => {
                             onSelectPart(rail.sourcePartId);
@@ -518,15 +685,13 @@ export default function ElectricalWorkspaceView({
                         >
                           <strong>{rail.label}</strong>
                           <small className="workshop-compat-hint">
-                            {rail.voltageV
-                              ? `${rail.voltageV.minV ?? "?"}–${rail.voltageV.maxV ?? "?"}V`
-                              : "Voltage unknown"}{" "}
-                            · Load: {rail.totalKnownLoadA.toFixed(2)}A
+                            {formatRailVoltage(rail.voltageV)} · Load:{" "}
+                            {rail.totalKnownLoadA.toFixed(2)}A
                             {rail.maxContinuousCurrentA !== undefined
                               ? ` / ${rail.maxContinuousCurrentA}A`
                               : ""}
-                            {rail.hasUnknownLoadCurrent ? " (+unverified)" : ""} ·{" "}
-                            {rail.groundVerified ? "GND OK" : "Missing GND"}
+                            {rail.hasUnknownLoadCurrent ? " (+unverified)" : ""}{" "}
+                            · {rail.groundVerified ? "GND OK" : "Missing GND"}
                           </small>
                         </button>
                       ))}
@@ -537,15 +702,28 @@ export default function ElectricalWorkspaceView({
               <div className="workshop-filter-chips">
                 {(
                   [
-                    { id: "all", label: `All (${electricalReport.diagnostics.length})` },
-                    { id: "error", label: `Errors (${electricalReport.errorCount})` },
-                    { id: "warning", label: `Warnings (${electricalReport.warningCount})` },
-                    { id: "unknown", label: `Unknown (${electricalReport.unknownCount})` },
+                    {
+                      id: "all",
+                      label: `All (${electricalReport.diagnostics.length})`,
+                    },
+                    {
+                      id: "error",
+                      label: `Errors (${electricalReport.errorCount})`,
+                    },
+                    {
+                      id: "warning",
+                      label: `Warnings (${electricalReport.warningCount})`,
+                    },
+                    {
+                      id: "unknown",
+                      label: `Unknown (${electricalReport.unknownCount})`,
+                    },
                   ] as const
                 ).map((item) => (
                   <button
                     key={item.id}
                     type="button"
+                    aria-pressed={diagFilter === item.id}
                     className={`workshop-chip ${diagFilter === item.id ? "active" : ""}`}
                     onClick={() => setDiagFilter(item.id)}
                   >
@@ -554,43 +732,39 @@ export default function ElectricalWorkspaceView({
                 ))}
               </div>
 
-              {electricalReport.diagnostics.filter(
-                (d) => diagFilter === "all" || d.severity === diagFilter
-              ).length === 0 ? (
+              {filteredDiagnostics.length === 0 ? (
                 <p className="builder-intro">
                   No electrical diagnostics in this category.
                 </p>
               ) : (
                 <div className="workshop-diag-list">
-                  {electricalReport.diagnostics
-                    .filter((d) => diagFilter === "all" || d.severity === diagFilter)
-                    .map((diag) => (
-                      <button
-                        key={diag.id}
-                        type="button"
-                        className={`workshop-diag-item ${
-                          diag.severity === "unknown" ? "info" : diag.severity
-                        }`}
-                        onClick={() => {
-                          onFocusDiagnostic(diag);
-                          if (diag.connectionId) {
-                            setRightTab("wiring");
-                          } else if (diag.partId) {
-                            setRightTab("inspector");
-                          }
-                        }}
-                      >
-                        <strong>
-                          {diag.title} · {diag.severity.toUpperCase()}
-                        </strong>
-                        <span>{diag.reason}</span>
-                        {diag.correctiveAction && (
-                          <small className="workshop-diag-action">
-                            Fix: {diag.correctiveAction}
-                          </small>
-                        )}
-                      </button>
-                    ))}
+                  {filteredDiagnostics.map((diag) => (
+                    <button
+                      key={diag.id}
+                      type="button"
+                      className={`workshop-diag-item ${
+                        diag.severity === "unknown" ? "info" : diag.severity
+                      }`}
+                      onClick={() => {
+                        onFocusDiagnostic(diag);
+                        if (diag.connectionId) {
+                          setRightTab("wiring");
+                        } else if (diag.partId) {
+                          setRightTab("inspector");
+                        }
+                      }}
+                    >
+                      <strong>
+                        {diag.title} · {diag.severity.toUpperCase()}
+                      </strong>
+                      <span>{diag.reason}</span>
+                      {diag.correctiveAction && (
+                        <small className="workshop-diag-action">
+                          Fix: {diag.correctiveAction}
+                        </small>
+                      )}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>

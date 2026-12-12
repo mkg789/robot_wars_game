@@ -12,9 +12,11 @@ import {
 } from "./electricalCompatibility";
 import { analyzePowerDistribution } from "./powerDistributionAnalysis";
 
+const SHARED_BUS_PROTOCOLS = new Set(["i2c", "spi", "can"]);
+
 /**
- * Validates electrical components and logical `ElectricalConnection` graphs across the robot assembly.
- * Returns structured diagnostics distinguishing errors, warnings, info, and unknown states.
+- Validates electrical components and logical `ElectricalConnection` graphs across the robot assembly.
+- Returns structured diagnostics distinguishing errors, warnings, info, and unknown states.
  */
 export function validateElectricalAssembly(params: {
   readonly parts: readonly RobotPart[];
@@ -53,6 +55,7 @@ export function validateElectricalAssembly(params: {
   // Track duplicate endpoints and active multi-driver output pins
   const seenSignatures = new Set<string>();
   const targetDriversCount = new Map<string, number>();
+  const multiDrivenPinKeys = new Set<string>();
 
   for (const conn of electricalConnections) {
     const srcPart = partsById.get(conn.sourcePartId);
@@ -66,6 +69,7 @@ export function validateElectricalAssembly(params: {
         title: "Electrical connection references missing component",
         reason: `Connection "${conn.id}" references ${!srcPart ? conn.sourcePartId : conn.targetPartId}, which is not in the assembly.`,
         partId: !srcPart ? conn.targetPartId : conn.sourcePartId,
+        relatedPartId: !srcPart ? conn.sourcePartId : conn.targetPartId,
         connectionId: conn.id,
         conditionEvaluated: "Verified sourcePartId and targetPartId resolve in assembly parts.",
         correctiveAction: "Remove dangling electrical connection or restore deleted component.",
@@ -185,9 +189,9 @@ export function validateElectricalAssembly(params: {
       continue;
     }
 
-    // Duplicate connection check (order-insensitive on unordered pair)
-    const epA = `${conn.sourcePartId}:${conn.sourceInterfaceId}:${conn.sourcePinId ?? "*"}`;
-    const epB = `${conn.targetPartId}:${conn.targetInterfaceId}:${conn.targetPinId ?? "*"}`;
+    // Duplicate connection check (order-insensitive on normalized endpoint pair)
+    const epA = `${conn.sourcePartId}:${conn.sourceInterfaceId}:${srcPin?.pinId ?? "*"}`;
+    const epB = `${conn.targetPartId}:${conn.targetInterfaceId}:${dstPin?.pinId ?? "*"}`;
     const sig = epA < epB ? `${epA}--${epB}` : `${epB}--${epA}`;
     if (seenSignatures.has(sig)) {
       diagnostics.push({
@@ -199,9 +203,9 @@ export function validateElectricalAssembly(params: {
         partId: srcPart.id,
         relatedPartId: dstPart.id,
         interfaceId: srcIface.interfaceId,
-        pinId: conn.sourcePinId,
+        pinId: srcPin?.pinId,
         relatedInterfaceId: dstIface.interfaceId,
-        relatedPinId: conn.targetPinId,
+        relatedPinId: dstPin?.pinId,
         connectionId: conn.id,
         conditionEvaluated: "Detected duplicate source/target interface+pin signature.",
         correctiveAction: "Remove redundant parallel wire record.",
@@ -211,7 +215,19 @@ export function validateElectricalAssembly(params: {
       seenSignatures.add(sig);
     }
 
-    // Track multiple active outputs driving the same input terminal/pin (order-insensitive)
+    // Track multiple active outputs driving the same non-ground, non-bus input terminal/pin
+    const isGroundWire =
+      conn.connectionType === "ground" ||
+      srcIface.role === "ground" ||
+      dstIface.role === "ground" ||
+      Boolean(srcPin?.isGround || srcPin?.pinType === "ground") ||
+      Boolean(dstPin?.isGround || dstPin?.pinType === "ground");
+
+    const isSharedBusWire =
+      Boolean(conn.signalProtocol && SHARED_BUS_PROTOCOLS.has(conn.signalProtocol)) ||
+      Boolean(srcPin?.signalTypes.some((s) => SHARED_BUS_PROTOCOLS.has(s))) ||
+      Boolean(dstPin?.signalTypes.some((s) => SHARED_BUS_PROTOCOLS.has(s)));
+
     const directedPowerForDriver = resolveDirectedPowerEndpoints({
       connection: conn,
       sourceComponent: srcSpec,
@@ -227,41 +243,50 @@ export function validateElectricalAssembly(params: {
       (srcIface.role === "signal-input" || srcIface.role === "signal-bidirectional");
 
     const driverPair =
-      directedPowerForDriver &&
-      (directedPowerForDriver.wasReversed ? dstIface.role === "power-output" : srcIface.role === "power-output")
-        ? {
-            driverPart: directedPowerForDriver.wasReversed ? dstPart : srcPart,
-            driverIface: directedPowerForDriver.wasReversed ? dstIface : srcIface,
-            driverPinId: directedPowerForDriver.sourcePinId,
-            receiverPart: directedPowerForDriver.wasReversed ? srcPart : dstPart,
-            receiverIface: directedPowerForDriver.wasReversed ? srcIface : dstIface,
-            receiverPinId: directedPowerForDriver.targetPinId,
-          }
-        : isDirectedSignalForward
+      isGroundWire || isSharedBusWire
+        ? null
+        : directedPowerForDriver &&
+            (directedPowerForDriver.wasReversed
+              ? dstIface.role === "power-output"
+              : srcIface.role === "power-output")
           ? {
-              driverPart: srcPart,
-              driverIface: srcIface,
-              driverPinId: conn.sourcePinId,
-              receiverPart: dstPart,
-              receiverIface: dstIface,
-              receiverPinId: conn.targetPinId,
+              driverPart: directedPowerForDriver.wasReversed ? dstPart : srcPart,
+              driverIface: directedPowerForDriver.wasReversed ? dstIface : srcIface,
+              driverPinId: directedPowerForDriver.sourcePinId,
+              receiverPart: directedPowerForDriver.wasReversed ? srcPart : dstPart,
+              receiverIface: directedPowerForDriver.wasReversed ? srcIface : dstIface,
+              receiverPinId: directedPowerForDriver.targetPinId,
             }
-          : isDirectedSignalReverse
+          : isDirectedSignalForward
             ? {
-                driverPart: dstPart,
-                driverIface: dstIface,
-                driverPinId: conn.targetPinId,
-                receiverPart: srcPart,
-                receiverIface: srcIface,
-                receiverPinId: conn.sourcePinId,
+                driverPart: srcPart,
+                driverIface: srcIface,
+                driverPinId: srcPin?.pinId,
+                receiverPart: dstPart,
+                receiverIface: dstIface,
+                receiverPinId: dstPin?.pinId,
               }
-            : null;
+            : isDirectedSignalReverse
+              ? {
+                  driverPart: dstPart,
+                  driverIface: dstIface,
+                  driverPinId: dstPin?.pinId,
+                  receiverPart: srcPart,
+                  receiverIface: srcIface,
+                  receiverPinId: srcPin?.pinId,
+                }
+              : null;
 
     if (driverPair) {
       const targetKey = `${driverPair.receiverPart.id}:${driverPair.receiverIface.interfaceId}:${driverPair.receiverPinId ?? "*"}`;
       const prevCount = targetDriversCount.get(targetKey) ?? 0;
       targetDriversCount.set(targetKey, prevCount + 1);
       if (prevCount >= 1 && driverPair.receiverIface.role !== "ground") {
+        if (driverPair.receiverPinId) {
+          multiDrivenPinKeys.add(
+            `${driverPair.receiverPart.id}:${driverPair.receiverPinId}`
+          );
+        }
         diagnostics.push({
           id: `elec-multidrive-${conn.id}`,
           severity: "error",
@@ -310,7 +335,9 @@ export function validateElectricalAssembly(params: {
         (c) => c.aspect === "signal-direction" && c.status === "error"
       );
       const hasSignal = compat.checks.some(
-        (c) => (c.aspect === "signal-protocol" || c.aspect === "pin-capability") && c.status === "error"
+        (c) =>
+          (c.aspect === "signal-protocol" || c.aspect === "pin-capability") &&
+          c.status === "error"
       );
       // Scope edge fault to the downstream load/branch rather than poisoning upstream Battery/PDB rails
       let faultPart = srcPart;
@@ -328,7 +355,10 @@ export function validateElectricalAssembly(params: {
         faultPin = useDst ? dstPin : srcPin;
         relatedIface = useDst ? srcIface : dstIface;
         relatedPin = useDst ? srcPin : dstPin;
-      } else if (srcIface.role.startsWith("power") && dstIface.role.startsWith("signal")) {
+      } else if (
+        srcIface.role.startsWith("power") &&
+        dstIface.role.startsWith("signal")
+      ) {
         faultPart = dstPart;
         relatedPart = srcPart;
         faultIface = dstIface;
@@ -378,7 +408,9 @@ export function validateElectricalAssembly(params: {
       const isConnector = compat.checks.some(
         (c) => c.aspect === "connector-physical" && c.status === "warning"
       );
-      const warnUseReversed = Boolean(isCurrent && directedPowerForDriver?.wasReversed);
+      const warnUseReversed = Boolean(
+        isCurrent && directedPowerForDriver?.wasReversed
+      );
       const warnPart = warnUseReversed ? dstPart : srcPart;
       const warnRelatedPart = warnUseReversed ? srcPart : dstPart;
       const warnIface = warnUseReversed ? dstIface : srcIface;
@@ -421,7 +453,9 @@ export function validateElectricalAssembly(params: {
         relatedPinId: dstPin?.pinId,
         connectionId: conn.id,
         conditionEvaluated: `evaluateElectricalCompatibility(${compat.conditionsEvaluated.join(", ")})`,
-        correctiveAction: compat.correctiveAction ?? "Supply missing voltage/current specifications to verify.",
+        correctiveAction:
+          compat.correctiveAction ??
+          "Supply missing voltage/current specifications to verify.",
         provenance: compat.provenance,
       });
     }
@@ -430,11 +464,28 @@ export function validateElectricalAssembly(params: {
   // Track aggregate rail load draw & single-purpose pin over-subscription
   const railLoadDrawMap = new Map<
     string,
-    { partName: string; ifaceName: string; partId: string; ifaceId: string; maxContA: number; totalLoadA: number; lastConnId: string; provenance: ElectricalDiagnostic["provenance"] }
+    {
+      partName: string;
+      ifaceName: string;
+      partId: string;
+      ifaceId: string;
+      maxContA: number;
+      totalLoadA: number;
+      lastConnId: string;
+      provenance: ElectricalDiagnostic["provenance"];
+    }
   >();
   const pinUsageMap = new Map<
     string,
-    { partId: string; partName: string; ifaceId: string; pinId: string; pinName: string; connIds: string[]; provenance: ElectricalDiagnostic["provenance"] }
+    {
+      partId: string;
+      partName: string;
+      ifaceId: string;
+      pinId: string;
+      pinName: string;
+      connIds: string[];
+      provenance: ElectricalDiagnostic["provenance"];
+    }
   >();
 
   for (const conn of electricalConnections) {
@@ -444,9 +495,20 @@ export function validateElectricalAssembly(params: {
     const dstSpec = dstPart ? specsByPartId.get(dstPart.id) : null;
     if (!srcPart || !dstPart || !srcSpec || !dstSpec) continue;
 
-    const srcIface = srcSpec.interfaces.find((i) => i.interfaceId === conn.sourceInterfaceId);
-    const dstIface = dstSpec.interfaces.find((i) => i.interfaceId === conn.targetInterfaceId);
+    const srcIface = srcSpec.interfaces.find(
+      (i) => i.interfaceId === conn.sourceInterfaceId
+    );
+    const dstIface = dstSpec.interfaces.find(
+      (i) => i.interfaceId === conn.targetInterfaceId
+    );
     if (!srcIface || !dstIface) continue;
+
+    const srcPin = conn.sourcePinId
+      ? srcSpec.pins.find((p) => p.pinId === conn.sourcePinId)
+      : undefined;
+    const dstPin = conn.targetPinId
+      ? dstSpec.pins.find((p) => p.pinId === conn.targetPinId)
+      : undefined;
 
     // Aggregate summed continuous draw per active power rail output (normalized direction)
     const directedPower = resolveDirectedPowerEndpoints({
@@ -458,13 +520,20 @@ export function validateElectricalAssembly(params: {
     });
     const supplyPart = directedPower?.wasReversed ? dstPart : srcPart;
     const supplyIface = directedPower?.wasReversed ? dstIface : srcIface;
+    const supplyPin = directedPower?.wasReversed ? dstPin : srcPin;
     const loadIface = directedPower?.wasReversed ? srcIface : dstIface;
+    const loadPin = directedPower?.wasReversed ? srcPin : dstPin;
+
+    const supplyLimitA =
+      supplyPin?.currentLimits?.maxContinuousA ??
+      supplyIface.currentSpec?.maxContinuousA;
+
     if (
       directedPower &&
       supplyIface.role === "power-output" &&
-      supplyIface.currentSpec?.maxContinuousA !== undefined
+      supplyLimitA !== undefined
     ) {
-      const dstDraw = loadIface.currentSpec;
+      const dstDraw = loadPin?.currentLimits ?? loadIface.currentSpec;
       const drawA = dstDraw?.nominalA ?? dstDraw?.maxContinuousA;
       if (drawA !== undefined) {
         const railKey = `${supplyPart.id}:${supplyIface.interfaceId}`;
@@ -478,7 +547,7 @@ export function validateElectricalAssembly(params: {
             ifaceName: supplyIface.name,
             partId: supplyPart.id,
             ifaceId: supplyIface.interfaceId,
-            maxContA: supplyIface.currentSpec.maxContinuousA,
+            maxContA: supplyLimitA,
             totalLoadA: drawA,
             lastConnId: conn.id,
             provenance: supplyIface.provenance,
@@ -487,7 +556,7 @@ export function validateElectricalAssembly(params: {
       }
     }
 
-    // Track pin allocation conflicts on dedicated non-bus pins (exclude GND, passive/PDB, I2C/SPI/CAN shared buses)
+    // Track pin allocation conflicts on dedicated non-bus, non-power-supply pins
     const trackEndpointPin = (
       part: typeof srcPart,
       spec: typeof srcSpec,
@@ -495,13 +564,25 @@ export function validateElectricalAssembly(params: {
       pinId: string | undefined
     ) => {
       if (!pinId) return;
-      if (iface.role === "ground" || spec.componentType === "pdb" || spec.componentType === "passive" || spec.componentType === "battery") {
+      if (
+        iface.role === "ground" ||
+        iface.role === "power-output" ||
+        spec.componentType === "pdb" ||
+        spec.componentType === "passive" ||
+        spec.componentType === "battery"
+      ) {
         return;
       }
       const pin = spec.pins.find((p) => p.pinId === pinId);
-      if (!pin || pin.isGround) return;
-      const isSharedBus = pin.signalTypes.some((s) => s === "i2c" || s === "spi" || s === "can");
-      if (isSharedBus || pin.role === "power-output") return;
+      if (!pin || pin.isGround || pin.pinType === "ground") return;
+      const isSharedBus = pin.signalTypes.some((s) =>
+        SHARED_BUS_PROTOCOLS.has(s)
+      );
+      const isPowerOutputPin =
+        pin.role === "power-output" ||
+        (Boolean(pin.isPower || pin.pinType === "power") &&
+          pin.direction === "output");
+      if (isSharedBus || isPowerOutputPin) return;
 
       const key = `${part.id}:${pin.pinId}`;
       const existing = pinUsageMap.get(key);
@@ -525,7 +606,10 @@ export function validateElectricalAssembly(params: {
   }
 
   const externalErrorFaults = diagnostics
-    .filter((d) => d.severity === "error" && d.partId && d.code !== "missing-component")
+    .filter(
+      (d) =>
+        d.severity === "error" && d.partId && d.code !== "missing-component"
+    )
     .map((d) => ({ partId: d.partId!, title: d.title }));
 
   const powerResult = analyzePowerDistribution({
@@ -538,7 +622,10 @@ export function validateElectricalAssembly(params: {
   // Avoid double-reporting single-consumer overcurrent when edge compat already emitted current-limit-exceeded
   const currentLimitEdgeRails = new Set(
     diagnostics
-      .filter((d) => d.code === "current-limit-exceeded" && d.partId && d.interfaceId)
+      .filter(
+        (d) =>
+          d.code === "current-limit-exceeded" && d.partId && d.interfaceId
+      )
       .map((d) => `${d.partId}:${d.interfaceId}`)
   );
   const singleConsumerCurrentLimitRails = new Set(
@@ -546,7 +633,9 @@ export function validateElectricalAssembly(params: {
       .filter(
         (rail) =>
           rail.consumerPartIds.length === 1 &&
-          currentLimitEdgeRails.has(`${rail.sourcePartId}:${rail.sourceInterfaceId}`)
+          currentLimitEdgeRails.has(
+            `${rail.sourcePartId}:${rail.sourceInterfaceId}`
+          )
       )
       .map((rail) => `${rail.sourcePartId}:${rail.sourceInterfaceId}`)
   );
@@ -564,7 +653,7 @@ export function validateElectricalAssembly(params: {
   for (const rail of railLoadDrawMap.values()) {
     const railKey = `${rail.partId}:${rail.ifaceId}`;
     if (
-      rail.totalLoadA > rail.maxContA &&
+      rail.totalLoadA > rail.maxContA + 1e-6 &&
       !hasPowerRailAlertFor.has(railKey) &&
       !singleConsumerCurrentLimitRails.has(railKey)
     ) {
@@ -586,8 +675,11 @@ export function validateElectricalAssembly(params: {
 
   for (const pDiag of powerResult.diagnostics) {
     if (
-      (pDiag.code === "rail-current-exceeded" || pDiag.code === "regulator-overload") &&
-      singleConsumerCurrentLimitRails.has(`${pDiag.partId ?? ""}:${pDiag.interfaceId ?? ""}`)
+      (pDiag.code === "rail-current-exceeded" ||
+        pDiag.code === "regulator-overload") &&
+      singleConsumerCurrentLimitRails.has(
+        `${pDiag.partId ?? ""}:${pDiag.interfaceId ?? ""}`
+      )
     ) {
       continue;
     }
@@ -596,8 +688,8 @@ export function validateElectricalAssembly(params: {
     }
   }
 
-  for (const usage of pinUsageMap.values()) {
-    if (usage.connIds.length > 1) {
+  for (const [pinKey, usage] of pinUsageMap.entries()) {
+    if (usage.connIds.length > 1 && !multiDrivenPinKeys.has(pinKey)) {
       diagnostics.push({
         id: `elec-pin-conflict-${usage.partId}-${usage.pinId}`,
         severity: "warning",
@@ -618,15 +710,12 @@ export function validateElectricalAssembly(params: {
   // Check if wired power connections exist without a ground return between the components
   if (electricalConnections.length > 0) {
     const groundLinkedParts = new Set<string>();
+    const powerParts = new Set<string>();
     for (const c of electricalConnections) {
       if (c.connectionType === "ground") {
         groundLinkedParts.add(c.sourcePartId);
         groundLinkedParts.add(c.targetPartId);
-      }
-    }
-    const powerParts = new Set<string>();
-    for (const c of electricalConnections) {
-      if (c.connectionType === "power") {
+      } else if (c.connectionType === "power") {
         powerParts.add(c.sourcePartId);
         powerParts.add(c.targetPartId);
       }
@@ -657,41 +746,53 @@ export function validateElectricalAssembly(params: {
     }
   }
 
-  // Incomplete wiring check: detect installed active power consumers lacking incoming power when electrical wiring or power sources exist
+  // Incomplete wiring check: detect installed active power inputs lacking incoming power when electrical wiring or power sources exist
   const hasPowerSource = Array.from(specsByPartId.values()).some(
-    (s) => s?.componentType === "battery" || s?.componentType === "pdb" || s?.componentType === "voltage-regulator"
+    (s) =>
+      s?.componentType === "battery" ||
+      s?.componentType === "pdb" ||
+      s?.componentType === "voltage-regulator"
   );
   if (hasPowerSource || electricalConnections.length > 0) {
     for (const part of parts) {
       const spec = specsByPartId.get(part.id);
       if (!spec) continue;
-      if (spec.componentType === "battery" || spec.componentType === "passive") continue;
+      if (spec.componentType === "battery" || spec.componentType === "passive") {
+        continue;
+      }
 
-      const powerInputs = spec.interfaces.filter((i) => i.role === "power-input");
+      const powerInputs = spec.interfaces.filter(
+        (i) => i.role === "power-input"
+      );
       if (powerInputs.length === 0) continue;
 
-      const hasIncomingPower = electricalConnections.some(
-        (c) =>
-          (c.targetPartId === part.id &&
-            powerInputs.some((pi) => pi.interfaceId === c.targetInterfaceId)) ||
-          (c.sourcePartId === part.id &&
-            powerInputs.some((pi) => pi.interfaceId === c.sourceInterfaceId))
-      );
+      for (const powerInput of powerInputs) {
+        const hasIncomingPower = electricalConnections.some(
+          (c) =>
+            (c.targetPartId === part.id &&
+              c.targetInterfaceId === powerInput.interfaceId) ||
+            (c.sourcePartId === part.id &&
+              c.sourceInterfaceId === powerInput.interfaceId)
+        );
 
-      if (!hasIncomingPower) {
-        diagnostics.push({
-          id: `elec-nopower-${part.id}`,
-          severity: "warning",
-          code: "missing-power-connection",
-          title: `Unpowered electrical component: ${part.name}`,
-          reason: `${part.name} exposes a power input (${powerInputs[0].name}) with no incoming power connection.`,
-          partId: part.id,
-          interfaceId: powerInputs[0].interfaceId,
-          pinId: powerInputs[0].pinIds[0],
-          conditionEvaluated: "Checked incoming power connection to active electrical consumers.",
-          correctiveAction: "Connect a voltage-compatible battery, PDB, regulator, or motor driver output.",
-          provenance: spec.provenance,
-        });
+        if (!hasIncomingPower) {
+          diagnostics.push({
+            id:
+              powerInputs.length === 1
+                ? `elec-nopower-${part.id}`
+                : `elec-nopower-${part.id}-${powerInput.interfaceId}`,
+            severity: "warning",
+            code: "missing-power-connection",
+            title: `Unpowered electrical input: ${part.name} (${powerInput.name})`,
+            reason: `${part.name} exposes a power input (${powerInput.name}) with no incoming power connection.`,
+            partId: part.id,
+            interfaceId: powerInput.interfaceId,
+            pinId: powerInput.pinIds[0],
+            conditionEvaluated: "Checked incoming power connection to active electrical power inputs.",
+            correctiveAction: "Connect a voltage-compatible battery, PDB, regulator, or motor driver output.",
+            provenance: spec.provenance,
+          });
+        }
       }
     }
   }
@@ -770,10 +871,10 @@ function hasVerifiedMotorElectricalSpec(part: RobotPart): {
 }
 
 /**
- * Validates that replacing drivetrain motors preserves existing electrical
- * connections cleanly, requires verified electrical specifications on wired
- * replacement motors, introduces no electrical errors or limit regressions,
- * and respects connected motor driver continuous/peak current ratings.
+- Validates that replacing drivetrain motors preserves existing electrical
+- connections cleanly, requires verified electrical specifications on wired
+- replacement motors, introduces no electrical errors or limit regressions,
+- and respects connected motor driver continuous/peak current ratings.
  */
 export function validateMotorReplacementElectricalCompatibility(params: {
   readonly preParts: readonly RobotPart[];
@@ -891,7 +992,7 @@ export function validateMotorReplacementElectricalCompatibility(params: {
       if (
         driverPeakA !== undefined &&
         motorStallA !== undefined &&
-        motorStallA > driverPeakA
+        motorStallA > driverPeakA + 1e-6
       ) {
         issues.push(
           `${loadPart.name} stall current (${motorStallA.toFixed(1)}A) exceeds ${supplyPart.name} peak limit (${driverPeakA.toFixed(1)}A).`
@@ -908,7 +1009,7 @@ export function validateMotorReplacementElectricalCompatibility(params: {
       if (
         driverContA !== undefined &&
         motorContA !== undefined &&
-        motorContA > driverContA
+        motorContA > driverContA + 1e-6
       ) {
         issues.push(
           `${loadPart.name} continuous current (${motorContA.toFixed(1)}A) exceeds ${supplyPart.name} channel limit (${driverContA.toFixed(1)}A).`
@@ -916,6 +1017,12 @@ export function validateMotorReplacementElectricalCompatibility(params: {
       }
     }
   }
+
+  const railsFeedingTargetMotors = new Set(
+    (postReport.powerAnalysis?.rails ?? [])
+      .filter((rail) => rail.consumerPartIds.some((id) => motorIds.has(id)))
+      .map((rail) => `${rail.sourcePartId}:${rail.sourceInterfaceId}`)
+  );
 
   for (const diag of postReport.diagnostics) {
     if (diag.severity === "error") {
@@ -942,7 +1049,15 @@ export function validateMotorReplacementElectricalCompatibility(params: {
       const touchesMotorPart =
         (diag.partId && motorIds.has(diag.partId)) ||
         (diag.relatedPartId && motorIds.has(diag.relatedPartId));
-      if ((touchesMotorConn || touchesMotorPart) && !issues.includes(diag.reason)) {
+      const touchesMotorRail = Boolean(
+        diag.partId &&
+          diag.interfaceId &&
+          railsFeedingTargetMotors.has(`${diag.partId}:${diag.interfaceId}`)
+      );
+      if (
+        (touchesMotorConn || touchesMotorPart || touchesMotorRail) &&
+        !issues.includes(diag.reason)
+      ) {
         issues.push(diag.reason);
       }
     }

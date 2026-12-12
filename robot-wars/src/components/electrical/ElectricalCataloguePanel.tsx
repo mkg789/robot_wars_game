@@ -49,6 +49,24 @@ function formatNumber(n: number): string {
   return Number.isInteger(n) ? String(n) : Number(n.toFixed(2)).toString();
 }
 
+function toSafeHttpUrl(rawUrl?: string): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" || parsed.protocol === "http:"
+      ? parsed.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatVoltageRange(minV: number, maxV: number): string {
+  return Math.abs(maxV - minV) < 1e-6
+    ? `${formatNumber(minV)}V`
+    : `${formatNumber(minV)}–${formatNumber(maxV)}V`;
+}
+
 function formatVoltageSpec(item: ElectricalCatalogueItem): string {
   const tpl = item.electricalSpecTemplate;
 
@@ -58,29 +76,28 @@ function formatVoltageSpec(item: ElectricalCatalogueItem): string {
   if (tpl.controllerSpec?.inputVoltageRangeV) {
     const { minV, maxV } = tpl.controllerSpec.inputVoltageRangeV;
     const logic = tpl.controllerSpec.logicLevelV;
-    return logic !== undefined
-      ? `${formatNumber(minV)}–${formatNumber(maxV)}V (${formatNumber(logic)}V)`
-      : `${formatNumber(minV)}–${formatNumber(maxV)}V`;
+    const rangeStr = formatVoltageRange(minV, maxV);
+    return logic !== undefined ? `${rangeStr} (${formatNumber(logic)}V)` : rangeStr;
   }
   if (tpl.driverOrRegulatorSpec?.outputVoltageRangeV) {
     const out = tpl.driverOrRegulatorSpec.outputVoltageRangeV;
     const inp = tpl.driverOrRegulatorSpec.inputVoltageRangeV;
+    const outStr = formatVoltageRange(out.minV, out.maxV);
     if (
       tpl.driverOrRegulatorSpec.powerRole === "buck" ||
       tpl.driverOrRegulatorSpec.powerRole === "boost" ||
       tpl.driverOrRegulatorSpec.powerRole === "linear"
     ) {
-      const outMid = (out.minV + out.maxV) / 2;
       return inp
-        ? `${formatNumber(inp.minV)}–${formatNumber(inp.maxV)}V → ${formatNumber(outMid)}V`
-        : `${formatNumber(outMid)}V out`;
+        ? `${formatVoltageRange(inp.minV, inp.maxV)} → ${outStr}`
+        : `${outStr} out`;
     }
-    return `${formatNumber(out.minV)}–${formatNumber(out.maxV)}V`;
+    return outStr;
   }
   if (tpl.motorSpec) {
     const { minVoltageV, maxVoltageV, nominalVoltageV } = tpl.motorSpec;
     if (minVoltageV !== undefined && maxVoltageV !== undefined) {
-      return `${formatNumber(minVoltageV)}–${formatNumber(maxVoltageV)}V`;
+      return formatVoltageRange(minVoltageV, maxVoltageV);
     }
     if (nominalVoltageV !== undefined) {
       return `${formatNumber(nominalVoltageV)}V`;
@@ -92,7 +109,7 @@ function formatVoltageSpec(item: ElectricalCatalogueItem): string {
     tpl.interfaces.find((i) => i.voltageSpec);
   const v = primaryIface?.voltageSpec;
   if (v?.minV !== undefined && v?.maxV !== undefined) {
-    return `${formatNumber(v.minV)}–${formatNumber(v.maxV)}V`;
+    return formatVoltageRange(v.minV, v.maxV);
   }
   if (v?.nominalV !== undefined) {
     return `${formatNumber(v.nominalV)}V`;
@@ -103,8 +120,21 @@ function formatVoltageSpec(item: ElectricalCatalogueItem): string {
 function formatCurrentSpec(item: ElectricalCatalogueItem): string {
   const tpl = item.electricalSpecTemplate;
 
-  if (tpl.batterySpec?.maxContinuousDischargeA !== undefined) {
-    return `${formatNumber(tpl.batterySpec.maxContinuousDischargeA)}A`;
+  if (tpl.batterySpec) {
+    const { capacityMah, maxContinuousDischargeA } = tpl.batterySpec;
+    const capLabel =
+      capacityMah !== undefined
+        ? capacityMah >= 1000
+          ? `${formatNumber(capacityMah / 1000)}Ah`
+          : `${Math.round(capacityMah)}mAh`
+        : null;
+    const ampLabel =
+      maxContinuousDischargeA !== undefined
+        ? `${formatNumber(maxContinuousDischargeA)}A`
+        : null;
+    if (capLabel && ampLabel) return `${capLabel} · ${ampLabel}`;
+    if (ampLabel) return ampLabel;
+    if (capLabel) return capLabel;
   }
   if (tpl.motorSpec?.ratedCurrentA !== undefined) {
     return tpl.motorSpec.stallCurrentA !== undefined
@@ -124,7 +154,7 @@ function formatCurrentSpec(item: ElectricalCatalogueItem): string {
   const c = currentIface?.currentSpec;
   if (c?.maxContinuousA !== undefined) return `${formatNumber(c.maxContinuousA)}A`;
   if (c?.nominalA !== undefined) {
-    return c.nominalA < 0.1
+    return c.nominalA > 0 && c.nominalA < 0.1
       ? `${Math.round(c.nominalA * 1000)}mA`
       : `${formatNumber(c.nominalA)}A`;
   }
@@ -206,8 +236,67 @@ export default function ElectricalCataloguePanel({
     return map;
   }, [diagnostics]);
 
-  const selectedIsElectrical = useMemo(
-    () => installedElectricalParts.some((entry) => entry.part.id === selectedId),
+  const installedSummaries = useMemo(
+    () =>
+      installedElectricalParts.map(({ part, spec }) => {
+        const partConns = connectionsByPart.get(part.id) ?? [];
+        const validPinIds = new Set(spec.pins.map((p) => p.pinId));
+        const interfacePinMap = new Map(
+          spec.interfaces.map((iface) => [iface.interfaceId, iface.pinIds])
+        );
+
+        const connectedPins = new Set<string>();
+        for (const c of partConns) {
+          if (c.sourcePartId === part.id) {
+            if (c.sourcePinId && validPinIds.has(c.sourcePinId)) {
+              connectedPins.add(c.sourcePinId);
+            } else {
+              for (const pid of interfacePinMap.get(c.sourceInterfaceId) ?? []) {
+                if (validPinIds.has(pid)) connectedPins.add(pid);
+              }
+            }
+          }
+          if (c.targetPartId === part.id) {
+            if (c.targetPinId && validPinIds.has(c.targetPinId)) {
+              connectedPins.add(c.targetPinId);
+            } else {
+              for (const pid of interfacePinMap.get(c.targetInterfaceId) ?? []) {
+                if (validPinIds.has(pid)) connectedPins.add(pid);
+              }
+            }
+          }
+        }
+
+        const partDiags = diagnosticsByPart.get(part.id) ?? [];
+        const hasError = partDiags.some((d) => d.severity === "error");
+        const hasWarn = partDiags.some((d) => d.severity === "warning");
+        const unpowered = partDiags.some(
+          (d) => d.code === "missing-power-connection"
+        );
+        const primaryDiagnostic = partDiags[0];
+        const primaryDiagMessage = primaryDiagnostic
+          ? `${primaryDiagnostic.title}: ${primaryDiagnostic.reason}`
+          : undefined;
+
+        return {
+          part,
+          spec,
+          connectedPinCount: connectedPins.size,
+          wireCount: partConns.length,
+          hasError,
+          hasWarn,
+          unpowered,
+          primaryDiagMessage,
+        };
+      }),
+    [installedElectricalParts, connectionsByPart, diagnosticsByPart]
+  );
+
+  const selectedElectricalEntry = useMemo(
+    () =>
+      selectedId
+        ? installedElectricalParts.find((entry) => entry.part.id === selectedId)
+        : undefined,
     [installedElectricalParts, selectedId]
   );
 
@@ -220,21 +309,29 @@ export default function ElectricalCataloguePanel({
     [parts]
   );
 
+  const enrichedCatalogue = useMemo(
+    () =>
+      electricalCatalogue.map((item) => ({
+        item,
+        voltageLabel: formatVoltageSpec(item),
+        currentLabel: formatCurrentSpec(item),
+        massLabel: formatMass(item.massKg),
+        safeDatasheetUrl: toSafeHttpUrl(item.datasheetUrl),
+        searchHaystack: `${item.name}\n${item.description}\n${item.componentType}\n${item.category}`.toLowerCase(),
+      })),
+    [electricalCatalogue]
+  );
+
   const filteredCatalogue = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return electricalCatalogue.filter((item) => {
+    return enrichedCatalogue.filter(({ item, searchHaystack }) => {
       if (categoryFilter !== "all" && item.category !== categoryFilter) {
         return false;
       }
       if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.componentType.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-      );
+      return searchHaystack.includes(q);
     });
-  }, [electricalCatalogue, searchQuery, categoryFilter]);
+  }, [enrichedCatalogue, searchQuery, categoryFilter]);
 
   const effectiveParentId = mechanicalParents.some((p) => p.id === mountParentId)
     ? mountParentId
@@ -268,93 +365,72 @@ export default function ElectricalCataloguePanel({
     <aside className="left-panel electrical-left-panel ecp-panel">
       <div className="panel-heading">
         <span>INSTALLED ELECTRONICS</span>
-        <span className="ecp-count">{installedElectricalParts.length}</span>
+        <span className="ecp-count">{installedSummaries.length}</span>
       </div>
       <div className="panel-content ecp-installed-section">
-        {installedElectricalParts.length === 0 ? (
+        {installedSummaries.length === 0 ? (
           <p className="ecp-empty-hint">
             No electrical components installed yet. Add a battery, controller,
             driver, or sensor below.
           </p>
         ) : (
           <div className="ecp-installed-list">
-            {installedElectricalParts.map(({ part, spec }) => {
-              const partConns = connectionsByPart.get(part.id) ?? [];
-              const validPinIds = new Set(spec.pins.map((p) => p.pinId));
-              const interfacePinMap = new Map(
-                spec.interfaces.map((iface) => [iface.interfaceId, iface.pinIds])
-              );
+            {installedSummaries.map(
+              ({
+                part,
+                spec,
+                connectedPinCount,
+                wireCount,
+                hasError,
+                hasWarn,
+                unpowered,
+                primaryDiagMessage,
+              }) => {
+                const isSelected = selectedId === part.id;
 
-              const connectedPins = new Set<string>();
-              for (const c of partConns) {
-                if (c.sourcePartId === part.id) {
-                  if (c.sourcePinId && validPinIds.has(c.sourcePinId)) {
-                    connectedPins.add(c.sourcePinId);
-                  } else {
-                    for (const pid of interfacePinMap.get(c.sourceInterfaceId) ?? []) {
-                      if (validPinIds.has(pid)) connectedPins.add(pid);
-                    }
-                  }
-                }
-                if (c.targetPartId === part.id) {
-                  if (c.targetPinId && validPinIds.has(c.targetPinId)) {
-                    connectedPins.add(c.targetPinId);
-                  } else {
-                    for (const pid of interfacePinMap.get(c.targetInterfaceId) ?? []) {
-                      if (validPinIds.has(pid)) connectedPins.add(pid);
-                    }
-                  }
-                }
+                return (
+                  <div
+                    key={part.id}
+                    className={`ecp-installed-item ${isSelected ? "selected" : ""} ${
+                      hasError ? "error" : hasWarn ? "warning" : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      className="ecp-installed-select"
+                      title={primaryDiagMessage}
+                      onClick={() => onSelectPart(part.id)}
+                    >
+                      <div className="ecp-installed-top">
+                        <strong className="ecp-installed-name">{part.name}</strong>
+                        <span
+                          className={`ecp-status-badge ${
+                            hasError ? "error" : hasWarn ? "warning" : "ok"
+                          }`}
+                        >
+                          {hasError ? "ERR" : hasWarn ? "WARN" : "OK"}
+                        </span>
+                      </div>
+                      <small className="ecp-installed-meta">
+                        {spec.componentType} · {connectedPinCount}/{spec.pins.length} pins ·{" "}
+                        {wireCount} wire{wireCount === 1 ? "" : "s"}
+                        {unpowered ? " · Unpowered" : ""}
+                      </small>
+                    </button>
+                    <button
+                      type="button"
+                      className="ecp-remove-btn"
+                      onClick={() => onRemovePart(part.id)}
+                      title={`Remove ${part.name}`}
+                      aria-label={`Remove ${part.name}`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
               }
-
-              const partDiags = diagnosticsByPart.get(part.id) ?? [];
-              const hasError = partDiags.some((d) => d.severity === "error");
-              const hasWarn = partDiags.some((d) => d.severity === "warning");
-              const unpowered = partDiags.some(
-                (d) => d.code === "missing-power-connection"
-              );
-              const isSelected = selectedId === part.id;
-
-              return (
-                <div
-                  key={part.id}
-                  className={`ecp-installed-item ${isSelected ? "selected" : ""} ${
-                    hasError ? "error" : hasWarn ? "warning" : ""
-                  }`}
-                >
-                  <button
-                    type="button"
-                    className="ecp-installed-select"
-                    onClick={() => onSelectPart(part.id)}
-                  >
-                    <div className="ecp-installed-top">
-                      <strong className="ecp-installed-name">{part.name}</strong>
-                      <span
-                        className={`ecp-status-badge ${
-                          hasError ? "error" : hasWarn ? "warning" : "ok"
-                        }`}
-                      >
-                        {hasError ? "ERR" : hasWarn ? "WARN" : "OK"}
-                      </span>
-                    </div>
-                    <small className="ecp-installed-meta">
-                      {spec.componentType} · {connectedPins.size}/{spec.pins.length} pins ·{" "}
-                      {partConns.length} wire{partConns.length === 1 ? "" : "s"}
-                      {unpowered ? " · Unpowered" : ""}
-                    </small>
-                  </button>
-                  <button
-                    type="button"
-                    className="ecp-remove-btn"
-                    onClick={() => onRemovePart(part.id)}
-                    title={`Remove ${part.name}`}
-                    aria-label={`Remove ${part.name}`}
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            })}
+            )}
           </div>
         )}
       </div>
@@ -426,127 +502,140 @@ export default function ElectricalCataloguePanel({
               </button>
             </div>
           ) : (
-            filteredCatalogue.map((item) => {
-              const isDetailsOpen = expandedDetailsId === item.id;
-              const tpl = item.electricalSpecTemplate;
-              const registeredModule = hardwareRegistry.get(item.id);
-              const remoteMeta = registeredModule
-                ? libraryStatus.remoteComponentsById[registeredModule.id]
-                : undefined;
+            filteredCatalogue.map(
+              ({
+                item,
+                voltageLabel,
+                currentLabel,
+                massLabel,
+                safeDatasheetUrl,
+              }) => {
+                const isDetailsOpen = expandedDetailsId === item.id;
+                const tpl = item.electricalSpecTemplate;
+                const registeredModule = hardwareRegistry.get(item.id);
+                const remoteMeta = registeredModule
+                  ? libraryStatus.remoteComponentsById[registeredModule.id]
+                  : undefined;
+                const isSameAsSelected =
+                  selectedElectricalEntry?.part.electricalCatalogueId === item.id;
 
-              return (
-                <article key={item.id} className="ecp-card">
-                  <header className="ecp-card-header">
-                    <div className="ecp-card-title-row">
-                      <span
-                        className="ecp-swatch"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <h4 className="ecp-card-name" title={item.name}>
-                        {item.name}
-                      </h4>
-                    </div>
-                    <div className="ecp-card-badges">
-                      <span className="ecp-pill">
-                        {ELECTRICAL_CATALOGUE_CATEGORY_LABELS[item.category]}
-                      </span>
-                      <span className="ecp-pill ecp-pill-muted">
-                        {tpl.pins.length} pins
-                      </span>
-                      {remoteMeta && (
-                        <span className="ecp-pill ecp-pill-muted">
-                          v{remoteMeta.version}
+                return (
+                  <article key={item.id} className="ecp-card">
+                    <header className="ecp-card-header">
+                      <div className="ecp-card-title-row">
+                        <span
+                          className="ecp-swatch"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <h4 className="ecp-card-name" title={item.name}>
+                          {item.name}
+                        </h4>
+                      </div>
+                      <div className="ecp-card-badges">
+                        <span className="ecp-pill">
+                          {ELECTRICAL_CATALOGUE_CATEGORY_LABELS[item.category]}
                         </span>
-                      )}
-                    </div>
-                  </header>
+                        <span className="ecp-pill ecp-pill-muted">
+                          {tpl.pins.length} pins
+                        </span>
+                        {remoteMeta && (
+                          <span className="ecp-pill ecp-pill-muted">
+                            v{remoteMeta.version}
+                          </span>
+                        )}
+                      </div>
+                    </header>
 
-                  <dl className="ecp-spec-grid">
-                    <div className="ecp-spec-cell">
-                      <dt>Voltage</dt>
-                      <dd title={formatVoltageSpec(item)}>
-                        {formatVoltageSpec(item)}
-                      </dd>
-                    </div>
-                    <div className="ecp-spec-cell">
-                      <dt>Current</dt>
-                      <dd title={formatCurrentSpec(item)}>
-                        {formatCurrentSpec(item)}
-                      </dd>
-                    </div>
-                    <div className="ecp-spec-cell">
-                      <dt>Mass</dt>
-                      <dd>{formatMass(item.massKg)}</dd>
-                    </div>
-                  </dl>
+                    <dl className="ecp-spec-grid">
+                      <div className="ecp-spec-cell">
+                        <dt>Voltage</dt>
+                        <dd title={voltageLabel}>{voltageLabel}</dd>
+                      </div>
+                      <div className="ecp-spec-cell">
+                        <dt>Current</dt>
+                        <dd title={currentLabel}>{currentLabel}</dd>
+                      </div>
+                      <div className="ecp-spec-cell">
+                        <dt>Mass</dt>
+                        <dd>{massLabel}</dd>
+                      </div>
+                    </dl>
 
-                  <div className="ecp-card-actions">
-                    <button
-                      type="button"
-                      className="ecp-btn-install"
-                      onClick={() => handleInstall(item.id)}
-                    >
-                      + Install
-                    </button>
-                    {selectedIsElectrical && selectedId && (
+                    <div className="ecp-card-actions">
                       <button
                         type="button"
-                        className="ecp-btn-secondary"
-                        onClick={() => handleReplace(selectedId, item.id)}
-                        title="Replace currently selected electrical component"
+                        className="ecp-btn-install"
+                        onClick={() => handleInstall(item.id)}
                       >
-                        Replace
+                        + Install
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="ecp-btn-details"
-                      aria-expanded={isDetailsOpen}
-                      onClick={() =>
-                        setExpandedDetailsId((prev) =>
-                          prev === item.id ? "" : item.id
-                        )
-                      }
-                    >
-                      {isDetailsOpen ? "Hide" : "Details"}
-                    </button>
-                  </div>
-
-                  {isDetailsOpen && (
-                    <div className="ecp-card-details">
-                      <p className="ecp-card-desc">{item.description}</p>
-                      <div className="ecp-details-meta">
-                        <span>Interfaces: {tpl.interfaces.length}</span>
-                        <span>Connectors: {tpl.connectors.length}</span>
-                        <span>Source: {item.provenance.method}</span>
-                      </div>
-                      {tpl.unknownFields.length > 0 && (
-                        <div className="ecp-unspecified">
-                          <strong>Unspecified:</strong>{" "}
-                          {tpl.unknownFields.join(", ")}
-                        </div>
+                      {selectedElectricalEntry && (
+                        <button
+                          type="button"
+                          className="ecp-btn-secondary"
+                          disabled={isSameAsSelected}
+                          onClick={() =>
+                            handleReplace(selectedElectricalEntry.part.id, item.id)
+                          }
+                          title={
+                            isSameAsSelected
+                              ? "Already installed as the selected component"
+                              : `Replace "${selectedElectricalEntry.part.name}"`
+                          }
+                        >
+                          Replace
+                        </button>
                       )}
-                      {remoteMeta &&
-                        remoteMeta.unsupportedCapabilities.length > 0 && (
-                          <div className="hwlib-capability-warning" role="note">
-                            {remoteMeta.unsupportedCapabilities.join(" ")}
+                      <button
+                        type="button"
+                        className="ecp-btn-details"
+                        aria-expanded={isDetailsOpen}
+                        onClick={() =>
+                          setExpandedDetailsId((prev) =>
+                            prev === item.id ? "" : item.id
+                          )
+                        }
+                      >
+                        {isDetailsOpen ? "Hide" : "Details"}
+                      </button>
+                    </div>
+
+                    {isDetailsOpen && (
+                      <div className="ecp-card-details">
+                        <p className="ecp-card-desc">{item.description}</p>
+                        <div className="ecp-details-meta">
+                          <span>Interfaces: {tpl.interfaces.length}</span>
+                          <span>Connectors: {tpl.connectors.length}</span>
+                          <span>Source: {item.provenance.method}</span>
+                        </div>
+                        {tpl.unknownFields.length > 0 && (
+                          <div className="ecp-unspecified">
+                            <strong>Unspecified:</strong>{" "}
+                            {tpl.unknownFields.join(", ")}
                           </div>
                         )}
-                      {item.datasheetUrl && (
-                        <a
-                          className="ecp-datasheet-link"
-                          href={item.datasheetUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Official Datasheet ↗
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </article>
-              );
-            })
+                        {remoteMeta &&
+                          remoteMeta.unsupportedCapabilities.length > 0 && (
+                            <div className="hwlib-capability-warning" role="note">
+                              {remoteMeta.unsupportedCapabilities.join(" ")}
+                            </div>
+                          )}
+                        {safeDatasheetUrl && (
+                          <a
+                            className="ecp-datasheet-link"
+                            href={safeDatasheetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Official Datasheet ↗
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              }
+            )
           )}
         </div>
       </div>

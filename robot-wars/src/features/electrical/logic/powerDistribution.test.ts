@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useRobotStore } from "../../../store/robotStore";
-import { analyzePowerDistribution } from "./powerDistributionAnalysis";
+import { analyzePowerDistribution, estimateRuntimeMinutes } from "./powerDistributionAnalysis";
 import { validateElectricalAssembly } from "./electricalValidation";
 import { computeElectricalSchematicLayout } from "./electricalSchematicLayout";
 
@@ -611,5 +611,65 @@ describe("Phase 5.3: Power Distribution & Voltage Regulation", () => {
     expect(report.powerAnalysis?.consumerStates[badRegSonarId]?.hasPathFault).toBe(true);
     expect(report.powerAnalysis?.consumerStates[healthyBuckId]?.hasPathFault).toBe(false);
     expect(report.powerAnalysis?.consumerStates[healthyBuckId]?.energized).toBe(true);
+  });
+
+  it("evaluates 60-minute usable runtime budget and validates Battery > ESC > Motor sizing chain", () => {
+    expect(estimateRuntimeMinutes({ capacityMah: 3000 }, 2.4, 0.8)).toBeCloseTo(60, 5);
+    expect(estimateRuntimeMinutes(undefined, 2.4)).toBeNull();
+
+    const store = useRobotStore.getState();
+    const batId = store.installElectricalCatalogueItem("elec-lipo-3s")!;
+    const escId = store.installElectricalCatalogueItem("elec-tb6612-dual-dc")!;
+    const motorId = store.installElectricalCatalogueItem("elec-dc-motor-actuator")!;
+
+    store.updatePartElectricalProperties(batId, {
+      batterySpec: {
+        nominalVoltageV: 11.1,
+        maxVoltageV: 12.6,
+        minOperatingVoltageV: 9.0,
+        capacityMah: 1000,
+        maxContinuousDischargeA: 2.0,
+      },
+    });
+    store.updatePartElectricalProperties(motorId, {
+      motorSpec: {
+        nominalVoltageV: 12,
+        minVoltageV: 6,
+        maxVoltageV: 14,
+        ratedCurrentA: 1.5,
+        stallCurrentA: 4.8,
+        reversiblePolarity: true,
+      },
+    });
+
+    const addConn = useRobotStore.getState().addElectricalConnection;
+    addConn({
+      sourcePartId: batId,
+      sourceInterfaceId: "bat-power-out",
+      targetPartId: escId,
+      targetInterfaceId: "tb6612-vm-in",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    addConn({
+      sourcePartId: escId,
+      sourceInterfaceId: "tb6612-motor-out",
+      targetPartId: motorId,
+      targetInterfaceId: "motor-drive-input",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+
+    const st = useRobotStore.getState();
+    const result = analyzePowerDistribution({
+      parts: st.parts,
+      electricalConnections: st.electricalConnections,
+    });
+    expect(
+      result.diagnostics.some((d) => d.id.startsWith("pwr-chain-esc-stall-"))
+    ).toBe(true);
+    expect(
+      result.diagnostics.some((d) => d.id.startsWith("pwr-chain-batt-sizing-"))
+    ).toBe(true);
   });
 });

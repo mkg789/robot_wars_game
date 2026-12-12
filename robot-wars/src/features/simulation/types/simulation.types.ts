@@ -17,7 +17,11 @@ import type {
   CollisionResponseResult,
 } from "./collisionResponse.types";
 import type { GroundSurface } from "./surface.types";
-import type { SimulationAssumption, SimulationState } from "./simulationCore.types";
+import type {
+  BatteryCurrentWindowSample,
+  SimulationAssumption,
+  SimulationState,
+} from "./simulationCore.types";
 
 export * from "./surface.types";
 export * from "./arena.types";
@@ -246,6 +250,18 @@ export interface MotorRuntimeElectricalState {
   readonly faultReason?: string;
 }
 
+export interface DriverThermalRuntimeState {
+  readonly driverPartId: string;
+  readonly continuousCurrentA: number;
+  readonly peakCurrentA?: number;
+  readonly instantaneousCurrentA: number;
+  /** Normalized I^2 * R thermal accumulation ratio (1.0 = steady continuous rating). */
+  readonly thermalRatio: number;
+  readonly estimatedTempC: number;
+  readonly derateScaleFactor: number;
+  readonly status: "normal" | "warning" | "derated";
+}
+
 /**
  * Runtime electrical snapshot stored in SimulationRunnerState & telemetry.
  */
@@ -257,6 +273,7 @@ export interface RuntimeElectricalState {
   readonly isBatteryDischargeLimited: boolean;
   readonly activeFaults: readonly string[];
   readonly motorStates: readonly MotorRuntimeElectricalState[];
+  readonly driverThermalStates?: readonly DriverThermalRuntimeState[];
 }
 
 /**
@@ -392,6 +409,8 @@ export interface DrivetrainDynamicsDiagnostics {
   readonly isTractionLimited: boolean;
   readonly leftThrottle: number;
   readonly rightThrottle: number;
+  readonly slopeRadians?: number;
+  readonly gradeForceN?: number;
 }
 
 /**
@@ -424,6 +443,10 @@ export interface BatterySimulationOptions {
    * Whether low-voltage cutoff is enabled (default: true).
    */
   readonly enableCutoff?: boolean;
+  /**
+   * Usable depth-of-discharge fraction of nominal battery capacity in (0, 1] (default: 0.80).
+   */
+  readonly usableDoDFactor?: number;
 }
 
 /**
@@ -444,6 +467,7 @@ export interface BatteryDynamicsDiagnostics {
   readonly perMotorStates?: readonly MotorRuntimeElectricalState[];
   readonly trippedFuseIds?: readonly string[];
   readonly activeElectricalFaults?: readonly string[];
+  readonly driverThermalStates?: readonly DriverThermalRuntimeState[];
   readonly assumptions: readonly SimulationAssumption[];
 }
 
@@ -490,6 +514,10 @@ export interface SimulationRunnerOptions {
    * Optional planar collision response and contact resolution configuration.
    */
   readonly collisionResponse?: CollisionResponseOptions;
+  /**
+   * Optional terrain pitch/ramp angle in radians (positive = climbing uphill along +X). Default: 0.
+   */
+  readonly slopeRadians?: number;
 }
 
 /**
@@ -505,6 +533,8 @@ export interface SimulationRunnerState {
   readonly totalSimulatedTimeSeconds: number;
   /** Total physics integration steps executed by the runner */
   readonly totalPhysicsSteps: number;
+  /** Sliding-window current samples over the most recent 30s for rolling runtime prediction */
+  readonly rollingCurrentSamples?: readonly BatteryCurrentWindowSample[];
   /** Runtime electrical switch/fuse/current/fault tracking across physics steps */
   readonly electricalState?: RuntimeElectricalState;
 }

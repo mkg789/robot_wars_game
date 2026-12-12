@@ -2,6 +2,7 @@ import type { RobotPart } from "../../robot-builder/types/robot.types";
 import { resolvePartElectricalSpec } from "./electricalComponentAdapters";
 import { resolveDirectedPowerEndpoints } from "./electricalCompatibility";
 import type {
+  BatteryElectricalDomainSpec,
   ElectricalComponentSpec,
   ElectricalConnection,
   ElectricalDiagnostic,
@@ -12,6 +13,64 @@ import type {
   ElectricalProvenance,
   ElectricalVoltageRange,
 } from "../types/electrical.types";
+
+/**
+ * Estimates usable robot runtime in minutes from battery capacity (mAh),
+ * usable depth-of-discharge factor (default 0.80), and average load current (A).
+ * Returns `null` when capacity or current draw is missing or non-positive.
+ */
+export function estimateRuntimeMinutes(
+  battery:
+    | Pick<BatteryElectricalDomainSpec, "capacityMah">
+    | { readonly capacityMah?: number }
+    | null
+    | undefined,
+  averageCurrentA: number,
+  usableDoD = 0.8
+): number | null {
+  const capacityMah = battery?.capacityMah;
+  if (
+    capacityMah === undefined ||
+    !Number.isFinite(capacityMah) ||
+    capacityMah <= 0 ||
+    !Number.isFinite(usableDoD) ||
+    usableDoD <= 0 ||
+    usableDoD > 1 ||
+    !Number.isFinite(averageCurrentA) ||
+    averageCurrentA <= 1e-4
+  ) {
+    return null;
+  }
+  const usableAh = (capacityMah / 1000) * usableDoD;
+  return (usableAh / averageCurrentA) * 60;
+}
+
+function resolveBatteryMaxSafeCurrentA(
+  part: RobotPart,
+  spec: ElectricalComponentSpec
+): number | undefined {
+  if (spec.batterySpec?.maxContinuousDischargeA !== undefined) {
+    return spec.batterySpec.maxContinuousDischargeA;
+  }
+  const outIf = spec.interfaces.find(
+    (i) => i.role === "power-output" || i.role === "power-bidirectional"
+  );
+  if (outIf?.currentSpec?.maxContinuousA !== undefined) {
+    return outIf.currentSpec.maxContinuousA;
+  }
+  if (part.engineeringSpec?.category === "battery") {
+    const eng = part.engineeringSpec.electrical;
+    if (
+      eng?.capacityMah !== undefined &&
+      eng.continuousDischargeC !== undefined &&
+      eng.capacityMah > 0 &&
+      eng.continuousDischargeC > 0
+    ) {
+      return (eng.capacityMah / 1000) * eng.continuousDischargeC;
+    }
+  }
+  return undefined;
+}
 
 interface VoltageEnvelope {
   readonly nominalV?: number;
@@ -649,6 +708,204 @@ export function analyzePowerDistribution(params: {
           });
         }
       }
+    }
+  }
+
+  // End-to-End Current Sizing & Voltage Safety Chain Validation:
+  // batteryMaxSafeCurrentA (Ah * C-rating) > controller/ESC burst & continuous limits > motor peak/stall current
+  const batteryAggregatedDemandA = new Map<
+    string,
+    {
+      motorStallSumA: number;
+      escBurstMaxA: number;
+      escContSumA: number;
+      largestEscPartId?: string;
+    }
+  >();
+
+  for (const [drvPartId, drvSpec] of specsByPartId.entries()) {
+    if (drvSpec.componentType !== "motor-driver") continue;
+    const drvPart = partsById.get(drvPartId);
+    if (!drvPart) continue;
+
+    const drvDomain = drvSpec.driverOrRegulatorSpec;
+    const drvOutIfaces = drvSpec.interfaces.filter(
+      (i) => i.role === "power-output" || i.role === "power-bidirectional"
+    );
+    const primaryOutIf = drvOutIfaces[0];
+    const driverContA =
+      drvDomain?.continuousCurrentPerChannelA ??
+      primaryOutIf?.currentSpec?.maxContinuousA;
+    const driverBurstA =
+      drvDomain?.peakCurrentA ??
+      primaryOutIf?.currentSpec?.peakOrStallA ??
+      driverContA;
+
+    const drvInEnv = inputEnvelopeByPartId.get(drvPartId);
+    const drvInIface = drvSpec.interfaces.find((i) => i.role === "power-input");
+    const drvInMinV =
+      drvDomain?.inputVoltageRangeV?.minV ?? drvInIface?.voltageSpec?.minV;
+    const drvInMaxV =
+      drvDomain?.inputVoltageRangeV?.maxV ?? drvInIface?.voltageSpec?.maxV;
+    if (drvInEnv) {
+      if (drvInMaxV !== undefined && drvInEnv.maxV > drvInMaxV + 0.05) {
+        pushDiag({
+          id: `pwr-chain-esc-ov-${drvPartId}`,
+          severity: "error",
+          code: "voltage-mismatch",
+          title: `Supply voltage exceeds ${drvPart.name} rating`,
+          reason: `Upstream supply reaches ${drvInEnv.maxV.toFixed(1)}V, above ${drvPart.name} input ceiling (${drvInMaxV.toFixed(1)}V).`,
+          partId: drvPartId,
+          interfaceId: drvInIface?.interfaceId,
+          conditionEvaluated: "Validated Battery -> ESC voltage rating compatibility.",
+          correctiveAction: `Use a lower-voltage battery or higher-voltage motor controller/ESC.`,
+          provenance: drvSpec.provenance,
+        });
+      } else if (drvInMinV !== undefined && drvInEnv.maxV < drvInMinV - 0.05) {
+        pushDiag({
+          id: `pwr-chain-esc-uv-${drvPartId}`,
+          severity: "warning",
+          code: "voltage-mismatch",
+          title: `Supply voltage below ${drvPart.name} minimum`,
+          reason: `Upstream supply (${drvInEnv.maxV.toFixed(1)}V) is below ${drvPart.name} minimum operating voltage (${drvInMinV.toFixed(1)}V).`,
+          partId: drvPartId,
+          interfaceId: drvInIface?.interfaceId,
+          conditionEvaluated: "Validated Battery -> ESC minimum operating voltage.",
+          correctiveAction: `Select a higher cell-count battery or lower-voltage motor driver.`,
+          provenance: drvSpec.provenance,
+        });
+      }
+    }
+
+    let escMotorStallSumA = 0;
+    for (const outIf of drvOutIfaces) {
+      const outConns =
+        outgoingPowerBySourceKey.get(`${drvPartId}:${outIf.interfaceId}`) ?? [];
+      for (const conn of outConns) {
+        const motorPart = partsById.get(conn.targetPartId);
+        const motorSpec = specsByPartId.get(conn.targetPartId);
+        if (!motorPart || !motorSpec || motorSpec.componentType !== "motor") continue;
+
+        const mInIf = motorSpec.interfaces.find((i) => i.role === "power-input");
+        const motorStallA =
+          motorSpec.motorSpec?.stallCurrentA ??
+          mInIf?.currentSpec?.peakOrStallA;
+        const motorRatedA =
+          motorSpec.motorSpec?.ratedCurrentA ??
+          mInIf?.currentSpec?.maxContinuousA;
+
+        if (motorStallA !== undefined) {
+          escMotorStallSumA += motorStallA;
+        }
+
+        const effectiveEscCeilingA = driverBurstA ?? driverContA;
+        if (
+          effectiveEscCeilingA !== undefined &&
+          motorStallA !== undefined &&
+          motorStallA > effectiveEscCeilingA + 0.05
+        ) {
+          pushDiag({
+            id: `pwr-chain-esc-stall-${drvPartId}-${motorPart.id}`,
+            severity: "warning",
+            code: "current-limit-exceeded",
+            title: `${drvPart.name} undersized for ${motorPart.name} stall current`,
+            reason: `${motorPart.name} stall draw (${motorStallA.toFixed(1)}A) exceeds ${drvPart.name} ${driverBurstA !== undefined ? "burst" : "continuous"} limit (${effectiveEscCeilingA.toFixed(1)}A).`,
+            partId: drvPartId,
+            relatedPartId: motorPart.id,
+            interfaceId: outIf.interfaceId,
+            connectionId: conn.id,
+            conditionEvaluated: "Checked ESC burst/continuous rating > motor peak/stall current.",
+            correctiveAction: `Upgrade ${drvPart.name} to an ESC rated above ${motorStallA.toFixed(1)}A or add current limiting.`,
+            provenance: drvSpec.provenance,
+          });
+        } else if (
+          driverContA !== undefined &&
+          motorRatedA !== undefined &&
+          motorRatedA > driverContA + 0.05
+        ) {
+          pushDiag({
+            id: `pwr-chain-esc-cont-${drvPartId}-${motorPart.id}`,
+            severity: "warning",
+            code: "current-limit-exceeded",
+            title: `${motorPart.name} rated current exceeds ${drvPart.name} continuous limit`,
+            reason: `${motorPart.name} continuous current (${motorRatedA.toFixed(1)}A) exceeds ${drvPart.name} continuous channel limit (${driverContA.toFixed(1)}A), risking thermal derating.`,
+            partId: drvPartId,
+            relatedPartId: motorPart.id,
+            interfaceId: outIf.interfaceId,
+            connectionId: conn.id,
+            conditionEvaluated: "Checked ESC continuous channel rating >= motor continuous current.",
+            correctiveAction: `Upgrade ${drvPart.name} continuous rating or reduce sustained drive load.`,
+            provenance: drvSpec.provenance,
+          });
+        }
+      }
+    }
+
+    // Roll ESC & motor peak demand up to upstream battery source(s)
+    const upstreamIds = upstreamSourceIdsByPartId.get(drvPartId);
+    if (upstreamIds) {
+      for (const upId of upstreamIds) {
+        const upSpec = specsByPartId.get(upId);
+        if (upSpec?.componentType !== "battery") continue;
+        const agg = batteryAggregatedDemandA.get(upId) ?? {
+          motorStallSumA: 0,
+          escBurstMaxA: 0,
+          escContSumA: 0,
+        };
+        agg.motorStallSumA += escMotorStallSumA;
+        if ((driverBurstA ?? 0) > agg.escBurstMaxA) {
+          agg.escBurstMaxA = driverBurstA ?? 0;
+          agg.largestEscPartId = drvPartId;
+        }
+        agg.escContSumA += driverContA ?? 0;
+        batteryAggregatedDemandA.set(upId, agg);
+      }
+    }
+  }
+
+  for (const [batPartId, batSpec] of specsByPartId.entries()) {
+    if (batSpec.componentType !== "battery") continue;
+    const batPart = partsById.get(batPartId);
+    if (!batPart) continue;
+    const batteryMaxSafeA = resolveBatteryMaxSafeCurrentA(batPart, batSpec);
+    if (batteryMaxSafeA === undefined || batteryMaxSafeA <= 0) continue;
+
+    const demand = batteryAggregatedDemandA.get(batPartId);
+    if (!demand) continue;
+
+    // Check batteryMaxSafeA against downstream motor stall sum (if motors wired) and ESC burst ceiling
+    const peakRequiredA =
+      demand.motorStallSumA > 0 ? demand.motorStallSumA : demand.escBurstMaxA;
+
+    if (peakRequiredA > batteryMaxSafeA + 0.05) {
+      pushDiag({
+        id: `pwr-chain-batt-sizing-${batPartId}`,
+        severity: "warning",
+        code: "current-limit-exceeded",
+        title: `${batPart.name} discharge limit (${batteryMaxSafeA.toFixed(1)}A) below peak chain demand`,
+        reason: `Combined downstream drivetrain demand (${peakRequiredA.toFixed(1)}A) exceeds ${batPart.name} safe continuous discharge rating (${batteryMaxSafeA.toFixed(1)}A).`,
+        partId: batPartId,
+        relatedPartId: demand.largestEscPartId,
+        conditionEvaluated: "Checked Battery safe discharge current (Ah * C-rating) > downstream ESC/motor peak demand.",
+        correctiveAction: `Upgrade to a higher capacity or higher C-rate battery pack rated above ${peakRequiredA.toFixed(1)}A.`,
+        provenance: batSpec.provenance,
+      });
+    } else if (
+      demand.escBurstMaxA > batteryMaxSafeA + 0.05 &&
+      demand.motorStallSumA > 0
+    ) {
+      pushDiag({
+        id: `pwr-chain-batt-esc-${batPartId}`,
+        severity: "warning",
+        code: "current-limit-exceeded",
+        title: `ESC burst rating exceeds ${batPart.name} safe discharge ceiling`,
+        reason: `Connected ESC burst rating (${demand.escBurstMaxA.toFixed(1)}A) exceeds ${batPart.name} safe continuous rating (${batteryMaxSafeA.toFixed(1)}A); stalled surges may trip battery limits.`,
+        partId: batPartId,
+        relatedPartId: demand.largestEscPartId,
+        conditionEvaluated: "Checked Battery max safe current > ESC burst rating > motor stall current.",
+        correctiveAction: `Use a higher C-rate pack or lower current limit on the motor controller.`,
+        provenance: batSpec.provenance,
+      });
     }
   }
 

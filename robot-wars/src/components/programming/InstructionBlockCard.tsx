@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import {
   getInstructionCategory,
   type ProgramInstruction,
@@ -24,20 +25,177 @@ interface InstructionBlockCardProps {
   readonly onRemove: (id: string) => void;
 }
 
-const NESTED_ADD_OPTIONS: ReadonlyArray<{
+const INSTRUCTION_TITLES: Readonly<Record<ProgramInstructionKind, string>> = {
+  drive: "Drive Straight",
+  turn: "Pivot Turn",
+  "set-motors": "Set Left / Right Power",
+  stop: "Stop Motors / Robot",
+  wait: "Wait (Delay)",
+  "read-ultrasonic": "Read Ultrasonic Distance",
+  "if-ultrasonic": "If Ultrasonic Distance",
+  repeat: "Repeat Loop",
+  "set-twist-velocity": "Set Twist Velocity (Open-Loop)",
+  "track-velocity": "Track Target Velocity (PID)",
+  "drive-distance": "Drive Exact Distance (Closed-Loop)",
+  "turn-to-heading": "Turn To Heading (Closed-Loop)",
+  "turn-by-angle": "Turn By Angle (Closed-Loop)",
+  "navigate-waypoint": "Navigate To Waypoint (X, Z)",
+  "navigate-waypoints": "Navigate Waypoint Route",
+  "configure-obstacle-avoidance": "Configure Obstacle Avoidance",
+  "cancel-motion": "Stop / Cancel Motion & Navigation",
+  "if-robotics-condition": "If Robotics State",
+};
+
+const QUICK_NESTED_OPTIONS: ReadonlyArray<{
   readonly kind: ProgramInstructionKind;
   readonly label: string;
 }> = [
   { kind: "drive", label: "+ Drive" },
   { kind: "turn", label: "+ Turn" },
-  { kind: "drive-distance", label: "+ Drive Dist" },
-  { kind: "turn-by-angle", label: "+ Turn Angle" },
-  { kind: "navigate-waypoint", label: "+ Waypoint" },
   { kind: "wait", label: "+ Wait" },
-  { kind: "read-ultrasonic", label: "+ Read Sonar" },
-  { kind: "cancel-motion", label: "+ Cancel" },
   { kind: "stop", label: "+ Stop" },
 ];
+
+const MORE_NESTED_OPTIONS: ReadonlyArray<{
+  readonly kind: ProgramInstructionKind;
+  readonly label: string;
+}> = [
+  { kind: "drive-distance", label: "Drive Exact Distance" },
+  { kind: "turn-by-angle", label: "Turn By Angle" },
+  { kind: "turn-to-heading", label: "Turn To Heading" },
+  { kind: "navigate-waypoint", label: "Navigate To Waypoint" },
+  { kind: "set-motors", label: "Set Left / Right Power" },
+  { kind: "read-ultrasonic", label: "Read Ultrasonic Distance" },
+  { kind: "cancel-motion", label: "Cancel Motion" },
+];
+
+function NumericParamInput({
+  value,
+  min,
+  max,
+  step,
+  integer = false,
+  ariaLabel,
+  style,
+  onCommit,
+}: {
+  readonly value: number;
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly integer?: boolean;
+  readonly ariaLabel?: string;
+  readonly style?: React.CSSProperties;
+  readonly onCommit: (nextValue: number) => void;
+}) {
+  const [draft, setDraft] = useState(() => String(value));
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) {
+      setDraft(String(value));
+    }
+  }, [value, isFocused]);
+
+  const clampValue = (rawNum: number): number => {
+    let next = integer ? Math.round(rawNum) : rawNum;
+    if (min !== undefined && next < min) next = min;
+    if (max !== undefined && next > max) next = max;
+    return next;
+  };
+
+  const commitDraft = () => {
+    const trimmed = draft.trim();
+    if (trimmed === "") {
+      setDraft(String(value));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const clamped = clampValue(parsed);
+    setDraft(String(clamped));
+    if (clamped !== value) {
+      onCommit(clamped);
+    }
+  };
+
+  return (
+    <input
+      aria-label={ariaLabel}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      style={style}
+      value={draft}
+      onFocus={() => setIsFocused(true)}
+      onChange={(e) => {
+        const nextDraft = e.target.value;
+        setDraft(nextDraft);
+        const trimmed = nextDraft.trim();
+        if (trimmed === "" || trimmed === "-" || trimmed === ".") return;
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed)) return;
+        const normalized = integer ? Math.round(parsed) : parsed;
+        const withinMin = min === undefined || normalized >= min;
+        const withinMax = max === undefined || normalized <= max;
+        if (withinMin && withinMax && normalized !== value) {
+          onCommit(normalized);
+        }
+      }}
+      onBlur={() => {
+        setIsFocused(false);
+        commitDraft();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+function BranchAddControls({
+  onAddKind,
+}: {
+  readonly onAddKind: (kind: ProgramInstructionKind) => void;
+}) {
+  return (
+    <div className="prog-branch-add-row">
+      {QUICK_NESTED_OPTIONS.map((opt) => (
+        <button
+          key={opt.kind}
+          type="button"
+          className="workshop-chip"
+          onClick={() => onAddKind(opt.kind)}
+        >
+          {opt.label}
+        </button>
+      ))}
+      <select
+        aria-label="Add nested instruction"
+        className="workshop-chip"
+        value=""
+        onChange={(e) => {
+          const kind = e.target.value as ProgramInstructionKind | "";
+          if (!kind) return;
+          onAddKind(kind);
+        }}
+      >
+        <option value="">+ More…</option>
+        {MORE_NESTED_OPTIONS.map((opt) => (
+          <option key={opt.kind} value={opt.kind}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 export default function InstructionBlockCard({
   instruction,
@@ -65,48 +223,13 @@ export default function InstructionBlockCard({
     instruction.kind === "repeat"
       ? trace.repeatProgressById[instruction.id]
       : undefined;
-  const blockIssues = issues.filter((i) => i.instructionId === instruction.id);
 
-  const renderTitle = () => {
-    switch (instruction.kind) {
-      case "drive":
-        return "Drive Straight";
-      case "turn":
-        return "Pivot Turn";
-      case "set-motors":
-        return "Set Left / Right Power";
-      case "stop":
-        return "Stop Motors / Robot";
-      case "wait":
-        return "Wait (Delay)";
-      case "read-ultrasonic":
-        return "Read Ultrasonic Distance";
-      case "if-ultrasonic":
-        return "If Ultrasonic Distance";
-      case "repeat":
-        return "Repeat Loop";
-      case "set-twist-velocity":
-        return "Set Twist Velocity (Open-Loop)";
-      case "track-velocity":
-        return "Track Target Velocity (PID)";
-      case "drive-distance":
-        return "Drive Exact Distance (Closed-Loop)";
-      case "turn-to-heading":
-        return "Turn To Heading (Closed-Loop)";
-      case "turn-by-angle":
-        return "Turn By Angle (Closed-Loop)";
-      case "navigate-waypoint":
-        return "Navigate To Waypoint (X, Z)";
-      case "navigate-waypoints":
-        return "Navigate Waypoint Route";
-      case "configure-obstacle-avoidance":
-        return "Configure Obstacle Avoidance";
-      case "cancel-motion":
-        return "Stop / Cancel Motion & Navigation";
-      case "if-robotics-condition":
-        return "If Robotics State";
-    }
-  };
+  const blockIssues = useMemo(
+    () => issues.filter((i) => i.instructionId === instruction.id),
+    [issues, instruction.id]
+  );
+
+  const title = INSTRUCTION_TITLES[instruction.kind] ?? instruction.kind;
 
   return (
     <div
@@ -123,7 +246,7 @@ export default function InstructionBlockCard({
             {category.toUpperCase()}
           </span>
           <strong>
-            {index + 1}. {renderTitle()}
+            {index + 1}. {title}
           </strong>
           {isFocused && (
             <span className="prog-exec-pill active">TARGET</span>
@@ -150,6 +273,7 @@ export default function InstructionBlockCard({
             disabled={index === 0}
             onClick={() => onMove(instruction.id, "up")}
             title="Move instruction up"
+            aria-label="Move instruction up"
           >
             ↑
           </button>
@@ -159,6 +283,7 @@ export default function InstructionBlockCard({
             disabled={index >= totalCount - 1}
             onClick={() => onMove(instruction.id, "down")}
             title="Move instruction down"
+            aria-label="Move instruction down"
           >
             ↓
           </button>
@@ -167,6 +292,7 @@ export default function InstructionBlockCard({
             className="sim-clear-selection-btn"
             onClick={() => onDuplicate(instruction.id)}
             title="Duplicate instruction"
+            aria-label="Duplicate instruction"
           >
             Dup
           </button>
@@ -175,6 +301,7 @@ export default function InstructionBlockCard({
             className="sim-clear-selection-btn"
             onClick={() => onRemove(instruction.id)}
             title="Delete instruction"
+            aria-label="Delete instruction"
           >
             ×
           </button>
@@ -206,36 +333,30 @@ export default function InstructionBlockCard({
             </label>
             <label className="inspector-inline-field">
               <span>Power (0–1)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0}
                 max={1}
                 step={0.05}
                 value={instruction.power}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "drive" ? { ...cur, power: val } : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Duration (s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.1}
                 max={60}
                 step={0.1}
                 value={instruction.durationSeconds}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "drive" ? { ...cur, durationSeconds: val } : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -261,36 +382,30 @@ export default function InstructionBlockCard({
             </label>
             <label className="inspector-inline-field">
               <span>Power (0–1)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0}
                 max={1}
                 step={0.05}
                 value={instruction.power}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "turn" ? { ...cur, power: val } : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Duration (s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.1}
                 max={60}
                 step={0.1}
                 value={instruction.durationSeconds}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "turn" ? { ...cur, durationSeconds: val } : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -300,36 +415,30 @@ export default function InstructionBlockCard({
           <>
             <label className="inspector-inline-field">
               <span>Left Power [-1..1]</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={-1}
                 max={1}
                 step={0.05}
                 value={instruction.leftPower}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "set-motors" ? { ...cur, leftPower: val } : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Right Power [-1..1]</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={-1}
                 max={1}
                 step={0.05}
                 value={instruction.rightPower}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "set-motors" ? { ...cur, rightPower: val } : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -366,19 +475,16 @@ export default function InstructionBlockCard({
         {instruction.kind === "wait" && (
           <label className="inspector-inline-field">
             <span>Wait Time (seconds)</span>
-            <input
-              type="number"
+            <NumericParamInput
               min={0.1}
               max={60}
               step={0.1}
               value={instruction.durationSeconds}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                if (!Number.isFinite(val)) return;
+              onCommit={(val) =>
                 onUpdate(instruction.id, (cur) =>
                   cur.kind === "wait" ? { ...cur, durationSeconds: val } : cur
-                );
-              }}
+                )
+              }
             />
           </label>
         )}
@@ -412,21 +518,18 @@ export default function InstructionBlockCard({
             </label>
             <label className="inspector-inline-field">
               <span>Threshold (m)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.05}
                 max={4}
                 step={0.1}
                 value={instruction.thresholdMeters}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "if-ultrasonic"
                       ? { ...cur, thresholdMeters: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -435,19 +538,17 @@ export default function InstructionBlockCard({
         {instruction.kind === "repeat" && (
           <label className="inspector-inline-field">
             <span>Repeat Count (1–50)</span>
-            <input
-              type="number"
+            <NumericParamInput
               min={1}
               max={50}
               step={1}
+              integer
               value={instruction.count}
-              onChange={(e) => {
-                const val = Math.round(Number(e.target.value));
-                if (!Number.isFinite(val)) return;
+              onCommit={(val) =>
                 onUpdate(instruction.id, (cur) =>
                   cur.kind === "repeat" ? { ...cur, count: val } : cur
-                );
-              }}
+                )
+              }
             />
           </label>
         )}
@@ -457,58 +558,49 @@ export default function InstructionBlockCard({
           <>
             <label className="inspector-inline-field">
               <span>Linear Vel (m/s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 step={0.1}
                 value={instruction.linearVelocityMps}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "set-twist-velocity" ||
                     cur.kind === "track-velocity"
                       ? { ...cur, linearVelocityMps: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Angular Vel (rad/s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 step={0.1}
                 value={instruction.angularVelocityRadPerSec}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "set-twist-velocity" ||
                     cur.kind === "track-velocity"
                       ? { ...cur, angularVelocityRadPerSec: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             {instruction.kind === "track-velocity" && (
               <label className="inspector-inline-field">
                 <span>Duration (s)</span>
-                <input
-                  type="number"
+                <NumericParamInput
                   min={0.1}
                   max={60}
                   step={0.1}
                   value={instruction.durationSeconds}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (!Number.isFinite(val)) return;
+                  onCommit={(val) =>
                     onUpdate(instruction.id, (cur) =>
                       cur.kind === "track-velocity"
                         ? { ...cur, durationSeconds: val }
                         : cur
-                    );
-                  }}
+                    )
+                  }
                 />
               </label>
             )}
@@ -519,55 +611,46 @@ export default function InstructionBlockCard({
           <>
             <label className="inspector-inline-field">
               <span>Distance (m)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 step={0.1}
                 value={instruction.distanceMeters}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "drive-distance"
                       ? { ...cur, distanceMeters: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Max Speed (m/s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.1}
                 step={0.1}
                 value={instruction.maxLinearSpeedMps ?? 0.9}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "drive-distance"
                       ? { ...cur, maxLinearSpeedMps: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Timeout (s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.5}
                 step={0.5}
                 value={instruction.timeoutSeconds ?? 10}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "drive-distance"
                       ? { ...cur, timeoutSeconds: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -582,61 +665,52 @@ export default function InstructionBlockCard({
                   ? "Target Heading (°)"
                   : "Delta Angle (°)"}
               </span>
-              <input
-                type="number"
+              <NumericParamInput
                 step={15}
                 value={
                   instruction.kind === "turn-to-heading"
                     ? instruction.targetHeadingDegrees
                     : instruction.deltaAngleDegrees
                 }
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "turn-to-heading"
                       ? { ...cur, targetHeadingDegrees: val }
                       : cur.kind === "turn-by-angle"
                         ? { ...cur, deltaAngleDegrees: val }
                         : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Max ω (rad/s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.2}
                 step={0.2}
                 value={instruction.maxAngularSpeedRadPerSec ?? 2.5}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "turn-to-heading" || cur.kind === "turn-by-angle"
                       ? { ...cur, maxAngularSpeedRadPerSec: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Timeout (s)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.5}
                 step={0.5}
                 value={instruction.timeoutSeconds ?? 8}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "turn-to-heading" || cur.kind === "turn-by-angle"
                       ? { ...cur, timeoutSeconds: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -646,54 +720,45 @@ export default function InstructionBlockCard({
           <>
             <label className="inspector-inline-field">
               <span>Target X (m)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 step={0.1}
                 value={instruction.xMeters}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "navigate-waypoint"
                       ? { ...cur, xMeters: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Target Z (m)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 step={0.1}
                 value={instruction.zMeters}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "navigate-waypoint"
                       ? { ...cur, zMeters: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Radius (m)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.05}
                 step={0.05}
                 value={instruction.acceptanceRadiusMeters ?? 0.15}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "navigate-waypoint"
                       ? { ...cur, acceptanceRadiusMeters: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -706,16 +771,14 @@ export default function InstructionBlockCard({
                 key={`wp-${instruction.id}-${wpIdx}`}
                 style={{ display: "flex", gap: 6, alignItems: "center" }}
               >
-                <small style={{ minWidth: 36 }}>#{wpIdx + 1}</small>
-                <input
-                  aria-label={`Waypoint ${wpIdx + 1} X`}
-                  type="number"
+                <small style={{ minWidth: 32 }}>#{wpIdx + 1}</small>
+                <small>X</small>
+                <NumericParamInput
+                  ariaLabel={`Waypoint ${wpIdx + 1} X`}
                   step={0.1}
                   value={wp.xMeters}
-                  style={{ width: 68 }}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (!Number.isFinite(val)) return;
+                  style={{ width: 64 }}
+                  onCommit={(val) =>
                     onUpdate(instruction.id, (cur) =>
                       cur.kind === "navigate-waypoints"
                         ? {
@@ -725,18 +788,16 @@ export default function InstructionBlockCard({
                             ),
                           }
                         : cur
-                    );
-                  }}
+                    )
+                  }
                 />
-                <input
-                  aria-label={`Waypoint ${wpIdx + 1} Z`}
-                  type="number"
+                <small>Z</small>
+                <NumericParamInput
+                  ariaLabel={`Waypoint ${wpIdx + 1} Z`}
                   step={0.1}
                   value={wp.zMeters}
-                  style={{ width: 68 }}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (!Number.isFinite(val)) return;
+                  style={{ width: 64 }}
+                  onCommit={(val) =>
                     onUpdate(instruction.id, (cur) =>
                       cur.kind === "navigate-waypoints"
                         ? {
@@ -746,13 +807,15 @@ export default function InstructionBlockCard({
                             ),
                           }
                         : cur
-                    );
-                  }}
+                    )
+                  }
                 />
                 {instruction.waypoints.length > 1 && (
                   <button
                     type="button"
                     className="sim-clear-selection-btn"
+                    title={`Remove waypoint #${wpIdx + 1}`}
+                    aria-label={`Remove waypoint ${wpIdx + 1}`}
                     onClick={() =>
                       onUpdate(instruction.id, (cur) =>
                         cur.kind === "navigate-waypoints"
@@ -773,17 +836,20 @@ export default function InstructionBlockCard({
               type="button"
               className="workshop-chip"
               onClick={() =>
-                onUpdate(instruction.id, (cur) =>
-                  cur.kind === "navigate-waypoints"
-                    ? {
-                        ...cur,
-                        waypoints: [
-                          ...cur.waypoints,
-                          { xMeters: 1.0, zMeters: 0.0 },
-                        ],
-                      }
-                    : cur
-                )
+                onUpdate(instruction.id, (cur) => {
+                  if (cur.kind !== "navigate-waypoints") return cur;
+                  const lastWp = cur.waypoints[cur.waypoints.length - 1];
+                  return {
+                    ...cur,
+                    waypoints: [
+                      ...cur.waypoints,
+                      {
+                        xMeters: Number(((lastWp?.xMeters ?? 0.5) + 0.5).toFixed(2)),
+                        zMeters: lastWp?.zMeters ?? 0.0,
+                      },
+                    ],
+                  };
+                })
               }
             >
               + Add Waypoint
@@ -811,38 +877,32 @@ export default function InstructionBlockCard({
             </label>
             <label className="inspector-inline-field">
               <span>Safety (m)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.1}
                 step={0.05}
                 value={instruction.safetyDistanceMeters ?? 0.5}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "configure-obstacle-avoidance"
                       ? { ...cur, safetyDistanceMeters: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
             <label className="inspector-inline-field">
               <span>Slowdown (m)</span>
-              <input
-                type="number"
+              <NumericParamInput
                 min={0.2}
                 step={0.05}
                 value={instruction.slowdownDistanceMeters ?? 1.0}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isFinite(val)) return;
+                onCommit={(val) =>
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "configure-obstacle-avoidance"
                       ? { ...cur, slowdownDistanceMeters: val }
                       : cur
-                  );
-                }}
+                  )
+                }
               />
             </label>
           </>
@@ -888,31 +948,22 @@ export default function InstructionBlockCard({
           <div className="prog-branch-box">
             <div className="prog-branch-header">
               <span>THEN ({instruction.thenInstructions.length})</span>
-              <div className="prog-branch-add-row">
-                {NESTED_ADD_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.kind}
-                    type="button"
-                    className="workshop-chip"
-                    onClick={() =>
-                      onUpdate(instruction.id, (cur) =>
-                        cur.kind === "if-ultrasonic" ||
-                        cur.kind === "if-robotics-condition"
-                          ? {
-                              ...cur,
-                              thenInstructions: [
-                                ...cur.thenInstructions,
-                                createDefaultInstruction(opt.kind),
-                              ],
-                            }
-                          : cur
-                      )
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <BranchAddControls
+                onAddKind={(kind) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "if-ultrasonic" ||
+                    cur.kind === "if-robotics-condition"
+                      ? {
+                          ...cur,
+                          thenInstructions: [
+                            ...cur.thenInstructions,
+                            createDefaultInstruction(kind),
+                          ],
+                        }
+                      : cur
+                  )
+                }
+              />
             </div>
             {instruction.thenInstructions.map((child, cIdx) => (
               <InstructionBlockCard
@@ -934,31 +985,22 @@ export default function InstructionBlockCard({
           <div className="prog-branch-box">
             <div className="prog-branch-header">
               <span>ELSE ({instruction.elseInstructions.length})</span>
-              <div className="prog-branch-add-row">
-                {NESTED_ADD_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.kind}
-                    type="button"
-                    className="workshop-chip"
-                    onClick={() =>
-                      onUpdate(instruction.id, (cur) =>
-                        cur.kind === "if-ultrasonic" ||
-                        cur.kind === "if-robotics-condition"
-                          ? {
-                              ...cur,
-                              elseInstructions: [
-                                ...cur.elseInstructions,
-                                createDefaultInstruction(opt.kind),
-                              ],
-                            }
-                          : cur
-                      )
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <BranchAddControls
+                onAddKind={(kind) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "if-ultrasonic" ||
+                    cur.kind === "if-robotics-condition"
+                      ? {
+                          ...cur,
+                          elseInstructions: [
+                            ...cur.elseInstructions,
+                            createDefaultInstruction(kind),
+                          ],
+                        }
+                      : cur
+                  )
+                }
+              />
             </div>
             {instruction.elseInstructions.map((child, cIdx) => (
               <InstructionBlockCard
@@ -984,30 +1026,21 @@ export default function InstructionBlockCard({
           <div className="prog-branch-box">
             <div className="prog-branch-header">
               <span>LOOP BODY ({instruction.bodyInstructions.length})</span>
-              <div className="prog-branch-add-row">
-                {NESTED_ADD_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.kind}
-                    type="button"
-                    className="workshop-chip"
-                    onClick={() =>
-                      onUpdate(instruction.id, (cur) =>
-                        cur.kind === "repeat"
-                          ? {
-                              ...cur,
-                              bodyInstructions: [
-                                ...cur.bodyInstructions,
-                                createDefaultInstruction(opt.kind),
-                              ],
-                            }
-                          : cur
-                      )
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <BranchAddControls
+                onAddKind={(kind) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "repeat"
+                      ? {
+                          ...cur,
+                          bodyInstructions: [
+                            ...cur.bodyInstructions,
+                            createDefaultInstruction(kind),
+                          ],
+                        }
+                      : cur
+                  )
+                }
+              />
             </div>
             {instruction.bodyInstructions.map((child, cIdx) => (
               <InstructionBlockCard

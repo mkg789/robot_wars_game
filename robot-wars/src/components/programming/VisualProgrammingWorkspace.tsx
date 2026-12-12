@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createDefaultInstruction,
   doesRoutineMatchVisualProgram,
@@ -20,6 +20,7 @@ import {
 } from "../../features/programming/programmingApi";
 import type {
   InstructionCategory,
+  ProgramInstruction,
   ProgramInstructionKind,
   RobotProgramControllerState,
   RobotSensorsSnapshot,
@@ -47,6 +48,8 @@ interface VisualProgrammingWorkspaceProps {
   readonly onResumeProgram: () => void;
   readonly onStopProgram: () => void;
 }
+
+const MAX_RENDERED_TRACE_ROWS = 100;
 
 const TOOLBOX_ITEMS: ReadonlyArray<{
   readonly kind: ProgramInstructionKind;
@@ -164,6 +167,45 @@ const TOOLBOX_ITEMS: ReadonlyArray<{
   },
 ];
 
+function findInstructionLabel(
+  instructions: readonly ProgramInstruction[],
+  targetId: string,
+  prefix = ""
+): string | null {
+  for (let i = 0; i < instructions.length; i++) {
+    const instr = instructions[i];
+    const stepLabel = prefix ? `${prefix}.${i + 1}` : `#${i + 1}`;
+    if (instr.id === targetId) {
+      return `${stepLabel} ${instr.kind}`;
+    }
+    if (
+      instr.kind === "if-ultrasonic" ||
+      instr.kind === "if-robotics-condition"
+    ) {
+      const inThen = findInstructionLabel(
+        instr.thenInstructions,
+        targetId,
+        `${stepLabel}T`
+      );
+      if (inThen) return inThen;
+      const inElse = findInstructionLabel(
+        instr.elseInstructions,
+        targetId,
+        `${stepLabel}E`
+      );
+      if (inElse) return inElse;
+    } else if (instr.kind === "repeat") {
+      const inBody = findInstructionLabel(
+        instr.bodyInstructions,
+        targetId,
+        stepLabel
+      );
+      if (inBody) return inBody;
+    }
+  }
+  return null;
+}
+
 export default function VisualProgrammingWorkspace({
   world,
   program,
@@ -184,19 +226,63 @@ export default function VisualProgrammingWorkspace({
   const [savedPrograms, setSavedPrograms] = useState<VisualRobotProgram[]>(() =>
     loadSavedVisualPrograms()
   );
+  const [justSaved, setJustSaved] = useState(false);
+  const saveFeedbackTimerRef = useRef<number | null>(null);
   const presets = useMemo(() => createStarterPresets(), []);
+
+  useEffect(() => {
+    return () => {
+      if (saveFeedbackTimerRef.current !== null) {
+        window.clearTimeout(saveFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focusedInstructionId) return;
+    const el = document.getElementById(`prog-block-${focusedInstructionId}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [focusedInstructionId]);
 
   const issues = useMemo(
     () =>
       validateVisualProgram(program, sensorsSnapshot?.installedSensors),
     [program, sensorsSnapshot]
   );
-  const errorCount = issues.filter((i) => i.severity === "error").length;
+
+  const { errorCount, globalIssues } = useMemo(() => {
+    let errors = 0;
+    const unscoped = [];
+    for (const issue of issues) {
+      if (issue.severity === "error") errors += 1;
+      if (!issue.instructionId) unscoped.push(issue);
+    }
+    return { errorCount: errors, globalIssues: unscoped };
+  }, [issues]);
+
+  const activeBlockSummary = useMemo(() => {
+    if (!trace.activeInstructionId) return "None";
+    return (
+      findInstructionLabel(program.instructions, trace.activeInstructionId) ??
+      trace.activeInstructionId
+    );
+  }, [program.instructions, trace.activeInstructionId]);
+
+  const visibleTraceHistory = useMemo(() => {
+    if (trace.history.length <= MAX_RENDERED_TRACE_ROWS) {
+      return { rows: trace.history, offset: 0 };
+    }
+    const offset = trace.history.length - MAX_RENDERED_TRACE_ROWS;
+    return { rows: trace.history.slice(offset), offset };
+  }, [trace.history]);
 
   const isRunning = controlState.programStatus === "running";
   const isPaused = controlState.programStatus === "paused";
   const isFault = controlState.programStatus === "fault";
-  const canExecute = errorCount === 0 && controlState.binding.canDrive;
+  const canExecute =
+    program.instructions.length > 0 &&
+    errorCount === 0 &&
+    controlState.binding.canDrive;
 
   const applyProgramEdit = (nextProgram: VisualRobotProgram) => {
     const activeRoutine = world.getActiveRoutine();
@@ -217,24 +303,8 @@ export default function VisualProgrammingWorkspace({
     onProgramChange(nextProgram);
   };
 
-  const handleRunRoutine = () => {
-    onRunProgram();
-  };
-
-  const handlePauseRoutine = () => {
-    onPauseProgram();
-  };
-
-  const handleResumeRoutine = () => {
-    onResumeProgram();
-  };
-
   const handleStepRoutine = () => {
     stepOrResumeVisualProgram(world, program, onTraceChange);
-  };
-
-  const handleStopRoutine = () => {
-    onStopProgram();
   };
 
   const handleResetSimulation = () => {
@@ -247,6 +317,14 @@ export default function VisualProgrammingWorkspace({
   const handleSave = () => {
     const updated = saveVisualProgram(program);
     setSavedPrograms(updated);
+    setJustSaved(true);
+    if (saveFeedbackTimerRef.current !== null) {
+      window.clearTimeout(saveFeedbackTimerRef.current);
+    }
+    saveFeedbackTimerRef.current = window.setTimeout(() => {
+      setJustSaved(false);
+      saveFeedbackTimerRef.current = null;
+    }, 1500);
   };
 
   const categories: readonly InstructionCategory[] = [
@@ -348,7 +426,8 @@ export default function VisualProgrammingWorkspace({
                     onClick={() =>
                       setSavedPrograms(deleteSavedVisualProgram(saved.id))
                     }
-                    title="Delete saved routine"
+                    title={`Delete saved routine "${saved.name}"`}
+                    aria-label={`Delete saved routine ${saved.name}`}
                   >
                     ×
                   </button>
@@ -375,7 +454,7 @@ export default function VisualProgrammingWorkspace({
             type="button"
             className="primary-button"
             disabled={!canExecute}
-            onClick={handleRunRoutine}
+            onClick={onRunProgram}
           >
             ▶ Run Routine
           </button>
@@ -384,7 +463,7 @@ export default function VisualProgrammingWorkspace({
               type="button"
               className="primary-button"
               disabled={!canExecute}
-              onClick={handleResumeRoutine}
+              onClick={onResumeProgram}
             >
               ▶ Resume
             </button>
@@ -393,7 +472,7 @@ export default function VisualProgrammingWorkspace({
               type="button"
               className="top-button"
               disabled={!isRunning}
-              onClick={handlePauseRoutine}
+              onClick={onPauseProgram}
             >
               ⏸ Pause
             </button>
@@ -415,7 +494,7 @@ export default function VisualProgrammingWorkspace({
           <button
             type="button"
             className="top-button"
-            onClick={handleStopRoutine}
+            onClick={onStopProgram}
           >
             ■ Stop
           </button>
@@ -427,7 +506,7 @@ export default function VisualProgrammingWorkspace({
             ↺ Reset
           </button>
           <button type="button" className="top-button" onClick={handleSave}>
-            Save Routine
+            {justSaved ? "Saved ✓" : "Save Routine"}
           </button>
           <button
             type="button"
@@ -543,9 +622,9 @@ export default function VisualProgrammingWorkspace({
           </div>
         )}
 
-        {issues.length > 0 && (
+        {globalIssues.length > 0 && (
           <div className="prog-validation-strip">
-            {issues.map((iss, idx) => (
+            {globalIssues.map((iss, idx) => (
               <small
                 key={`global-iss-${idx}`}
                 style={{
@@ -581,19 +660,21 @@ export default function VisualProgrammingWorkspace({
                 >
                   + Add First Drive Step
                 </button>
-                <button
-                  type="button"
-                  className="top-button"
-                  onClick={() => {
-                    onTraceChange(EMPTY_VISUAL_TRACE);
-                    applyProgramEdit({
-                      ...presets[0],
-                      id: createEmptyVisualProgram().id,
-                    });
-                  }}
-                >
-                  Load Repeat Demo
-                </button>
+                {presets[0] && (
+                  <button
+                    type="button"
+                    className="top-button"
+                    onClick={() => {
+                      onTraceChange(EMPTY_VISUAL_TRACE);
+                      applyProgramEdit({
+                        ...presets[0],
+                        id: createEmptyVisualProgram().id,
+                      });
+                    }}
+                  >
+                    Load Repeat Demo
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -652,14 +733,15 @@ export default function VisualProgrammingWorkspace({
             <div className="prog-trace-header">
               <strong>Execution Trace &amp; Sensor Inspector</strong>
               <span>
-                {trace.history.length} event
-                {trace.history.length === 1 ? "" : "s"}
+                {visibleTraceHistory.offset > 0
+                  ? `Showing last ${visibleTraceHistory.rows.length} of ${trace.history.length} events`
+                  : `${trace.history.length} event${trace.history.length === 1 ? "" : "s"}`}
               </span>
             </div>
             <div className="prog-trace-summary-grid">
               <div>
                 <small>Active Block</small>
-                <div>{trace.activeInstructionId ?? "None"}</div>
+                <div>{activeBlockSummary}</div>
               </div>
               <div>
                 <small>Sensor Status</small>
@@ -685,7 +767,7 @@ export default function VisualProgrammingWorkspace({
               </small>
             ) : (
               <div className="prog-trace-history">
-                {trace.history.map((entry, idx) => (
+                {visibleTraceHistory.rows.map((entry, idx) => (
                   <div
                     key={entry.id}
                     className={`prog-trace-row outcome-${entry.outcome}`}
@@ -694,7 +776,7 @@ export default function VisualProgrammingWorkspace({
                       t={entry.timestampSeconds.toFixed(2)}s
                     </span>
                     <span className="prog-trace-title">
-                      #{idx + 1} {entry.title}
+                      #{visibleTraceHistory.offset + idx + 1} {entry.title}
                     </span>
                     <span className={`prog-exec-pill ${entry.outcome}`}>
                       {entry.outcome.toUpperCase()}

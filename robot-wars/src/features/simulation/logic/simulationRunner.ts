@@ -31,8 +31,13 @@
  */
 
 import {
+  advanceRollingCurrentWindow,
   calculateBatteryOperatingPoint,
+  estimateBatteryRuntimeMinutes,
+  integrateBatteryCoulombCount,
   resolveBatteryOpenCircuitVoltage,
+  resolveUsableBatteryCapacityMah,
+  updateDriverThermalStates,
   type ElectricalRuntimeControl,
 } from "./batteryDynamics";
 import {
@@ -48,8 +53,10 @@ import {
   stepDrivetrainDynamics,
 } from "./drivetrainDynamics";
 import type {
+  BatteryCurrentWindowSample,
   BatteryDynamicsDiagnostics,
   CollisionResponseResult,
+  DriverThermalRuntimeState,
   DrivetrainInput,
   DynamicsStepResult,
   MotorRuntimeElectricalState,
@@ -115,18 +122,42 @@ export function buildUpdatedElectricalState(
   prev: RuntimeElectricalState | undefined,
   diag: BatteryDynamicsDiagnostics
 ): RuntimeElectricalState | undefined {
-  if (!prev && !diag.perMotorStates && !diag.trippedFuseIds?.length) {
+  if (
+    !prev &&
+    !diag.perMotorStates &&
+    !diag.trippedFuseIds?.length &&
+    !diag.driverThermalStates?.length
+  ) {
     return undefined;
   }
+  const mergedFaults = Array.from(
+    new Set([
+      ...(diag.activeElectricalFaults ?? []),
+    ])
+  );
   return {
     switchStates: prev?.switchStates ?? {},
     trippedFuseIds: diag.trippedFuseIds ?? prev?.trippedFuseIds ?? [],
     totalMotorCurrentA: diag.totalMotorCurrentA ?? diag.currentDrawA,
     totalAuxiliaryCurrentA: diag.totalAuxiliaryCurrentA ?? 0,
     isBatteryDischargeLimited: Boolean(diag.isBatteryDischargeLimited),
-    activeFaults: diag.activeElectricalFaults ?? [],
+    activeFaults: mergedFaults,
     motorStates: diag.perMotorStates ?? prev?.motorStates ?? [],
+    ...(diag.driverThermalStates !== undefined && {
+      driverThermalStates: diag.driverThermalStates,
+    }),
   };
+}
+
+export function buildDriverDerateMap(
+  thermalStates?: readonly DriverThermalRuntimeState[]
+): Readonly<Record<string, number>> | undefined {
+  if (!thermalStates || thermalStates.length === 0) return undefined;
+  const map: Record<string, number> = {};
+  for (const s of thermalStates) {
+    map[s.driverPartId] = s.derateScaleFactor;
+  }
+  return map;
 }
 
 /**
@@ -250,6 +281,10 @@ export function createInitialRunnerState(
   );
   const initialV = initialBattDiag.terminalVoltageV;
   const initialState = createInitialSimulationState(initialPose, initialV);
+  const { usableCapacityMah, usableDoDFactor } = resolveUsableBatteryCapacityMah(
+    config.battery,
+    options?.battery
+  );
 
   return {
     simulationState: {
@@ -257,11 +292,20 @@ export function createInitialRunnerState(
       batteryTerminalVoltageV: initialV,
       totalCurrentDrawA: initialBattDiag.currentDrawA,
       isBatteryCutoff: initialBattDiag.isCutoff,
+      mAhConsumed: 0,
+      ...(usableCapacityMah !== null && { remainingUsableMah: usableCapacityMah }),
+      rollingAverageCurrentA: initialBattDiag.currentDrawA,
+      estimatedMinutesRemaining: estimateBatteryRuntimeMinutes(
+        usableCapacityMah,
+        initialBattDiag.currentDrawA
+      ),
+      usableDoDFactor,
     },
     accumulatorSeconds: 0,
     isCutoff: initialBattDiag.isCutoff,
     totalSimulatedTimeSeconds: 0,
     totalPhysicsSteps: 0,
+    rollingCurrentSamples: [],
     electricalState: buildUpdatedElectricalState(initialElec, initialBattDiag),
   };
 }
@@ -292,43 +336,82 @@ export function stepSimulationFixed(
   fixedTimestepSeconds: number,
   options?: SimulationRunnerOptions,
   wasCutoff = false,
-  electricalControl?: ElectricalRuntimeControl
+  electricalControl?: ElectricalRuntimeControl,
+  energyThermalContext?: {
+    readonly rollingCurrentSamples?: readonly BatteryCurrentWindowSample[];
+    readonly driverThermalStates?: readonly DriverThermalRuntimeState[];
+  }
 ): {
   state: SimulationState;
   diagnostics: DynamicsStepResult;
   isCutoff: boolean;
   batteryDiagnostics: BatteryDynamicsDiagnostics;
+  rollingCurrentSamples: readonly BatteryCurrentWindowSample[];
 } {
-  // 1. Calculate battery operating point for this step
+  // 1. Calculate battery operating point for this step (including any prior driver thermal derating)
   if (options?.collisionResponse !== undefined) {
     resolveCollisionResponseConfig(options.collisionResponse);
   }
 
-  const batteryDiag = calculateBatteryOperatingPoint(
+  const effectiveElectricalControl: ElectricalRuntimeControl | undefined =
+    electricalControl || energyThermalContext?.driverThermalStates?.length
+      ? {
+          switchStates: electricalControl?.switchStates,
+          trippedFuseIds: electricalControl?.trippedFuseIds,
+          driverDerateFactors:
+            electricalControl?.driverDerateFactors ??
+            buildDriverDerateMap(energyThermalContext?.driverThermalStates),
+        }
+      : undefined;
+
+  const rawBatteryDiag = calculateBatteryOperatingPoint(
     config,
     currentState,
     input,
     options?.battery,
     wasCutoff,
-    electricalControl
+    effectiveElectricalControl
   );
 
-  const isCutoff = batteryDiag.isCutoff;
+  const isCutoff = rawBatteryDiag.isCutoff;
 
   // 2. If cutoff is active, clamp motor commands to zero throttle and zero voltage
   const effectiveInput: DrivetrainInput = isCutoff
     ? { leftThrottle: 0, rightThrottle: 0 }
     : input;
 
-  const operatingVoltageV = isCutoff ? 0 : batteryDiag.terminalVoltageV;
-  const currentDrawA = isCutoff ? 0 : batteryDiag.currentDrawA;
+  const operatingVoltageV = isCutoff ? 0 : rawBatteryDiag.terminalVoltageV;
+  const currentDrawA = isCutoff ? 0 : rawBatteryDiag.currentDrawA;
+
+  // 2b. Integrate ESC / Driver I^2 * R thermal energy for next step & warning state
+  const thermalUpdate = updateDriverThermalStates({
+    profile: config.electrical,
+    perMotorStates: rawBatteryDiag.perMotorStates,
+    prevThermalStates: energyThermalContext?.driverThermalStates,
+    dtSeconds: fixedTimestepSeconds,
+  });
+
+  const batteryDiag: BatteryDynamicsDiagnostics = {
+    ...rawBatteryDiag,
+    ...(thermalUpdate.thermalStates.length > 0 && {
+      driverThermalStates: thermalUpdate.thermalStates,
+    }),
+    ...(thermalUpdate.thermalWarnings.length > 0 && {
+      activeElectricalFaults: Array.from(
+        new Set([
+          ...(rawBatteryDiag.activeElectricalFaults ?? []),
+          ...thermalUpdate.thermalWarnings,
+        ])
+      ),
+    }),
+  };
 
   const perMotorOverrides: Record<string, MotorRuntimeElectricalState> | undefined =
     batteryDiag.perMotorStates && batteryDiag.perMotorStates.length > 0
       ? Object.fromEntries(batteryDiag.perMotorStates.map((ms) => [ms.motorId, ms]))
       : undefined;
 
-  // 3. Step mechanical dynamics with per-motor voltage/current capabilities and spatial surface friction
+  // 3. Step mechanical dynamics with per-motor voltage/current capabilities, spatial surface friction & ramp slope
   const dynamicsRes = stepDrivetrainDynamics(
     config,
     currentState,
@@ -338,15 +421,46 @@ export function stepSimulationFixed(
     currentDrawA,
     options?.surface,
     options?.arena,
-    perMotorOverrides
+    perMotorOverrides,
+    options?.slopeRadians ?? 0
   );
 
-  // 4. Attach battery status to the post-drivetrain state
+  // 4. Integrate Coulomb counting (Σ I·Δt), 30s rolling current average & runtime prediction
+  const { usableCapacityMah, usableDoDFactor } = resolveUsableBatteryCapacityMah(
+    config.battery,
+    options?.battery
+  );
+  const coulomb = integrateBatteryCoulombCount({
+    currentDrawA,
+    dtSeconds: fixedTimestepSeconds,
+    prevMahConsumed: currentState.mAhConsumed ?? 0,
+    usableCapacityMah,
+  });
+  const nextTimeSec = dynamicsRes.state.timeSeconds;
+  const rolling = advanceRollingCurrentWindow(
+    energyThermalContext?.rollingCurrentSamples,
+    nextTimeSec,
+    fixedTimestepSeconds,
+    currentDrawA
+  );
+  const estimatedMinutesRemaining = estimateBatteryRuntimeMinutes(
+    coulomb.remainingUsableMah,
+    rolling.rollingAverageCurrentA
+  );
+
+  // Attach battery status & energy budget to post-drivetrain state
   const postDriveState: SimulationState = {
     ...dynamicsRes.state,
     batteryTerminalVoltageV: operatingVoltageV,
     totalCurrentDrawA: currentDrawA,
-    isBatteryCutoff: isCutoff,
+    isBatteryCutoff: isCutoff || coulomb.isDepleted,
+    mAhConsumed: coulomb.nextMahConsumed,
+    ...(coulomb.remainingUsableMah !== null && {
+      remainingUsableMah: coulomb.remainingUsableMah,
+    }),
+    rollingAverageCurrentA: rolling.rollingAverageCurrentA,
+    estimatedMinutesRemaining,
+    usableDoDFactor,
   };
 
   // 5. Optional planar collision detection & contact resolution against arena geometry
@@ -392,8 +506,9 @@ export function stepSimulationFixed(
             state: updatedState,
             diagnostics: dynamicsRes.diagnostics,
           },
-    isCutoff,
+    isCutoff: isCutoff || coulomb.isDepleted,
     batteryDiagnostics: batteryDiag,
+    rollingCurrentSamples: rolling.samples,
   };
 }
 
@@ -491,6 +606,7 @@ export function advanceSimulation(
   let currentState = currentRunnerState.simulationState;
   let isCutoff = currentRunnerState.isCutoff;
   let electricalState = currentRunnerState.electricalState;
+  let rollingCurrentSamples = currentRunnerState.rollingCurrentSamples;
   let stepsExecuted = 0;
   const stepDiagnostics: DynamicsStepResult[] = [];
 
@@ -504,6 +620,9 @@ export function advanceSimulation(
       ? {
           switchStates: electricalState.switchStates,
           trippedFuseIds: electricalState.trippedFuseIds,
+          driverDerateFactors: buildDriverDerateMap(
+            electricalState.driverThermalStates
+          ),
         }
       : undefined
   );
@@ -524,12 +643,17 @@ export function advanceSimulation(
             switchStates: electricalState.switchStates,
             trippedFuseIds: electricalState.trippedFuseIds,
           }
-        : undefined
+        : undefined,
+      {
+        rollingCurrentSamples,
+        driverThermalStates: electricalState?.driverThermalStates,
+      }
     );
 
     currentState = stepRes.state;
     isCutoff = stepRes.isCutoff;
     latestBatteryDiag = stepRes.batteryDiagnostics;
+    rollingCurrentSamples = stepRes.rollingCurrentSamples;
     electricalState = buildUpdatedElectricalState(electricalState, latestBatteryDiag);
     stepDiagnostics.push(stepRes.diagnostics);
 
@@ -551,6 +675,7 @@ export function advanceSimulation(
     totalSimulatedTimeSeconds:
       currentRunnerState.totalSimulatedTimeSeconds + timeAdvancedSeconds,
     totalPhysicsSteps: currentRunnerState.totalPhysicsSteps + stepsExecuted,
+    rollingCurrentSamples,
     ...(electricalState && { electricalState }),
   };
 

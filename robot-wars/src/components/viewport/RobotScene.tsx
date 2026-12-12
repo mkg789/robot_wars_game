@@ -1,9 +1,9 @@
-
 import {
   ContactShadows,
-  Grid,
-  OrbitControls,
   Environment,
+  Grid,
+  Lightformer,
+  OrbitControls,
 } from "@react-three/drei";
 import {
   useEffect,
@@ -96,9 +96,11 @@ type CameraTransition = {
 function CameraFocus({
   request,
   controlsRef,
+  cancelSignalRef,
 }: {
   request: CameraFocusRequest;
   controlsRef: RefObject<OrbitControlsHandle | null>;
+  cancelSignalRef: RefObject<boolean>;
 }) {
   const { camera } = useThree();
   const transitionRef = useRef<CameraTransition | null>(null);
@@ -108,6 +110,7 @@ function CameraFocus({
     const controls = controlsRef.current;
     if (!controls) return;
 
+    cancelSignalRef.current = false;
     const startPosition = camera.position.clone();
     const startTarget = controls.target.clone();
     const direction = request.direction
@@ -135,12 +138,17 @@ function CameraFocus({
       endTarget,
       elapsed: 0,
     };
-  }, [camera, controlsRef, request]);
+  }, [camera, controlsRef, cancelSignalRef, request]);
 
   useFrame((_, delta) => {
     const transition = transitionRef.current;
     const controls = controlsRef.current;
     if (!transition || !controls) return;
+
+    if (cancelSignalRef.current) {
+      transitionRef.current = null;
+      return;
+    }
 
     transition.elapsed += delta;
     const progress = Math.min(1, transition.elapsed / 0.45);
@@ -176,7 +184,7 @@ function UndersideFloorObserver({
 }) {
   const { camera } = useThree();
   useFrame(() => {
-    const visible = camera.position.y >= -0.01;
+    const visible = camera.position.y >= 0;
     onFloorVisibleChange(visible);
   });
   return null;
@@ -208,8 +216,17 @@ export default function RobotScene({
   >(null);
   const [isDirectDragging, setIsDirectDragging] = useState(false);
   const [suppressChassisCooldown, setSuppressChassisCooldown] = useState(false);
+
   const cooldownTimerRef = useRef<number | null>(null);
+  const activeDragCleanupRef = useRef<(() => void) | null>(null);
+  const cancelCameraFocusRef = useRef(false);
   const controlsRef = useRef<OrbitControlsHandle>(null);
+
+  // Reusable math scratchpads to avoid per-pixel allocations during drags
+  const dragNdcRef = useRef(new Vector2());
+  const dragRaycasterRef = useRef(new Raycaster());
+  const dragCamDirRef = useRef(new Vector3());
+
   const { camera, gl } = useThree();
 
   useEffect(() => {
@@ -218,6 +235,8 @@ export default function RobotScene({
 
   useEffect(() => {
     return () => {
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
       if (cooldownTimerRef.current !== null) {
         window.clearTimeout(cooldownTimerRef.current);
       }
@@ -234,6 +253,7 @@ export default function RobotScene({
       cooldownTimerRef.current = null;
     }, 160);
   };
+
   const updatePartTransform = useRobotStore(
     (state) => state.updatePartTransform
   );
@@ -271,32 +291,31 @@ export default function RobotScene({
     const profile = resolveComponentPlacementProfile(candidate, connections);
     return profile.isMovable ? candidate : null;
   }, [parts, selectedId, connections]);
+
   const chassisPart = useMemo(
     () => parts.find((part) => part.id === "foundation-chassis"),
     [parts]
   );
-  const livePlacementEvaluation = useMemo(
-    () => {
-      if (liveEvaluation !== undefined) return liveEvaluation;
-      return selectedMovablePart
-        ? evaluateLiveComponentPlacement({
-            part: selectedMovablePart,
-            parts,
-            connections,
-            foundation,
-            activeSurfaceId,
-          })
-        : null;
-    },
-    [
-      liveEvaluation,
-      selectedMovablePart,
-      parts,
-      connections,
-      foundation,
-      activeSurfaceId,
-    ]
-  );
+
+  const livePlacementEvaluation = useMemo(() => {
+    if (liveEvaluation !== undefined) return liveEvaluation;
+    return selectedMovablePart
+      ? evaluateLiveComponentPlacement({
+          part: selectedMovablePart,
+          parts,
+          connections,
+          foundation,
+          activeSurfaceId,
+        })
+      : null;
+  }, [
+    liveEvaluation,
+    selectedMovablePart,
+    parts,
+    connections,
+    foundation,
+    activeSurfaceId,
+  ]);
 
   const updateSurfaceId = (nextSurfaceId: string | undefined) => {
     setActiveSurfaceId(nextSurfaceId);
@@ -353,13 +372,13 @@ export default function RobotScene({
 
   const computePointerRay = (clientX: number, clientY: number) => {
     const rect = gl.domElement.getBoundingClientRect();
-    const ndc = new Vector2(
+    const ndc = dragNdcRef.current.set(
       ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
       -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
     );
-    const raycaster = new Raycaster();
+    const raycaster = dragRaycasterRef.current;
     raycaster.setFromCamera(ndc, camera);
-    const camDir = new Vector3();
+    const camDir = dragCamDirRef.current;
     camera.getWorldDirection(camDir);
     return {
       rayOrigin: [
@@ -380,12 +399,13 @@ export default function RobotScene({
     part: RobotPart,
     event: ThreeEvent<PointerEvent>
   ) => {
+    activeDragCleanupRef.current?.();
     setSelectedId(part.id);
     setOrbitEnabled(false);
     setIsDirectDragging(true);
     onPlacementBlocked?.(null);
 
-    const camDir = new Vector3();
+    const camDir = dragCamDirRef.current;
     camera.getWorldDirection(camDir);
     let session: ComponentDragSession = beginComponentDragSession({
       part,
@@ -410,11 +430,15 @@ export default function RobotScene({
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("keydown", onKeyDown);
+      if (activeDragCleanupRef.current === cleanup) {
+        activeDragCleanupRef.current = null;
+      }
       setIsDirectDragging(false);
       setSnappedTargetId(undefined);
       updateSurfaceId(undefined);
       setOrbitEnabled(true);
     };
+    activeDragCleanupRef.current = cleanup;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       const storeState = useRobotStore.getState();
@@ -489,6 +513,7 @@ export default function RobotScene({
     event: ThreeEvent<PointerEvent>
   ) => {
     if (!selectedMovablePart) return;
+    activeDragCleanupRef.current?.();
     const targetPartId = selectedMovablePart.id;
     const basePos: [number, number, number] = [...selectedMovablePart.position];
     const baseRot: [number, number, number] = [
@@ -519,9 +544,13 @@ export default function RobotScene({
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("keydown", onKeyDown);
+      if (activeDragCleanupRef.current === cleanup) {
+        activeDragCleanupRef.current = null;
+      }
       setActiveRotationAxis(null);
       setOrbitEnabled(true);
     };
+    activeDragCleanupRef.current = cleanup;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       const storeState = useRobotStore.getState();
@@ -580,24 +609,70 @@ export default function RobotScene({
     window.addEventListener("keydown", onKeyDown);
   };
 
-  const hiddenPartIdSet = new Set(hiddenPartIds);
-  const motorZones =
-    stage === "motors" && foundation
-      ? generateMotorMountZones(foundation)
-      : [];
-  const occupiedZoneIds = new Set(
-    parts
-      .filter((part) => part.type === "Motor" && part.mountingZoneId)
-      .map((part) => part.mountingZoneId)
+  const hiddenPartIdSet = useMemo(
+    () => new Set(hiddenPartIds),
+    [hiddenPartIds]
   );
-  const previewMotor = useMotorCatalogue().find(
-    (motor) => motor.id === selectedMotorCatalogueId
+
+  const attachedChildIdSet = useMemo(() => {
+    const ids = new Set<string>();
+    for (const connection of connections) {
+      const target = connection.childId ?? connection.targetId;
+      if (target) ids.add(target);
+    }
+    return ids;
+  }, [connections]);
+
+  const wheelMotorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const connection of connections) {
+      if (connection.type === "Motor-Wheel") {
+        ids.add(connection.parentId);
+      }
+    }
+    return ids;
+  }, [connections]);
+
+  const motorZones = useMemo(
+    () =>
+      stage === "motors" && foundation
+        ? generateMotorMountZones(foundation)
+        : [],
+    [stage, foundation]
+  );
+
+  const selectedZone = useMemo(
+    () =>
+      selectedMountZoneId
+        ? motorZones.find((zone) => zone.id === selectedMountZoneId)
+        : undefined,
+    [motorZones, selectedMountZoneId]
+  );
+
+  const occupiedZoneIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const part of parts) {
+      if (part.type === "Motor" && part.mountingZoneId) {
+        ids.add(part.mountingZoneId);
+      }
+    }
+    return ids;
+  }, [parts]);
+
+  const motorCatalogue = useMotorCatalogue();
+  const wheelCatalogue = useWheelCatalogue();
+
+  const previewMotor = useMemo(
+    () => motorCatalogue.find((motor) => motor.id === selectedMotorCatalogueId),
+    [motorCatalogue, selectedMotorCatalogueId]
   );
   const previewMotorModule = previewMotor
     ? hardwareRegistry.get(previewMotor.id)
     : undefined;
-  const previewWheel = useWheelCatalogue().find(
-    (wheel) => wheel.id === selectedWheelCatalogueId
+
+  const previewWheel = useMemo(
+    () => wheelCatalogue.find((wheel) => wheel.id === selectedWheelCatalogueId),
+    [wheelCatalogue, selectedWheelCatalogueId]
   );
   const previewWheelModule = previewWheel
     ? hardwareRegistry.get(previewWheel.id)
@@ -609,6 +684,7 @@ export default function RobotScene({
         width: cmToMeters(selectedWheelWidthCm),
       }
     : undefined;
+
   const previewMotorPart = parts.find(
     (part) => part.id === selectedWheelMotorId && part.type === "Motor"
   );
@@ -619,6 +695,7 @@ export default function RobotScene({
     previewWheelDefinition && previewMotorPart
       ? getWheelWorldMountTransform(previewMotorPart, previewWheelDefinition)
       : null;
+
   const assignedPreviewMotorWheel = previewMotorPart
     ? parts.find(
         (part) =>
@@ -637,20 +714,21 @@ export default function RobotScene({
 
   const assignedWheelMatchesDraft = Boolean(
     assignedPreviewMotorWheel &&
-    previewWheelDefinition &&
-    assignedWheelDimensions &&
-    assignedPreviewMotorWheel.wheelCatalogueId === previewWheelDefinition.id &&
-    Math.abs(assignedWheelDimensions.diameter - previewWheelDefinition.diameter) <
-      0.000001 &&
-    Math.abs(assignedWheelDimensions.width - previewWheelDefinition.width) <
-      0.000001
+      previewWheelDefinition &&
+      assignedWheelDimensions &&
+      assignedPreviewMotorWheel.wheelCatalogueId === previewWheelDefinition.id &&
+      Math.abs(
+        assignedWheelDimensions.diameter - previewWheelDefinition.diameter
+      ) < 0.000001 &&
+      Math.abs(assignedWheelDimensions.width - previewWheelDefinition.width) <
+        0.000001
   );
   const previewWheelIsCompatible = Boolean(
     previewWheelDefinition &&
-    previewMotorPart?.motorCatalogueId &&
-    previewWheelDefinition.compatibleMotorIds.includes(
-      previewMotorPart.motorCatalogueId
-    )
+      previewMotorPart?.motorCatalogueId &&
+      previewWheelDefinition.compatibleMotorIds.includes(
+        previewMotorPart.motorCatalogueId
+      )
   );
   const hiddenWheelId = resolveHiddenMountedWheelId({
     stage,
@@ -660,11 +738,7 @@ export default function RobotScene({
     assignedWheelId: assignedPreviewMotorWheel?.id,
     assignedWheelMatchesDraft,
   });
-  const wheelMotorIds = new Set(
-    connections
-      .filter((connection) => connection.type === "Motor-Wheel")
-      .map((connection) => connection.parentId)
-  );
+
   const targetY = foundation ? foundation.height * 0.5 : 0.5;
   const hasFoundation = Boolean(foundation);
   const prevHasFoundationRef = useRef<boolean | null>(null);
@@ -678,7 +752,11 @@ export default function RobotScene({
     controls.update();
   }, [hasFoundation, targetY]);
 
-  const hasProceduralMembers = parts.some((p) => Boolean(p.foundationMemberRole));
+  const hasProceduralMembers = useMemo(
+    () => parts.some((p) => Boolean(p.foundationMemberRole)),
+    [parts]
+  );
+
   const groundScale = Math.max(
     foundation?.length ?? 2,
     foundation?.width ?? 1.5
@@ -699,9 +777,7 @@ export default function RobotScene({
 
   return (
     <>
-      <hemisphereLight
-        args={["#dce7f1", "#26313c", 0.58]}
-      />
+      <hemisphereLight args={["#dce7f1", "#26313c", 0.58]} />
       <ambientLight intensity={0.36} />
 
       <directionalLight
@@ -736,15 +812,9 @@ export default function RobotScene({
               mountCandidate?.wheelId === part.id ||
               (stage === "wheels" && selectedWheelMotorId === part.id)
             }
-            attached={
-              Boolean(
-                part.parentAttachmentId ||
-                  connections.some(
-                    (connection) =>
-                      (connection.childId ?? connection.targetId) === part.id
-                  )
-              )
-            }
+            attached={Boolean(
+              part.parentAttachmentId || attachedChildIdSet.has(part.id)
+            )}
             transformMode={transformMode}
             hasProceduralMembers={hasProceduralMembers}
             onSelect={() => setSelectedId(part.id)}
@@ -794,7 +864,7 @@ export default function RobotScene({
 
       {motorZones.map((zone) => {
         const occupied = occupiedZoneIds.has(zone.id);
-        const selected = selectedMountZoneId === zone.id;
+        const isZoneSelected = selectedMountZoneId === zone.id;
         return (
           <group
             key={zone.id}
@@ -808,8 +878,8 @@ export default function RobotScene({
             <mesh>
               <cylinderGeometry
                 args={[
-                  selected ? 0.16 : 0.13,
-                  selected ? 0.16 : 0.13,
+                  isZoneSelected ? 0.16 : 0.13,
+                  isZoneSelected ? 0.16 : 0.13,
                   0.025,
                   24,
                 ]}
@@ -818,14 +888,14 @@ export default function RobotScene({
                 color={
                   occupied
                     ? "#58889b"
-                    : selected
+                    : isZoneSelected
                       ? "#c79543"
                       : "#668b75"
                 }
                 emissive={
-                  selected ? "#76501d" : occupied ? "#1f3a46" : "#26372d"
+                  isZoneSelected ? "#76501d" : occupied ? "#1f3a46" : "#26372d"
                 }
-                emissiveIntensity={selected ? 0.32 : 0.12}
+                emissiveIntensity={isZoneSelected ? 0.32 : 0.12}
                 transparent
                 opacity={0.82}
                 roughness={0.48}
@@ -837,18 +907,11 @@ export default function RobotScene({
 
       {stage === "motors" &&
         previewMotor &&
-        selectedMountZoneId &&
-        !occupiedZoneIds.has(selectedMountZoneId) &&
-        motorZones.find((zone) => zone.id === selectedMountZoneId) && (
+        selectedZone &&
+        !occupiedZoneIds.has(selectedZone.id) && (
           <group
-            position={
-              motorZones.find((zone) => zone.id === selectedMountZoneId)
-                ?.position ?? [0, 0, 0]
-            }
-            rotation={
-              motorZones.find((zone) => zone.id === selectedMountZoneId)
-                ?.rotation ?? [0, 0, 0]
-            }
+            position={selectedZone.position}
+            rotation={selectedZone.rotation}
           >
             {previewMotorModule ? (
               <previewMotorModule.Graphics
@@ -913,13 +976,12 @@ export default function RobotScene({
 
       {stage === "wheels" &&
         previewWheelDefinition &&
-        previewWheelTransform && (
-          !assignedWheelMatchesDraft &&
-          previewWheelIsCompatible &&
-          previewMotorIsVisible &&
-          (!assignedPreviewMotorWheel ||
-            !hiddenPartIdSet.has(assignedPreviewMotorWheel.id))
-        ) && (
+        previewWheelTransform &&
+        !assignedWheelMatchesDraft &&
+        previewWheelIsCompatible &&
+        previewMotorIsVisible &&
+        (!assignedPreviewMotorWheel ||
+          !hiddenPartIdSet.has(assignedPreviewMotorWheel.id)) && (
           <group
             position={previewWheelTransform.position}
             rotation={previewWheelTransform.rotation}
@@ -948,51 +1010,56 @@ export default function RobotScene({
 
       <UndersideFloorObserver
         onFloorVisibleChange={(nextVisible) =>
-          setShowFloorPlane((prev) => (prev === nextVisible ? prev : nextVisible))
+          setShowFloorPlane((prev) =>
+            prev === nextVisible ? prev : nextVisible
+          )
         }
       />
 
-      <group visible={showFloorPlane}>
-        <mesh
-          position={[0, -0.025, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          receiveShadow
-          raycast={NO_RAYCAST}
-        >
-          <planeGeometry args={[100, 100]} />
-          <meshStandardMaterial
-            color="#0b1118"
-            metalness={0.08}
-            roughness={0.9}
+      {showFloorPlane && (
+        <group>
+          <mesh
+            position={[0, -0.025, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            receiveShadow
+            raycast={NO_RAYCAST}
+          >
+            <planeGeometry args={[100, 100]} />
+            <meshStandardMaterial
+              color="#0b1118"
+              metalness={0.08}
+              roughness={0.9}
+            />
+          </mesh>
+          <ContactShadows
+            position={[0, -0.014, 0]}
+            opacity={0.28}
+            scale={groundScale * 3}
+            blur={2.2}
+            far={3}
+            resolution={256}
           />
-        </mesh>
-        <ContactShadows
-          position={[0, -0.014, 0]}
-          opacity={0.28}
-          scale={groundScale * 3}
-          blur={2.2}
-          far={3}
-          resolution={256}
-        />
 
-        <Grid
-          position={[0, -0.008, 0]}
-          args={[40, 40]}
-          cellSize={1}
-          cellThickness={0.45}
-          cellColor="#34404d"
-          sectionSize={4}
-          sectionThickness={0.9}
-          sectionColor="#536273"
-          fadeDistance={28}
-          fadeStrength={0.85}
-          infiniteGrid
-        />
-      </group>
+          <Grid
+            position={[0, -0.008, 0]}
+            args={[40, 40]}
+            cellSize={1}
+            cellThickness={0.45}
+            cellColor="#34404d"
+            sectionSize={4}
+            sectionThickness={0.9}
+            sectionColor="#536273"
+            fadeDistance={28}
+            fadeStrength={0.85}
+            infiniteGrid
+          />
+        </group>
+      )}
 
       <CameraFocus
         request={cameraFocusRequest}
         controlsRef={controlsRef}
+        cancelSignalRef={cancelCameraFocusRef}
       />
 
       <OrbitControls
@@ -1006,9 +1073,37 @@ export default function RobotScene({
         minPolarAngle={0.05}
         maxPolarAngle={Math.PI - 0.08}
         zoomSpeed={0.85}
+        onStart={() => {
+          cancelCameraFocusRef.current = true;
+        }}
       />
 
-      <Environment preset="warehouse" />
+      <Environment resolution={256} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={1.6}
+          color="#e2e8f0"
+          position={[0, 6, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[12, 12, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.9}
+          color="#cbd5e1"
+          position={[6, 3, 6]}
+          rotation={[0, -Math.PI / 4, 0]}
+          scale={[8, 4, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.75}
+          color="#94a3b8"
+          position={[-6, 2, -6]}
+          rotation={[0, (3 * Math.PI) / 4, 0]}
+          scale={[8, 4, 1]}
+        />
+      </Environment>
     </>
   );
 }

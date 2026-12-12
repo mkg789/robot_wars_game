@@ -19,23 +19,25 @@ import {
 } from "../../features/missions/missionApi";
 import { buildAssemblyInspectionSummary } from "../../features/simulation/logic/simulationAssembly";
 import {
-  computeDefaultSimulationCameraPose,
-  type SimulationCameraMode,
-  type SimulationCameraPreset,
-} from "../../features/simulation/logic/simulationCamera";
-import { shouldHandleSimulationDriveShortcut } from "../../features/simulation/logic/simulationKeyboard";
-import { handleTabListKeyDown } from "../../features/robot-builder/logic/uiAccessibility";
-import {
+  clearSpawnedScenarioProps,
   mapKeyboardKeyToDriveAction,
   NEUTRAL_DRIVE_CONTROLS,
   SIMULATION_ARENA_PRESETS,
   SimulationWorld,
+  spawnScenarioPropIntoArena,
+  TEST_SCENARIO_PRESETS,
 } from "../../features/simulation/simulationApi";
 import type {
+  ScenarioPropKind,
   SimulationDriveControls,
+  SimulationFrameSnapshot,
   SimulationTelemetrySnapshot,
   SimulationRobotConfig,
+  TestScenarioPreset,
 } from "../../features/simulation/simulationApi";
+import { computeDefaultSimulationCameraPose, type SimulationCameraPreset } from "../../features/simulation/logic/simulationCamera";
+import { shouldHandleSimulationDriveShortcut } from "../../features/simulation/logic/simulationKeyboard";
+import { handleTabListKeyDown } from "../../features/robot-builder/logic/uiAccessibility";
 import { createRobotWarsApplication } from "../../integration/application";
 import {
   createProgrammingRuntimeCapability,
@@ -65,8 +67,19 @@ import { EngineeringGuidePanel } from "../engineering-guide/EngineeringGuidePane
 import VisualProgrammingWorkspace from "../programming/VisualProgrammingWorkspace";
 import RoboticsTelemetrySection from "./RoboticsTelemetrySection";
 import SimulationControlPanel from "./SimulationControlPanel";
+import {
+  ARENA_VISUAL_PROFILE_LIST,
+  DEFAULT_ARENA_VISUAL_PROFILE_ID,
+  resolveArenaVisualProfile,
+  type ArenaVisualProfileId,
+} from "./arenaVisualProfiles";
 import MissionPanel from "./MissionPanel";
+import { CAMERA_RIG_MODE_OPTIONS, type CameraRigMode } from "./SimulationCameraRig";
 import SimulationScene from "./SimulationScene";
+import {
+  DEFAULT_SIMULATION_OVERLAY_TOGGLES,
+  type SimulationOverlayToggles,
+} from "./SimulationTelemetryOverlays";
 
 interface SimulationViewProps {
   readonly onExitSimulation: () => void;
@@ -184,12 +197,30 @@ export default function SimulationView({
   );
   const [visualTrace, setVisualTrace] =
     useState<VisualProgramExecutionTrace>(EMPTY_VISUAL_TRACE);
-  const [cameraMode, setCameraMode] = useState<SimulationCameraMode>("orbit");
+  const [rigMode, setRigMode] = useState<CameraRigMode>("orbit");
   const [cameraPreset, setCameraPreset] =
     useState<SimulationCameraPreset>("overview");
   const [cameraResetKey, setCameraResetKey] = useState(0);
   const [leftPanelTab, setLeftPanelTab] = useState<LeftPanelTab>("controls");
+  const [leftHudOpen, setLeftHudOpen] = useState(true);
+  const [rightHudOpen, setRightHudOpen] = useState(true);
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [visualProfileId, setVisualProfileId] = useState<ArenaVisualProfileId>(
+    DEFAULT_ARENA_VISUAL_PROFILE_ID
+  );
+  const [lightingIntensityScale, setLightingIntensityScale] = useState(1.0);
+  const [overlayToggles, setOverlayToggles] =
+    useState<SimulationOverlayToggles>(DEFAULT_SIMULATION_OVERLAY_TOGGLES);
+  const [frameSnapshot, setFrameSnapshot] =
+    useState<SimulationFrameSnapshot | null>(() =>
+      world ? world.getLatestFrameSnapshot() : null
+    );
+  const [historyMeta, setHistoryMeta] = useState(() => ({
+    count: world ? world.getFrameHistory().length : 0,
+    activeIndex: world ? world.getActiveHistoryIndex() : 0,
+    timeScale: world ? world.getTimeScale() : 1,
+    baselineCount: world ? world.getBaselineReplayFrames().length : 0,
+  }));
   const pressedKeysRef = useRef<Set<KeyAction>>(new Set());
   const runtimeSessionRef = useRef<SimulationRuntimeSession | null>(null);
   const runtimeSequenceRef = useRef(0);
@@ -319,6 +350,13 @@ export default function SimulationView({
     const syncFromWorld = () => {
       const nextControl = world.getControlState();
       setTelemetry(world.getTelemetrySnapshot());
+      setFrameSnapshot(world.getLatestFrameSnapshot());
+      setHistoryMeta({
+        count: world.getFrameHistory().length,
+        activeIndex: world.getActiveHistoryIndex(),
+        timeScale: world.getTimeScale(),
+        baselineCount: world.getBaselineReplayFrames().length,
+      });
       setDriveControls(world.getActiveControls());
       setControlState(nextControl);
       setSensorsSnapshot(world.getSensorsSnapshot());
@@ -396,6 +434,29 @@ export default function SimulationView({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!shouldHandleSimulationDriveShortcut(event)) return;
+
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.key === "1") {
+          event.preventDefault();
+          setRigMode("orbit");
+          return;
+        }
+        if (event.key === "2") {
+          event.preventDefault();
+          setRigMode("chase");
+          return;
+        }
+        if (event.key === "3") {
+          event.preventDefault();
+          setRigMode("blueprint");
+          return;
+        }
+        if (event.key === "4") {
+          event.preventDefault();
+          setRigMode("driver-booth");
+          return;
+        }
+      }
 
       if (event.code === "Space") {
         event.preventDefault();
@@ -519,6 +580,59 @@ export default function SimulationView({
       }
     },
     [world]
+  );
+
+  const handleFrameSnapshotTick = useCallback(
+    (snap: SimulationFrameSnapshot) => {
+      setFrameSnapshot(snap);
+      if (world) {
+        setHistoryMeta({
+          count: world.getFrameHistory().length,
+          activeIndex: world.getActiveHistoryIndex(),
+          timeScale: world.getTimeScale(),
+          baselineCount: world.getBaselineReplayFrames().length,
+        });
+      }
+    },
+    [world]
+  );
+
+  const handleLoadScenarioPreset = useCallback(
+    (preset: TestScenarioPreset) => {
+      if (!world) return;
+      pressedKeysRef.current.clear();
+      world.setArena(preset.arena);
+      world.setPlannedWaypoints(preset.suggestedWaypoints);
+      setCameraResetKey((prev) => prev + 1);
+    },
+    [world]
+  );
+
+  const handleSpawnProp = useCallback(
+    (propKind: ScenarioPropKind) => {
+      if (!world) return;
+      pressedKeysRef.current.clear();
+      const nextArena = spawnScenarioPropIntoArena(world.getArena(), propKind);
+      world.setArena(nextArena);
+    },
+    [world]
+  );
+
+  const handleClearSpawnedProps = useCallback(() => {
+    if (!world) return;
+    pressedKeysRef.current.clear();
+    const cleaned = clearSpawnedScenarioProps(world.getArena());
+    world.setArena(cleaned);
+  }, [world]);
+
+  const handleToggleOverlay = useCallback(
+    (key: keyof SimulationOverlayToggles) => {
+      setOverlayToggles((prev) => ({
+        ...prev,
+        [key]: !prev[key],
+      }));
+    },
+    []
   );
 
   const arenaForCamera = world ? world.getArena() : selectedPreset.arena;
@@ -952,13 +1066,17 @@ export default function SimulationView({
   const handleSelectCameraPreset = (preset: SimulationCameraPreset) => {
     setCameraPreset(preset);
     if (preset !== "overview") {
-      setCameraMode("orbit");
+      setRigMode("orbit");
     }
     setCameraResetKey((prev) => prev + 1);
   };
 
+  const activeOperationalState =
+    frameSnapshot?.arenaOperationalState ??
+    (status === "error" ? "fault" : status === "running" ? "running" : status === "paused" ? "armed" : "idle");
+
   return (
-    <div className="workshop simulation-shell">
+    <div className={`workshop simulation-shell ${simViewMode === "arena" ? "sim-arena-hud-mode" : ""}`}>
       {/* HEADER */}
       <header className="topbar">
         <div className="brand">
@@ -1014,7 +1132,7 @@ export default function SimulationView({
       </header>
 
       {/* MAIN LAYOUT */}
-      <div className="main-layout">
+      <div className={`main-layout ${simViewMode === "arena" ? "sim-arena-hud-layout" : ""}`}>
         {simViewMode === "programming" ? (
           <VisualProgrammingWorkspace
             world={world}
@@ -1042,9 +1160,101 @@ export default function SimulationView({
           />
         ) : (
         <>
-        {/* LEFT CONTROL & INSPECTION PANEL */}
-        <aside className="left-panel">
-          <div className="panel-heading">SIMULATION &amp; ASSEMBLY</div>
+        {/* FULL-BLEED SIMULATION 3D VIEWPORT */}
+        <main className="viewport sim-full-viewport">
+          <Canvas
+            shadows="soft"
+            camera={{ position: [...initialCameraPose.position], fov: 45 }}
+            gl={{ antialias: true }}
+          >
+            <SimulationScene
+              world={world}
+              arena={arena}
+              collidedBarrierIds={telemetry.collision.collidedBarrierIds}
+              rigMode={rigMode}
+              cameraPreset={cameraPreset}
+              cameraResetKey={cameraResetKey}
+              onTelemetryTick={handleTelemetryTick}
+              onFrameSnapshotTick={handleFrameSnapshotTick}
+              assemblyParts={parts}
+              connections={connections}
+              drivetrain={drivetrain}
+              selectedPartId={activeSelectedPartId}
+              visualProfileId={visualProfileId}
+              operationalState={activeOperationalState}
+              overlayToggles={overlayToggles}
+              lightingIntensityScale={lightingIntensityScale}
+            />
+          </Canvas>
+
+          {/* COMPACT TOP-CENTER CAMERA RIG & STATUS PILL */}
+          <div className="sim-top-camera-pill">
+            <div className="sim-camera-rig-modes" role="group" aria-label="Camera modes (hotkeys 1 to 4)">
+              {CAMERA_RIG_MODE_OPTIONS.map((modeOpt) => (
+                <button
+                  key={modeOpt.id}
+                  type="button"
+                  className={rigMode === modeOpt.id ? "active" : ""}
+                  aria-pressed={rigMode === modeOpt.id}
+                  onClick={() => setRigMode(modeOpt.id)}
+                  title={`${modeOpt.description} (Hotkey ${modeOpt.hotkey})`}
+                >
+                  {modeOpt.label}
+                </button>
+              ))}
+            </div>
+            {rigMode === "orbit" && (
+              <div className="sim-camera-presets" role="group" aria-label="Orbit inspection views">
+                {CAMERA_PRESET_OPTIONS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={cameraPreset === preset.id ? "active" : ""}
+                    aria-pressed={cameraPreset === preset.id}
+                    onClick={() => handleSelectCameraPreset(preset.id)}
+                    title={`Switch to ${preset.label} inspection view`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div
+              className={`sim-collision-badge ${
+                telemetry.collision.hasCollision ? "colliding" : "clear"
+              }`}
+              role="status"
+            >
+              {telemetry.collision.hasCollision
+                ? `COLLISION (${telemetry.collision.contactCount})`
+                : activeOperationalState.toUpperCase()}
+            </div>
+          </div>
+
+          {/* COLLAPSIBLE LEFT EDGE-DOCKED HUD DRAWER */}
+          {!leftHudOpen ? (
+            <button
+              type="button"
+              className="sim-drawer-expand-pill sim-drawer-expand-left"
+              onClick={() => setLeftHudOpen(true)}
+              aria-label="Open arena, scenarios, and overlays panel"
+            >
+              ⚙ Tools &amp; Scenarios ▶
+            </button>
+          ) : (
+        <aside className="left-panel sim-edge-drawer sim-edge-left">
+          <div className="panel-heading sim-edge-heading">
+            <span>ARENA &amp; SCENARIOS</span>
+            <button
+              type="button"
+              className="sim-collapse-btn"
+              onClick={() => setLeftHudOpen(false)}
+              title="Collapse left drawer to maximize 3D viewport"
+              aria-label="Collapse left drawer"
+            >
+              ◀
+            </button>
+          </div>
           <div className="panel-content">
             <div className="section-label">LIFECYCLE</div>
             <div className="sim-lifecycle-actions">
@@ -1209,7 +1419,112 @@ export default function SimulationView({
                 {arena.surfaceZones.length} zone{arena.surfaceZones.length === 1 ? "" : "s"}
               </span>
             </div>
-            <p className="builder-intro">{selectedPreset.description}</p>
+            <label className="sim-select-field">
+              <span>Facility Environment</span>
+              <select
+                aria-label="Facility environment theme"
+                value={visualProfileId}
+                onChange={(event) =>
+                  setVisualProfileId(event.target.value as ArenaVisualProfileId)
+                }
+              >
+                {ARENA_VISUAL_PROFILE_LIST.map((theme) => (
+                  <option key={theme.id} value={theme.id}>
+                    {theme.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="sim-lighting-row" role="group" aria-label="Arena lighting intensity">
+              <span>Lighting</span>
+              <div className="sim-chip-row">
+                {[
+                  { label: "Dim", scale: 0.65 },
+                  { label: "Std", scale: 1.0 },
+                  { label: "Studio", scale: 1.35 },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    className={`sim-mini-chip ${Math.abs(lightingIntensityScale - opt.scale) < 0.05 ? "active" : ""}`}
+                    onClick={() => setLightingIntensityScale(opt.scale)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="section-label">ONE-CLICK SCENARIOS &amp; PROPS</div>
+            <div className="sim-scenario-list">
+              {TEST_SCENARIO_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`sim-scenario-btn ${arena.id === preset.arena.id ? "active" : ""}`}
+                  onClick={() => handleLoadScenarioPreset(preset)}
+                  title={preset.description}
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+            <div className="sim-spawner-grid" role="group" aria-label="Spawn arena props">
+              <button type="button" className="sim-mini-chip" onClick={() => handleSpawnProp("cone")}>
+                + Cone
+              </button>
+              <button type="button" className="sim-mini-chip" onClick={() => handleSpawnProp("push-block")}>
+                + Push Block
+              </button>
+              <button type="button" className="sim-mini-chip" onClick={() => handleSpawnProp("ramp")}>
+                + Ramp
+              </button>
+              <button type="button" className="sim-mini-chip" onClick={() => handleSpawnProp("low-grip-zone")}>
+                + Low-Grip Zone
+              </button>
+            </div>
+            {(arena.barriers.some((b) => b.id.startsWith("prop-")) ||
+              arena.surfaceZones.some((z) => z.id.startsWith("zone-prop-"))) && (
+              <button
+                type="button"
+                className="sim-clear-props-btn"
+                onClick={handleClearSpawnedProps}
+              >
+                Clear Spawned Props
+              </button>
+            )}
+
+            <div className="section-label">SPATIAL OVERLAYS</div>
+            <div className="sim-overlay-toggle-grid">
+              {[
+                { key: "showGrid", label: "1m Grid" },
+                { key: "showSensorBeams", label: "Sensors" },
+                { key: "showSkidMarks", label: "Skid Marks" },
+                { key: "showTrajectory", label: "Path / Trail" },
+                { key: "showVelocityVector", label: "Velocity" },
+                { key: "showGhostReplay", label: "Ghost" },
+              ].map((item) => {
+                const key = item.key as keyof SimulationOverlayToggles;
+                const disabled = key === "showGhostReplay" && historyMeta.baselineCount === 0;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={overlayToggles[key]}
+                    className={`sim-mini-chip ${overlayToggles[key] ? "active" : ""}`}
+                    onClick={() => handleToggleOverlay(key)}
+                    title={disabled ? "Save a baseline run in the timeline bar to toggle Ghost Replay" : undefined}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="builder-intro">
+              {selectedPreset.description} {resolveArenaVisualProfile(visualProfileId).description}
+            </p>
 
             <div className="section-label">DRIVE CONTROLS</div>
             <div className="sim-drive-pad" role="group" aria-label="Robot drive controls">
@@ -1422,111 +1737,124 @@ export default function SimulationView({
             <div className="footer-label">PHYSICS LOOP</div>
             <div className="build-status">
               <span className="status-dot" />
-              Fixed 120 Hz Runner
+              Fixed 120 Hz ({historyMeta.timeScale}x)
             </div>
           </div>
         </aside>
+          )}
 
-        {/* SIMULATION 3D VIEWPORT */}
-        <main className="viewport">
-          <Canvas
-            shadows
-            camera={{ position: [...initialCameraPose.position], fov: 45 }}
-            gl={{ antialias: true }}
-          >
-            <color attach="background" args={["#0d121a"]} />
-            <SimulationScene
-              world={world}
-              arena={arena}
-              collidedBarrierIds={telemetry.collision.collidedBarrierIds}
-              cameraMode={cameraMode}
-              cameraPreset={cameraPreset}
-              cameraResetKey={cameraResetKey}
-              onTelemetryTick={handleTelemetryTick}
-              assemblyParts={parts}
-              connections={connections}
-              drivetrain={drivetrain}
-              selectedPartId={activeSelectedPartId}
-            />
-          </Canvas>
-
-          <div className="viewport-overlay viewport-top-left">
-            <div className="overlay-title">SIMULATION VIEWPORT</div>
-            <div className="overlay-subtitle">
-              Status: {status.toUpperCase()} · t = {telemetry.timeSeconds.toFixed(2)} s
-            </div>
-          </div>
-
-          <div className="sim-viewport-top-right">
-            <div
-              className={`sim-collision-badge ${
-                telemetry.collision.hasCollision ? "colliding" : "clear"
-              }`}
-              role="status"
+          {/* BOTTOM TIMELINE SCRUBBER & GHOST REPLAY BAR */}
+          <div className="sim-bottom-timeline-bar" role="region" aria-label="Simulation timeline scrubber">
+            <button
+              type="button"
+              className="sim-tl-btn primary"
+              onClick={() => {
+                if (status === "running") {
+                  void handlePauseSimulation();
+                } else if (status === "paused") {
+                  void handleResumeSimulation();
+                } else {
+                  world.start();
+                }
+              }}
             >
-              {telemetry.collision.hasCollision
-                ? `COLLISION (${telemetry.collision.contactCount})`
-                : "NO CONTACT"}
-            </div>
-            <div className="sim-camera-toolbar" role="group" aria-label="Inspection camera views">
-              <div className="sim-camera-presets">
-                {CAMERA_PRESET_OPTIONS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={cameraPreset === preset.id ? "active" : ""}
-                    aria-pressed={cameraPreset === preset.id}
-                    onClick={() => handleSelectCameraPreset(preset.id)}
-                    title={`Switch to ${preset.label} inspection view without resetting simulation`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-              <div className="sim-camera-actions">
-                <button
-                  type="button"
-                  className={cameraMode === "follow" ? "active" : ""}
-                  aria-pressed={cameraMode === "follow"}
-                  onClick={() => {
-                    if (cameraMode !== "follow") {
-                      setCameraPreset("overview");
-                    }
-                    setCameraMode((prev) =>
-                      prev === "follow" ? "orbit" : "follow"
-                    );
-                  }}
-                  title="Toggle follow camera tracking the robot"
-                >
-                  {cameraMode === "follow" ? "Following Robot" : "Follow Robot"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCameraPreset("overview");
-                    setCameraResetKey((prev) => prev + 1);
-                  }}
-                  title="Reset camera view without resetting simulation physics"
-                >
-                  Reset View
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="viewport-overlay viewport-bottom">
-            <span>Orbit: Left Mouse</span>
-            <span>Zoom: Scroll</span>
-            <span>Pan: Right Mouse</span>
-            <span>Drive: WASD / Arrows</span>
+              {status === "running" ? "Pause" : status === "paused" ? "Resume" : "Play"}
+            </button>
+            <button
+              type="button"
+              className={`sim-tl-btn ${historyMeta.timeScale < 0.9 ? "active" : ""}`}
+              aria-pressed={historyMeta.timeScale < 0.9}
+              onClick={() => {
+                const nextScale = historyMeta.timeScale < 0.9 ? 1 : 0.25;
+                world.setTimeScale(nextScale);
+              }}
+              title="Toggle 0.25x slow-motion inspection"
+            >
+              0.25x
+            </button>
+            <button
+              type="button"
+              className="sim-tl-btn"
+              onClick={() => void handleResetSimulation()}
+              title="Instant reset"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              className="sim-tl-btn"
+              disabled={historyMeta.count <= 1}
+              onClick={() => world.rewindSeconds(10)}
+              title="Rewind simulation buffer by 10 seconds"
+            >
+              ↺ -10s
+            </button>
+            <input
+              type="range"
+              aria-label="Timeline frame scrubber"
+              className="sim-tl-scrubber"
+              min={0}
+              max={Math.max(0, historyMeta.count - 1)}
+              value={Math.min(historyMeta.activeIndex, Math.max(0, historyMeta.count - 1))}
+              disabled={historyMeta.count <= 1}
+              onChange={(e) => world.seekToHistoryFrame(Number(e.target.value))}
+            />
+            <span className="sim-tl-time">
+              {telemetry.timeSeconds.toFixed(2)}s
+            </span>
+            <button
+              type="button"
+              className="sim-tl-btn"
+              disabled={historyMeta.count < 2}
+              onClick={() => {
+                world.saveBaselineRun();
+                setOverlayToggles((prev) => ({ ...prev, showGhostReplay: true }));
+              }}
+              title="Save recorded buffer as translucent Ghost baseline"
+            >
+              Save Ghost
+            </button>
+            {historyMeta.baselineCount > 0 && (
+              <button
+                type="button"
+                className={`sim-tl-btn ${overlayToggles.showGhostReplay ? "active" : ""}`}
+                aria-pressed={overlayToggles.showGhostReplay}
+                onClick={() => handleToggleOverlay("showGhostReplay")}
+              >
+                Ghost {overlayToggles.showGhostReplay ? "ON" : "OFF"}
+              </button>
+            )}
           </div>
         </main>
         </>
         )}
 
-        {/* RIGHT TELEMETRY PANEL */}
-        <aside className="right-panel">
-          <div className="panel-heading">LIVE TELEMETRY</div>
+        {/* RIGHT TELEMETRY & FAULT MONITOR PANEL (EDGE-DOCKED IN ARENA, STATIC IN PROGRAMMING) */}
+        {simViewMode === "arena" && !rightHudOpen ? (
+          <button
+            type="button"
+            className="sim-drawer-expand-pill sim-drawer-expand-right"
+            onClick={() => setRightHudOpen(true)}
+            aria-label="Open live telemetry and fault monitor"
+          >
+            ◀ Telemetry · {telemetry.longitudinalVelocityMps.toFixed(2)} m/s · {telemetry.batteryTerminalVoltageV.toFixed(1)}V
+          </button>
+        ) : (
+        <aside className={`right-panel ${simViewMode === "arena" ? "sim-edge-drawer sim-edge-right" : ""}`}>
+          <div className="panel-heading sim-edge-heading">
+            <span>TELEMETRY &amp; FAULTS</span>
+            {simViewMode === "arena" && (
+              <button
+                type="button"
+                className="sim-collapse-btn"
+                onClick={() => setRightHudOpen(false)}
+                title="Collapse telemetry drawer to maximize 3D viewport"
+                aria-label="Collapse telemetry drawer"
+              >
+                ▶
+              </button>
+            )}
+          </div>
           <div className="panel-content sim-telemetry-panel">
             <div className="section-label">SESSION</div>
             <div className="motor-spec-card">
@@ -1562,29 +1890,64 @@ export default function SimulationView({
               </div>
             </div>
 
-            <div className="section-label">VELOCITIES &amp; ACCELERATION</div>
+            <div className="section-label">DRIVETRAIN &amp; WHEELS</div>
             <div className="motor-spec-card">
               <div className="property-row">
                 <span>Longitudinal Vel</span>
                 <span className="sim-mono-val">{telemetry.longitudinalVelocityMps.toFixed(3)} m/s</span>
               </div>
               <div className="property-row">
-                <span>Lateral Vel</span>
-                <span className="sim-mono-val">{telemetry.lateralVelocityMps.toFixed(3)} m/s</span>
+                <span>Wheel RPM (L / R)</span>
+                <span className="sim-mono-val">
+                  {(frameSnapshot?.leftWheelRpm ?? 0).toFixed(0)} / {(frameSnapshot?.rightWheelRpm ?? 0).toFixed(0)}
+                </span>
               </div>
               <div className="property-row">
-                <span>Angular Vel (ω)</span>
-                <span className="sim-mono-val">{telemetry.yawRateRadPerSec.toFixed(3)} rad/s</span>
+                <span>Peak Wheel Slip</span>
+                <span className="sim-mono-val">
+                  {(
+                    Math.max(
+                      0,
+                      ...(frameSnapshot?.wheelContacts.map((w) => Math.abs(w.slipRatio)) ?? [0])
+                    ) * 100
+                  ).toFixed(0)}
+                  %
+                </span>
               </div>
               <div className="property-row">
-                <span>Linear Accel</span>
-                <span className="sim-mono-val">{telemetry.longitudinalAccelerationMps2.toFixed(3)} m/s²</span>
-              </div>
-              <div className="property-row">
-                <span>Angular Accel</span>
-                <span className="sim-mono-val">{telemetry.angularAccelerationRadPerSec2.toFixed(3)} rad/s²</span>
+                <span>Yaw Rate (ω)</span>
+                <span className="sim-mono-val">{telemetry.yawRateRadPerSec.toFixed(2)} rad/s</span>
               </div>
             </div>
+
+            {frameSnapshot && frameSnapshot.sensorBeams.length > 0 && (
+              <>
+                <div className="section-label">SENSOR RAYS</div>
+                <div className="motor-spec-card">
+                  {frameSnapshot.sensorBeams.map((beam) => (
+                    <div className="property-row" key={beam.sensorId}>
+                      <span>{beam.name}</span>
+                      <span
+                        className={`sim-mono-val ${
+                          beam.availability !== "ready"
+                            ? "sim-badge-warn"
+                            : beam.measuredDistanceMeters !== null &&
+                                beam.measuredDistanceMeters <= beam.thresholdMeters
+                              ? "sim-badge-warn"
+                              : "sim-badge-ok"
+                        }`}
+                      >
+                        {beam.availability !== "ready"
+                          ? "FAULT"
+                          : beam.measuredDistanceMeters !== null
+                            ? `${beam.measuredDistanceMeters.toFixed(2)} m`
+                            : "Clear"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
 
             <RoboticsTelemetrySection
               odometry={world.getOdometryState()}
@@ -1596,7 +1959,8 @@ export default function SimulationView({
             <div
               className={`motor-spec-card ${
                 telemetry.isBatteryCutoff ||
-                (telemetry.electricalState?.trippedFuseIds.length ?? 0) > 0
+                (telemetry.electricalState?.trippedFuseIds.length ?? 0) > 0 ||
+                (frameSnapshot?.driverThermalStates.some((d) => d.status !== "normal") ?? false)
                   ? "sim-card-alert"
                   : ""
               }`}
@@ -1609,6 +1973,39 @@ export default function SimulationView({
                 <span>Current Draw</span>
                 <span className="sim-mono-val">{telemetry.totalCurrentDrawA.toFixed(2)} A</span>
               </div>
+              <div className="property-row">
+                <span>Rolling Avg (30s)</span>
+                <span className="sim-mono-val">
+                  {(frameSnapshot?.rollingAverageCurrentA ?? telemetry.totalCurrentDrawA).toFixed(2)} A
+                </span>
+              </div>
+              <div className="property-row">
+                <span>mAh Used</span>
+                <span className="sim-mono-val">
+                  {(frameSnapshot?.mAhConsumed ?? 0).toFixed(2)} mAh
+                  {frameSnapshot?.usableCapacityMah !== null &&
+                  frameSnapshot?.usableCapacityMah !== undefined
+                    ? ` / ${frameSnapshot.usableCapacityMah.toFixed(0)}`
+                    : ""}
+                </span>
+              </div>
+              <div className="property-row">
+                <span>Minutes Remaining</span>
+                <span
+                  className={`sim-mono-val ${
+                    frameSnapshot?.estimatedMinutesRemaining !== null &&
+                    frameSnapshot?.estimatedMinutesRemaining !== undefined &&
+                    frameSnapshot.estimatedMinutesRemaining < 5
+                      ? "sim-badge-warn"
+                      : "sim-badge-ok"
+                  }`}
+                >
+                  {frameSnapshot?.estimatedMinutesRemaining !== null &&
+                  frameSnapshot?.estimatedMinutesRemaining !== undefined
+                    ? `${frameSnapshot.estimatedMinutesRemaining.toFixed(1)} min`
+                    : "—"}
+                </span>
+              </div>
               {telemetry.electricalState && (
                 <div className="property-row">
                   <span>Motor / Aux Load</span>
@@ -1618,6 +2015,22 @@ export default function SimulationView({
                   </span>
                 </div>
               )}
+              {frameSnapshot?.driverThermalStates.map((drv) => (
+                <div className="property-row" key={drv.driverPartId}>
+                  <span>ESC Thermal ({drv.estimatedTempC.toFixed(0)}°C)</span>
+                  <span
+                    className={
+                      drv.status === "normal" ? "sim-badge-ok" : "sim-badge-warn"
+                    }
+                  >
+                    {drv.status === "derated"
+                      ? `DERATED ${(drv.derateScaleFactor * 100).toFixed(0)}%`
+                      : drv.status === "warning"
+                        ? "WARM"
+                        : "OK"}
+                  </span>
+                </div>
+              ))}
               <div className="property-row">
                 <span>Cutoff Status</span>
                 <span
@@ -1717,13 +2130,26 @@ export default function SimulationView({
           </div>
 
           <div className="panel-footer">
-            <div className="footer-label">SIMULATION STEP</div>
+            <div className="footer-label">DIEGETIC / STEP</div>
             <div className="build-status">
-              <span className="status-dot" />
-              Step #{telemetry.stepCount}
+              <span
+                className={`status-dot ${
+                  frameSnapshot?.diegetic.wiringFault
+                    ? "status-dot-error"
+                    : frameSnapshot?.diegetic.motorStall
+                      ? "status-dot-paused"
+                      : ""
+                }`}
+              />
+              {frameSnapshot?.diegetic.wiringFault
+                ? "WIRING FAULT"
+                : frameSnapshot?.diegetic.motorStall
+                  ? "MOTOR STALL"
+                  : `Step #${telemetry.stepCount}`}
             </div>
           </div>
         </aside>
+        )}
       </div>
 
       {/* FOOTER */}

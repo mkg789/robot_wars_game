@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import * as THREE from "three";
 import { getOrCreateThreeBufferGeometry } from "../../features/robot-builder/logic/meshAssetRegistry";
 import { generateMountingPatternPoints } from "../../features/robot-builder/logic/mountingPatterns";
 import { STL_UNIT_TO_METERS } from "../../features/robot-builder/logic/stlParser";
@@ -21,6 +22,15 @@ interface CustomMeshModelProps {
   readonly mountingPatterns?: readonly MountingPatternConfig[];
 }
 
+const MIN_SCALE = 1e-5;
+
+function clampNonZeroScale(value: number): number {
+  if (!Number.isFinite(value) || Math.abs(value) < MIN_SCALE) {
+    return value < 0 ? -MIN_SCALE : MIN_SCALE;
+  }
+  return value;
+}
+
 export function MountingPatternOverlay({
   patterns,
   yOffset = 0.004,
@@ -39,15 +49,35 @@ export function MountingPatternOverlay({
     );
   }, [patterns, yOffset]);
 
+  const sharedResources = useMemo(() => {
+    const geometry = new THREE.CylinderGeometry(0.5, 0.5, 0.003, 12);
+    const material = new THREE.MeshStandardMaterial({
+      color: "#0f172a",
+      metalness: 0.4,
+      roughness: 0.6,
+    });
+    return { geometry, material };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      sharedResources.geometry.dispose();
+      sharedResources.material.dispose();
+    };
+  }, [sharedResources]);
+
   if (markers.length === 0) return null;
 
   return (
     <group>
       {markers.map((marker) => (
-        <mesh key={marker.id} position={[marker.position[0], marker.position[1], marker.position[2]]}>
-          <cylinderGeometry args={[marker.diameter * 0.5, marker.diameter * 0.5, 0.003, 10]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.4} roughness={0.6} />
-        </mesh>
+        <mesh
+          key={marker.id}
+          position={[marker.position[0], marker.position[1], marker.position[2]]}
+          scale={[marker.diameter, 1, marker.diameter]}
+          geometry={sharedResources.geometry}
+          material={sharedResources.material}
+        />
       ))}
     </group>
   );
@@ -64,38 +94,70 @@ export default function CustomMeshModel({
   customInterfaces,
   mountingPatterns,
 }: CustomMeshModelProps) {
-  // Registry memoizes the singleton BufferGeometry per assetId; direct lookup avoids
-  // holding stale references if an asset record is restored under the same id.
   const geometry = getOrCreateThreeBufferGeometry(assetId);
+
+  if (geometry && !geometry.attributes.normal) {
+    geometry.computeVertexNormals();
+  }
 
   const unitFactor = meshTransform ? STL_UNIT_TO_METERS[meshTransform.unit] : 0.001;
   const scaleTuple: [number, number, number] = meshTransform
     ? meshTransform.scaleMode === "uniform"
       ? [
-          unitFactor * meshTransform.uniformScale,
-          unitFactor * meshTransform.uniformScale,
-          unitFactor * meshTransform.uniformScale,
+          clampNonZeroScale(unitFactor * meshTransform.uniformScale),
+          clampNonZeroScale(unitFactor * meshTransform.uniformScale),
+          clampNonZeroScale(unitFactor * meshTransform.uniformScale),
         ]
       : [
-          unitFactor * meshTransform.nonUniformScale[0],
-          unitFactor * meshTransform.nonUniformScale[1],
-          unitFactor * meshTransform.nonUniformScale[2],
+          clampNonZeroScale(unitFactor * meshTransform.nonUniformScale[0]),
+          clampNonZeroScale(unitFactor * meshTransform.nonUniformScale[1]),
+          clampNonZeroScale(unitFactor * meshTransform.nonUniformScale[2]),
         ]
     : [unitFactor, unitFactor, unitFactor];
 
+  const isMirrored = scaleTuple[0] * scaleTuple[1] * scaleTuple[2] < 0;
+
+  const interfaceResources = useMemo(() => {
+    const sphere = new THREE.SphereGeometry(0.025, 12, 12);
+    const materials = {
+      motor: new THREE.MeshStandardMaterial({ color: "#f97316" }),
+      wheel: new THREE.MeshStandardMaterial({ color: "#22c55e" }),
+      default: new THREE.MeshStandardMaterial({ color: "#38bdf8" }),
+    };
+    return { sphere, materials };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      interfaceResources.sphere.dispose();
+      interfaceResources.materials.motor.dispose();
+      interfaceResources.materials.wheel.dispose();
+      interfaceResources.materials.default.dispose();
+    };
+  }, [interfaceResources]);
+
   if (!geometry) {
     return (
-      <mesh>
-        <boxGeometry args={[0.4, 0.2, 0.4]} />
-        <meshStandardMaterial color="#ef4444" wireframe />
-      </mesh>
+      <group>
+        <mesh>
+          <boxGeometry args={[0.4, 0.2, 0.4]} />
+          <meshStandardMaterial color="#ef4444" transparent opacity={0.18} depthWrite={false} />
+        </mesh>
+        <mesh>
+          <boxGeometry args={[0.4, 0.2, 0.4]} />
+          <meshBasicMaterial color="#ef4444" wireframe />
+        </mesh>
+      </group>
     );
   }
 
   return (
     <group>
-      <mesh scale={scaleTuple} castShadow receiveShadow>
-        {/* Opt shared registry BufferGeometry out of R3F unmount disposal while keeping instance material disposable */}
+      <mesh
+        scale={scaleTuple}
+        castShadow={!preview}
+        receiveShadow={!preview}
+      >
         <primitive object={geometry} attach="geometry" dispose={null} />
         <meshStandardMaterial
           color={selected ? "#f59e0b" : color}
@@ -103,6 +165,8 @@ export default function CustomMeshModel({
           roughness={0.36}
           transparent={preview}
           opacity={preview ? 0.5 : 1}
+          depthWrite={!preview}
+          side={isMirrored ? THREE.DoubleSide : THREE.FrontSide}
           emissive={selected ? "#754b1b" : "#000000"}
           emissiveIntensity={selected ? 0.16 : 0}
         />
@@ -123,18 +187,15 @@ export default function CustomMeshModel({
         <mesh
           key={iface.id}
           position={[iface.position[0], iface.position[1], iface.position[2]]}
-        >
-          <sphereGeometry args={[0.025, 12, 12]} />
-          <meshStandardMaterial
-            color={
-              iface.interfaceCategory === "motor-mount"
-                ? "#f97316"
-                : iface.interfaceCategory === "wheel-mount"
-                  ? "#22c55e"
-                  : "#38bdf8"
-            }
-          />
-        </mesh>
+          geometry={interfaceResources.sphere}
+          material={
+            iface.interfaceCategory === "motor-mount"
+              ? interfaceResources.materials.motor
+              : iface.interfaceCategory === "wheel-mount"
+                ? interfaceResources.materials.wheel
+                : interfaceResources.materials.default
+          }
+        />
       ))}
 
       <MountingPatternOverlay patterns={mountingPatterns} />

@@ -94,12 +94,15 @@ function classifyPortKind(
   iface: ElectricalInterfaceSpec,
   pin?: ElectricalPinSpec
 ): "power" | "ground" | "signal" {
-  if (iface.role === "ground" || pin?.isGround) return "ground";
+  if (iface.role === "ground" || pin?.isGround || pin?.pinType === "ground") {
+    return "ground";
+  }
   if (
     iface.role === "power-input" ||
     iface.role === "power-output" ||
     iface.role === "power-bidirectional" ||
-    pin?.isPower
+    pin?.isPower ||
+    pin?.pinType === "power"
   ) {
     return "power";
   }
@@ -127,6 +130,30 @@ function appendDiagnostic(
   const list = map.get(key);
   if (list) list.push(diag);
   else map.set(key, [diag]);
+}
+
+function matchesPortDiagnostic(
+  diag: ElectricalDiagnostic,
+  interfaceId: string,
+  pinId?: string
+): boolean {
+  if (pinId) {
+    if (diag.pinId === pinId || diag.relatedPinId === pinId) {
+      return true;
+    }
+    // Only match interface-level diagnostics that do not target a specific pin
+    if (!diag.pinId && diag.interfaceId === interfaceId) {
+      return true;
+    }
+    if (!diag.relatedPinId && diag.relatedInterfaceId === interfaceId) {
+      return true;
+    }
+    return false;
+  }
+
+  return (
+    diag.interfaceId === interfaceId || diag.relatedInterfaceId === interfaceId
+  );
 }
 
 export function computeElectricalSchematicLayout(params: {
@@ -222,6 +249,11 @@ export function computeElectricalSchematicLayout(params: {
       const rightPortsDraft: Array<Omit<SchematicPortAnchor, "x" | "y">> = [];
 
       const placedPinIds = new Set<string>();
+      const aliasedPinInterfaces: Array<{
+        readonly interfaceId: string;
+        readonly pinId: string;
+      }> = [];
+
       for (const iface of spec.interfaces) {
         const side = classifyPortSide(iface);
         const targetBucket = side === "left" ? leftPortsDraft : rightPortsDraft;
@@ -232,14 +264,12 @@ export function computeElectricalSchematicLayout(params: {
           const hasErr = partDiags.some(
             (d) =>
               d.severity === "error" &&
-              (d.interfaceId === iface.interfaceId ||
-                d.relatedInterfaceId === iface.interfaceId)
+              matchesPortDiagnostic(d, iface.interfaceId)
           );
           const hasWarn = partDiags.some(
             (d) =>
               d.severity === "warning" &&
-              (d.interfaceId === iface.interfaceId ||
-                d.relatedInterfaceId === iface.interfaceId)
+              matchesPortDiagnostic(d, iface.interfaceId)
           );
           targetBucket.push({
             partId: part.id,
@@ -254,8 +284,14 @@ export function computeElectricalSchematicLayout(params: {
             hasWarning: hasWarn,
           });
         } else {
-          for (const pinId of iface.pinIds) {
-            if (placedPinIds.has(pinId)) continue;
+          iface.pinIds.forEach((pinId, pinIdx) => {
+            if (placedPinIds.has(pinId)) {
+              aliasedPinInterfaces.push({
+                interfaceId: iface.interfaceId,
+                pinId,
+              });
+              return;
+            }
             placedPinIds.add(pinId);
 
             const pin = spec.pins.find((p) => p.pinId === pinId);
@@ -263,8 +299,9 @@ export function computeElectricalSchematicLayout(params: {
               endpointConnectionCounts.get(
                 `${part.id}:${iface.interfaceId}:${pinId}`
               ) ?? 0;
+            // Attribute interface-level wildcard wires to the primary fallback pin (pinIdx === 0)
             const ifaceWildcardCount =
-              iface.pinIds.length === 1
+              pinIdx === 0
                 ? (endpointConnectionCounts.get(
                     `${part.id}:${iface.interfaceId}:`
                   ) ?? 0)
@@ -274,18 +311,12 @@ export function computeElectricalSchematicLayout(params: {
             const hasErr = partDiags.some(
               (d) =>
                 d.severity === "error" &&
-                (d.pinId === pinId ||
-                  d.relatedPinId === pinId ||
-                  d.interfaceId === iface.interfaceId ||
-                  d.relatedInterfaceId === iface.interfaceId)
+                matchesPortDiagnostic(d, iface.interfaceId, pinId)
             );
             const hasWarn = partDiags.some(
               (d) =>
                 d.severity === "warning" &&
-                (d.pinId === pinId ||
-                  d.relatedPinId === pinId ||
-                  d.interfaceId === iface.interfaceId ||
-                  d.relatedInterfaceId === iface.interfaceId)
+                matchesPortDiagnostic(d, iface.interfaceId, pinId)
             );
 
             targetBucket.push({
@@ -307,7 +338,7 @@ export function computeElectricalSchematicLayout(params: {
               hasError: hasErr,
               hasWarning: hasWarn,
             });
-          }
+          });
         }
       }
 
@@ -320,8 +351,24 @@ export function computeElectricalSchematicLayout(params: {
         NODE_HEADER_HEIGHT + rowCount * PORT_ROW_HEIGHT + NODE_BOTTOM_PAD;
 
       const ports: SchematicPortAnchor[] = [];
+      const anchorByPinId = new Map<string, SchematicPortAnchor>();
+
+      const registerPortAnchor = (anchor: SchematicPortAnchor) => {
+        ports.push(anchor);
+        const ifaceKey = `${part.id}:${anchor.interfaceId}`;
+        if (!portByInterfaceKey.has(ifaceKey)) {
+          portByInterfaceKey.set(ifaceKey, anchor);
+        }
+        if (anchor.pinId) {
+          portByExactKey.set(`${ifaceKey}:${anchor.pinId}`, anchor);
+          if (!anchorByPinId.has(anchor.pinId)) {
+            anchorByPinId.set(anchor.pinId, anchor);
+          }
+        }
+      };
+
       leftPortsDraft.forEach((p, idx) => {
-        const anchor: SchematicPortAnchor = {
+        registerPortAnchor({
           ...p,
           x,
           y:
@@ -329,19 +376,11 @@ export function computeElectricalSchematicLayout(params: {
             NODE_HEADER_HEIGHT +
             idx * PORT_ROW_HEIGHT +
             PORT_ROW_HEIGHT / 2,
-        };
-        ports.push(anchor);
-        const ifaceKey = `${part.id}:${anchor.interfaceId}`;
-        if (!portByInterfaceKey.has(ifaceKey)) {
-          portByInterfaceKey.set(ifaceKey, anchor);
-        }
-        if (anchor.pinId) {
-          portByExactKey.set(`${ifaceKey}:${anchor.pinId}`, anchor);
-        }
+        });
       });
 
       rightPortsDraft.forEach((p, idx) => {
-        const anchor: SchematicPortAnchor = {
+        registerPortAnchor({
           ...p,
           x: x + NODE_WIDTH,
           y:
@@ -349,16 +388,18 @@ export function computeElectricalSchematicLayout(params: {
             NODE_HEADER_HEIGHT +
             idx * PORT_ROW_HEIGHT +
             PORT_ROW_HEIGHT / 2,
-        };
-        ports.push(anchor);
-        const ifaceKey = `${part.id}:${anchor.interfaceId}`;
-        if (!portByInterfaceKey.has(ifaceKey)) {
-          portByInterfaceKey.set(ifaceKey, anchor);
-        }
-        if (anchor.pinId) {
-          portByExactKey.set(`${ifaceKey}:${anchor.pinId}`, anchor);
-        }
+        });
       });
+
+      for (const alias of aliasedPinInterfaces) {
+        const sharedAnchor = anchorByPinId.get(alias.pinId);
+        if (!sharedAnchor) continue;
+        const aliasIfaceKey = `${part.id}:${alias.interfaceId}`;
+        portByExactKey.set(`${aliasIfaceKey}:${alias.pinId}`, sharedAnchor);
+        if (!portByInterfaceKey.has(aliasIfaceKey)) {
+          portByInterfaceKey.set(aliasIfaceKey, sharedAnchor);
+        }
+      }
 
       const connectedPinCount = ports.filter((p) => p.isConnected).length;
       const ownedRails = (powerAnalysis?.rails ?? []).filter(
@@ -379,7 +420,10 @@ export function computeElectricalSchematicLayout(params: {
           primary.maxContinuousCurrentA !== undefined
             ? `${primary.totalKnownLoadA.toFixed(2)}/${primary.maxContinuousCurrentA}A`
             : `${primary.totalKnownLoadA.toFixed(2)}A`;
-        powerBadge = `${vStr} · ${curStr}`;
+        powerBadge =
+          ownedRails.length > 1
+            ? `${vStr} · ${curStr} (+${ownedRails.length - 1})`
+            : `${vStr} · ${curStr}`;
       } else if (consumerState) {
         powerBadge = consumerState.energized
           ? consumerState.deliveredVoltageV?.nominalV !== undefined
@@ -450,7 +494,7 @@ export function computeElectricalSchematicLayout(params: {
       strokeColor = "#22c55e";
     }
 
-    const pairKey = `${srcPort.partId}->${dstPort.partId}`;
+    const pairKey = [srcPort.partId, dstPort.partId].sort().join("<->");
     const slotIdx = wirePerPairCounter.get(pairKey) ?? 0;
     wirePerPairCounter.set(pairKey, slotIdx + 1);
     const fanoutOffset = ((slotIdx % 4) - 1.5) * 14;
@@ -459,14 +503,27 @@ export function computeElectricalSchematicLayout(params: {
     const srcDir = srcPort.side === "right" ? 1 : -1;
     const dstDir = dstPort.side === "right" ? 1 : -1;
     const sameSide = srcPort.side === dstPort.side;
-    const curveTension = sameSide
-      ? Math.max(48, Math.abs(fanoutOffset) + 42)
-      : Math.max(58, Math.min(180, Math.abs(dx) * 0.45 + Math.abs(fanoutOffset)));
+    const isBackwardArc =
+      !sameSide &&
+      ((srcPort.side === "right" && dstPort.x <= srcPort.x) ||
+        (srcPort.side === "left" && dstPort.x >= srcPort.x));
+
+    const curveTension =
+      sameSide || isBackwardArc
+        ? Math.max(52, Math.abs(fanoutOffset) + 46)
+        : Math.max(
+            58,
+            Math.min(180, Math.abs(dx) * 0.45 + Math.abs(fanoutOffset))
+          );
+
+    const verticalLoopBoost = isBackwardArc
+      ? (dstPort.y >= srcPort.y ? 26 : -26) + fanoutOffset
+      : fanoutOffset;
 
     const c1x = srcPort.x + srcDir * curveTension;
-    const c1y = srcPort.y + fanoutOffset;
+    const c1y = srcPort.y + verticalLoopBoost;
     const c2x = dstPort.x + dstDir * curveTension;
-    const c2y = dstPort.y - fanoutOffset;
+    const c2y = dstPort.y - verticalLoopBoost;
 
     const pathD = `M ${srcPort.x} ${srcPort.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${dstPort.x} ${dstPort.y}`;
     const labelX = (srcPort.x + 3 * c1x + 3 * c2x + dstPort.x) / 8;
@@ -474,9 +531,9 @@ export function computeElectricalSchematicLayout(params: {
 
     const labelParts = [conn.connectionType.toUpperCase()];
     if (conn.connectionType === "power") {
-      const railInfo = railByKey.get(
-        `${conn.sourcePartId}:${conn.sourceInterfaceId}`
-      );
+      const railInfo =
+        railByKey.get(`${conn.sourcePartId}:${conn.sourceInterfaceId}`) ??
+        railByKey.get(`${conn.targetPartId}:${conn.targetInterfaceId}`);
       if (railInfo?.voltageV?.nominalV !== undefined) {
         labelParts.push(
           railInfo.kind === "regulated-rail"

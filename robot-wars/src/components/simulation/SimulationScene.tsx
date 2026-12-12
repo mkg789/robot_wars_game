@@ -1,15 +1,8 @@
-import { Environment, OrbitControls } from "@react-three/drei";
-import { useFrame, useThree } from "@react-three/fiber";
-import { type ComponentRef, useEffect, useMemo, useRef } from "react";
+import { Environment, Lightformer } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
 import type { Group } from "three";
-import {
-  computeDefaultSimulationCameraPose,
-  computeFollowCameraDelta,
-  computeFollowSimulationCameraPose,
-  computeInspectionSimulationCameraPose,
-  type SimulationCameraMode,
-  type SimulationCameraPreset,
-} from "../../features/simulation/logic/simulationCamera";
+import type { SimulationCameraPreset } from "../../features/simulation/logic/simulationCamera";
 import type {
   DrivetrainConfiguration,
   RobotConnection,
@@ -17,26 +10,42 @@ import type {
 } from "../../features/robot-builder/types/robot.types";
 import type {
   ArenaConfig,
+  ArenaOperationalState,
+  RobotDiegeticTelemetry,
+  SimulationFrameSnapshot,
   SimulationTelemetrySnapshot,
   SimulationWorld,
 } from "../../features/simulation/simulationApi";
-import SimulationArenaMesh from "./SimulationArenaMesh";
+import ArenaEnvironmentMesh from "./ArenaEnvironmentMesh";
+import {
+  DEFAULT_ARENA_VISUAL_PROFILE_ID,
+  resolveArenaVisualProfile,
+  type ArenaVisualProfileId,
+} from "./arenaVisualProfiles";
+import SimulationCameraRig, { type CameraRigMode } from "./SimulationCameraRig";
 import SimulationRobotMesh from "./SimulationRobotMesh";
-
-type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
+import SimulationTelemetryOverlays, {
+  DEFAULT_SIMULATION_OVERLAY_TOGGLES,
+  type SimulationOverlayToggles,
+} from "./SimulationTelemetryOverlays";
 
 interface SimulationSceneProps {
   readonly world: SimulationWorld;
   readonly arena: ArenaConfig;
   readonly collidedBarrierIds: readonly string[];
-  readonly cameraMode: SimulationCameraMode;
+  readonly rigMode?: CameraRigMode;
   readonly cameraPreset: SimulationCameraPreset;
   readonly cameraResetKey: number;
   readonly onTelemetryTick: (snapshot: SimulationTelemetrySnapshot) => void;
+  readonly onFrameSnapshotTick?: (snapshot: SimulationFrameSnapshot) => void;
   readonly assemblyParts?: readonly RobotPart[];
   readonly connections?: readonly RobotConnection[];
   readonly drivetrain?: DrivetrainConfiguration | null;
   readonly selectedPartId?: string | null;
+  readonly visualProfileId?: ArenaVisualProfileId;
+  readonly operationalState?: ArenaOperationalState;
+  readonly overlayToggles?: SimulationOverlayToggles;
+  readonly lightingIntensityScale?: number;
 }
 
 const TELEMETRY_SYNC_INTERVAL_SECONDS = 0.08;
@@ -52,32 +61,31 @@ export default function SimulationScene({
   world,
   arena,
   collidedBarrierIds,
-  cameraMode,
+  rigMode = "orbit",
   cameraPreset,
   cameraResetKey,
   onTelemetryTick,
+  onFrameSnapshotTick,
   assemblyParts,
   connections,
   drivetrain,
   selectedPartId = null,
+  visualProfileId = DEFAULT_ARENA_VISUAL_PROFILE_ID,
+  operationalState = "idle",
+  overlayToggles = DEFAULT_SIMULATION_OVERLAY_TOGGLES,
+  lightingIntensityScale = 1,
 }: SimulationSceneProps) {
-  const { camera } = useThree();
-  const controlsRef = useRef<OrbitControlsHandle>(null);
   const robotGroupRef = useRef<Group>(null);
   const leftWheelRefs = useRef<(Group | null)[]>([]);
   const rightWheelRefs = useRef<(Group | null)[]>([]);
+  const latestSnapshotRef = useRef<SimulationFrameSnapshot | null>(null);
+  const diegeticTelemetryRef = useRef<RobotDiegeticTelemetry | null>(null);
   const telemetryAccumulatorRef = useRef(0);
   const lastCollisionKeyRef = useRef("");
   const lastStepCountRef = useRef(0);
   const lastProgramStatusRef = useRef(world.getControlState().programStatus);
   const lastActiveInstructionRef = useRef(
     world.getControlState().executionTrace?.activeInstructionId ?? null
-  );
-  const lastFollowTargetRef = useRef<{ x: number; z: number } | null>(null);
-
-  const defaultCameraPose = useMemo(
-    () => computeDefaultSimulationCameraPose(arena),
-    [arena]
   );
 
   const syncVisualPose = (deltaSeconds: number, resetWheelRotation: boolean) => {
@@ -123,58 +131,16 @@ export default function SimulationScene({
   useEffect(() => {
     syncVisualPose(0, true);
     lastStepCountRef.current = world.getRunnerState().totalPhysicsSteps;
-    const pose = world.getRenderPose();
-    lastFollowTargetRef.current = { x: pose.xMeters, z: pose.zMeters };
-    const snapshot = world.getTelemetrySnapshot();
-    lastCollisionKeyRef.current = snapshot.collision.collidedBarrierIds.join("|");
-    onTelemetryTick(snapshot);
+    const frameSnap = world.getLatestFrameSnapshot();
+    latestSnapshotRef.current = frameSnap;
+    diegeticTelemetryRef.current = frameSnap.diegetic;
+    lastCollisionKeyRef.current = frameSnap.telemetry.collision.collidedBarrierIds.join("|");
+    onTelemetryTick(frameSnap.telemetry);
+    onFrameSnapshotTick?.(frameSnap);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, arena]);
 
-  // Apply explicit camera preset or reset (or arena change) without affecting simulation physics
-  useEffect(() => {
-    const controls = controlsRef.current;
-    const pose = world.getRenderPose();
-    const targetPose =
-      cameraMode === "follow" && cameraPreset === "overview"
-        ? computeFollowSimulationCameraPose(pose, arena)
-        : computeInspectionSimulationCameraPose({
-            preset: cameraPreset,
-            arena,
-            robotPose: pose,
-            footprint: world.getRobotFootprint(),
-          });
-
-    camera.position.set(...targetPose.position);
-    if (controls) {
-      controls.target.set(...targetPose.target);
-      controls.update();
-    } else {
-      camera.lookAt(...targetPose.target);
-    }
-    lastFollowTargetRef.current = { x: pose.xMeters, z: pose.zMeters };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraPreset, cameraResetKey, arena, world]);
-
-  // Re-center follow reference when toggling follow mode without resetting physics
-  useEffect(() => {
-    const pose = world.getRenderPose();
-    const controls = controlsRef.current;
-    if (cameraMode === "follow") {
-      const followPose = computeFollowSimulationCameraPose(pose, arena);
-      camera.position.set(...followPose.position);
-      if (controls) {
-        controls.target.set(...followPose.target);
-        controls.update();
-      }
-      lastFollowTargetRef.current = { x: pose.xMeters, z: pose.zMeters };
-    } else {
-      lastFollowTargetRef.current = null;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraMode]);
-
-  useFrame((frameState, rawDelta) => {
+  useFrame((_, rawDelta) => {
     const clampedDelta = Math.min(
       Math.max(0, Number.isFinite(rawDelta) ? rawDelta : 0),
       MAX_RENDER_FRAME_DELTA_SECONDS
@@ -191,35 +157,11 @@ export default function SimulationScene({
 
     syncVisualPose(postStatus === "running" ? clampedDelta : 0, didReset);
 
-    // Optional follow-camera tracking via incremental target/position translation
-    if (cameraMode === "follow") {
-      const pose = world.getRenderPose();
-      const prev = lastFollowTargetRef.current ?? {
-        x: pose.xMeters,
-        z: pose.zMeters,
-      };
-      const { dx, dz } = computeFollowCameraDelta(prev, pose);
-      if (Math.abs(dx) > 1e-7 || Math.abs(dz) > 1e-7) {
-        const activeCamera = frameState.camera;
-        activeCamera.position.set(
-          activeCamera.position.x + dx,
-          activeCamera.position.y,
-          activeCamera.position.z + dz
-        );
-        const controls = controlsRef.current;
-        if (controls) {
-          controls.target.set(
-            controls.target.x + dx,
-            controls.target.y,
-            controls.target.z + dz
-          );
-          controls.update();
-        }
-      }
-      lastFollowTargetRef.current = { x: pose.xMeters, z: pose.zMeters };
-    }
+    const frameSnap = world.getLatestFrameSnapshot();
+    latestSnapshotRef.current = frameSnap;
+    diegeticTelemetryRef.current = frameSnap.diegetic;
 
-    const collision = world.getCollisionIndicator();
+    const collision = frameSnap.telemetry.collision;
     const collisionKey = collision.collidedBarrierIds.join("|");
     const collisionChanged = collisionKey !== lastCollisionKeyRef.current;
     const ctrlState = world.getControlState();
@@ -230,11 +172,12 @@ export default function SimulationScene({
 
     if (postStatus !== "running") {
       telemetryAccumulatorRef.current = 0;
-      if (collisionChanged || programStateChanged) {
+      if (collisionChanged || programStateChanged || didReset) {
         lastCollisionKeyRef.current = collisionKey;
         lastProgramStatusRef.current = ctrlState.programStatus;
         lastActiveInstructionRef.current = nextActiveInstr;
-        onTelemetryTick(world.getTelemetrySnapshot());
+        onTelemetryTick(frameSnap.telemetry);
+        onFrameSnapshotTick?.(frameSnap);
       }
       return;
     }
@@ -249,36 +192,76 @@ export default function SimulationScene({
       lastCollisionKeyRef.current = collisionKey;
       lastProgramStatusRef.current = ctrlState.programStatus;
       lastActiveInstructionRef.current = nextActiveInstr;
-      onTelemetryTick(world.getTelemetrySnapshot());
+      onTelemetryTick(frameSnap.telemetry);
+      onFrameSnapshotTick?.(frameSnap);
     }
   });
 
   const arenaSpan = Math.max(arena.dimensions.lengthM, arena.dimensions.widthM);
+  const centerX = (arena.bounds.minX + arena.bounds.maxX) / 2;
+  const centerZ = (arena.bounds.minZ + arena.bounds.maxZ) / 2;
+  const profile = useMemo(
+    () => resolveArenaVisualProfile(visualProfileId),
+    [visualProfileId]
+  );
+  const shadowExtent = Math.max(14, arenaSpan * 0.95);
 
   return (
     <>
-      <hemisphereLight args={["#e2edf7", "#1e293b", 0.72]} />
-      <ambientLight intensity={0.38} />
+      <color attach="background" args={[profile.backgroundColor]} />
+      <fog attach="fog" args={[profile.fogColor, profile.fogNear, profile.fogFar]} />
+
+      <hemisphereLight
+        args={[
+          profile.hemisphereSkyColor,
+          profile.hemisphereGroundColor,
+          profile.hemisphereIntensity * lightingIntensityScale,
+        ]}
+      />
+      <ambientLight intensity={profile.ambientIntensity * lightingIntensityScale} />
       <directionalLight
-        position={[7, 11, 6]}
-        intensity={1.65}
+        position={[
+          centerX + profile.keyLightPosition[0],
+          profile.keyLightPosition[1],
+          centerZ + profile.keyLightPosition[2],
+        ]}
+        color={profile.keyLightColor}
+        intensity={profile.keyLightIntensity * lightingIntensityScale}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-camera-near={0.5}
-        shadow-camera-far={40}
-        shadow-camera-left={-arenaSpan}
-        shadow-camera-right={arenaSpan}
-        shadow-camera-top={arenaSpan}
-        shadow-camera-bottom={-arenaSpan}
+        shadow-camera-far={48}
+        shadow-camera-left={-shadowExtent}
+        shadow-camera-right={shadowExtent}
+        shadow-camera-top={shadowExtent}
+        shadow-camera-bottom={-shadowExtent}
         shadow-bias={-0.0002}
         shadow-normalBias={0.02}
       />
-      <directionalLight position={[-7, 5, -7]} intensity={0.5} />
+      <directionalLight
+        position={[
+          centerX + profile.fillLightPosition[0],
+          profile.fillLightPosition[1],
+          centerZ + profile.fillLightPosition[2],
+        ]}
+        color={profile.fillLightColor}
+        intensity={profile.fillLightIntensity * lightingIntensityScale}
+      />
+      <pointLight
+        position={[centerX, 6.2, centerZ]}
+        color={profile.accentLightColor}
+        intensity={profile.accentLightIntensity * lightingIntensityScale}
+        distance={26}
+        decay={1.5}
+      />
 
-      <SimulationArenaMesh
+      <ArenaEnvironmentMesh
         arena={arena}
         collidedBarrierIds={collidedBarrierIds}
+        profile={profile}
+        operationalState={operationalState}
+        showBaseGrid={overlayToggles.showGrid}
       />
 
       <SimulationRobotMesh
@@ -292,23 +275,73 @@ export default function SimulationScene({
         connections={connections}
         drivetrain={drivetrain}
         selectedPartId={selectedPartId}
+        diegeticTelemetryRef={diegeticTelemetryRef}
       />
 
-      <OrbitControls
-        ref={controlsRef}
-        makeDefault
-        enableDamping
-        dampingFactor={0.08}
-        enablePan
-        enableZoom
-        enableRotate
-        minDistance={defaultCameraPose.minDistance}
-        maxDistance={defaultCameraPose.maxDistance}
-        minPolarAngle={0.04}
-        maxPolarAngle={Math.PI * 0.48}
+      <SimulationTelemetryOverlays
+        world={world}
+        arena={arena}
+        robotConfig={world.getRobotConfig()}
+        footprint={world.getRobotFootprint()}
+        latestSnapshotRef={latestSnapshotRef}
+        toggles={overlayToggles}
       />
 
-      <Environment preset="warehouse" />
+      <SimulationCameraRig
+        world={world}
+        arena={arena}
+        rigMode={rigMode}
+        cameraPreset={cameraPreset}
+        cameraResetKey={cameraResetKey}
+        latestSnapshotRef={latestSnapshotRef}
+      />
+
+      {/* Procedural environment map for crisp metallic reflections without network HDR fetches */}
+      <Environment
+        resolution={256}
+        frames={1}
+        environmentIntensity={profile.environmentIntensity}
+      >
+        <Lightformer
+          form="rect"
+          intensity={2.2}
+          color={profile.lightformerPrimaryColor}
+          scale={[16, 4, 1]}
+          position={[0, 8, -4]}
+          rotation={[Math.PI / 2, 0, 0]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={2.0}
+          color={profile.lightformerPrimaryColor}
+          scale={[16, 4, 1]}
+          position={[0, 8, 4]}
+          rotation={[Math.PI / 2, 0, 0]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.4}
+          color={profile.lightformerSecondaryColor}
+          scale={[18, 3, 1]}
+          position={[0, 4.5, -14]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={1.1}
+          color={profile.accentLightColor}
+          scale={[12, 12, 1]}
+          position={[12, 5, 10]}
+          rotation={[0, -Math.PI / 4, 0]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.55}
+          color={profile.lightformerFloorColor}
+          scale={[30, 30, 1]}
+          position={[0, -4, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        />
+      </Environment>
     </>
   );
 }

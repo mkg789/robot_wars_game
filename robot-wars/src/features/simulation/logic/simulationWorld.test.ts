@@ -25,6 +25,11 @@ import {
   SIMULATION_ARENA_PRESETS,
   SimulationWorld,
 } from "./simulationWorld";
+import {
+  clearSpawnedScenarioProps,
+  spawnScenarioPropIntoArena,
+  TEST_SCENARIO_PRESETS,
+} from "./simulationScenarioPresets";
 
 function createValidAssemblyData(): {
   parts: RobotPart[];
@@ -469,6 +474,81 @@ describe("Phase 4.2: SimulationWorld Orchestration", () => {
       expect(res).not.toBeNull();
       // Must clamp to 0.1s -> max 12 steps at 120 Hz, not 600 steps
       expect(res!.stepsExecuted).toBe(12);
+    });
+
+    it("records SimulationFrameSnapshot buffer, supports 0.25x slow-motion, -10s rewind, and ghost baseline lookup", () => {
+      const world = new SimulationWorld({
+        robotConfig: buildCompiledCatalogueRobot(),
+        arena: STANDARD_ROBOT_WARS_ARENA,
+      });
+
+      expect(world.getFrameHistory().length).toBe(1);
+      expect(world.getTimeScale()).toBe(1);
+
+      world.start();
+      world.setDriveControls({ forward: true });
+
+      // Advance 12s at 1x speed in 0.1s steps
+      for (let i = 0; i < 120; i++) {
+        world.stepFrame(0.1);
+      }
+
+      const history = world.getFrameHistory();
+      expect(history.length).toBeGreaterThan(100);
+      const latest = world.getLatestFrameSnapshot();
+      expect(latest.timeSeconds).toBeGreaterThan(11.5);
+      expect(latest.wheelContacts.length).toBeGreaterThan(0);
+      expect(latest.arenaOperationalState).toBe("running");
+
+      // Save baseline run for ghost replay comparison
+      const baseline = world.saveBaselineRun();
+      expect(baseline.length).toBe(history.length);
+      const midGhost = world.getBaselineFrameAtTime(5.0);
+      expect(midGhost).not.toBeNull();
+      expect(Math.abs(midGhost!.timeSeconds - 5.0)).toBeLessThan(0.25);
+
+      // Rewind 10s
+      const rewound = world.rewindSeconds(10);
+      expect(rewound).not.toBeNull();
+      expect(rewound!.timeSeconds).toBeLessThan(3.0);
+      expect(world.getLifecycleStatus()).toBe("paused");
+      expect(world.getTelemetrySnapshot().xMeters).toBeCloseTo(
+        rewound!.pose.xMeters,
+        6
+      );
+
+      // Slow-motion 0.25x integration
+      world.setTimeScale(0.25);
+      expect(world.getTimeScale()).toBe(0.25);
+      world.resume();
+      const beforeTime = world.getTelemetrySnapshot().timeSeconds;
+      world.stepFrame(0.1);
+      const afterTime = world.getTelemetrySnapshot().timeSeconds;
+      expect(afterTime - beforeTime).toBeCloseTo(0.025, 2);
+    });
+
+    it("validates built-in test scenario presets and dynamic prop spawning", () => {
+      expect(TEST_SCENARIO_PRESETS.map((p) => p.id)).toEqual([
+        "slalom-course",
+        "wall-follow-stress-test",
+        "combat-box-1v1",
+      ]);
+
+      let arena = TEST_SCENARIO_PRESETS[0].arena;
+      const baseBarriers = arena.barriers.length;
+      const baseZones = arena.surfaceZones.length;
+
+      arena = spawnScenarioPropIntoArena(arena, "cone", { position: { x: 2.0, z: 2.0 } });
+      arena = spawnScenarioPropIntoArena(arena, "push-block", { position: { x: -2.0, z: 2.0 } });
+      arena = spawnScenarioPropIntoArena(arena, "ramp", { position: { x: 2.0, z: -2.0 } });
+      arena = spawnScenarioPropIntoArena(arena, "low-grip-zone", { position: { x: -2.0, z: -2.0 } });
+
+      expect(arena.barriers.length).toBe(baseBarriers + 3);
+      expect(arena.surfaceZones.length).toBe(baseZones + 1);
+
+      const stripped = clearSpawnedScenarioProps(arena);
+      expect(stripped.barriers.every((b) => !b.id.startsWith("prop-"))).toBe(true);
+      expect(stripped.surfaceZones.every((z) => !z.id.startsWith("zone-prop-"))).toBe(true);
     });
   });
 });

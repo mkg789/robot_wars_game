@@ -1,6 +1,14 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { type ThreeEvent } from "@react-three/fiber";
-import { Euler, Quaternion, Vector3 } from "three";
+import {
+  CylinderGeometry,
+  DoubleSide,
+  Euler,
+  MeshBasicMaterial,
+  Quaternion,
+  SphereGeometry,
+  Vector3,
+} from "three";
 
 import { getPartBoxExtents } from "../../features/robot-builder/logic/geometryAdapters";
 import {
@@ -18,6 +26,26 @@ import type {
 } from "../../features/robot-builder/types/robot.types";
 
 const NO_RAYCAST = () => {};
+const Z_UP = new Vector3(0, 0, 1);
+const Y_UP = new Vector3(0, 1, 0);
+
+const ROTATION_RINGS = [
+  {
+    axis: "x" as const,
+    color: "#ef4444",
+    rot: [0, Math.PI / 2, 0] as [number, number, number],
+  },
+  {
+    axis: "y" as const,
+    color: "#22c55e",
+    rot: [Math.PI / 2, 0, 0] as [number, number, number],
+  },
+  {
+    axis: "z" as const,
+    color: "#3b82f6",
+    rot: [0, 0, 0] as [number, number, number],
+  },
+] as const;
 
 export type ComponentManipulationControlsProps = {
   readonly selectedPart: RobotPart | null;
@@ -59,13 +87,74 @@ export default function ComponentManipulationControls({
 }: ComponentManipulationControlsProps) {
   const [hoveredRing, setHoveredRing] = useState<"x" | "y" | "z" | null>(null);
 
+  // Clear hover state if rotation rings unmount (mode switch, deselect, or unmount)
+  useEffect(() => {
+    if (transformMode !== "rotate" || !selectedPart) {
+      setHoveredRing(null);
+      onHoverControlChange?.(false);
+    }
+  }, [transformMode, selectedPart, onHoverControlChange]);
+
+  useEffect(() => {
+    return () => {
+      onHoverControlChange?.(false);
+    };
+  }, [onHoverControlChange]);
+
+  // Shared GPU geometries & materials to avoid per-frame allocations during drags
+  const sharedResources = useMemo(() => {
+    const unitSphere = new SphereGeometry(1, 14, 14);
+    const unitTetherCylinder = new CylinderGeometry(0.007, 0.007, 1, 8);
+    const snapIdleMat = new MeshBasicMaterial({
+      color: "#38bdf8",
+      transparent: true,
+      opacity: 0.65,
+      depthTest: false,
+    });
+    const snapActiveMat = new MeshBasicMaterial({
+      color: "#fbbf24",
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false,
+    });
+    const hitRingMat = new MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      depthTest: false,
+    });
+    return {
+      unitSphere,
+      unitTetherCylinder,
+      snapIdleMat,
+      snapActiveMat,
+      hitRingMat,
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      sharedResources.unitSphere.dispose();
+      sharedResources.unitTetherCylinder.dispose();
+      sharedResources.snapIdleMat.dispose();
+      sharedResources.snapActiveMat.dispose();
+      sharedResources.hitRingMat.dispose();
+    };
+  }, [sharedResources]);
+
+  const partsById = useMemo(() => {
+    const map = new Map<string, RobotPart>();
+    for (const part of parts) {
+      map.set(part.id, part);
+    }
+    return map;
+  }, [parts]);
+
   if (!selectedPart) return null;
 
   const profile = resolveComponentPlacementProfile(selectedPart, connections);
   if (!profile.isMovable) return null;
 
-  const showSurfaceGuides =
-    transformMode === "translate" || isDragging;
+  const showSurfaceGuides = transformMode === "translate" || isDragging;
   const surfaces = showSurfaceGuides
     ? resolveChassisMountingSurfaces(foundation, chassisPart)
     : [];
@@ -79,20 +168,22 @@ export default function ComponentManipulationControls({
   const ringRadius = Math.max(0.28, maxExtent * 0.9);
   const haloRadius = Math.max(0.22, maxExtent * 0.72);
   const statusColor = liveEvaluation?.colorHex ?? "#22c55e";
+
   const collidingParts = (liveEvaluation?.collidingPartIds ?? [])
-    .map((id) => parts.find((p) => p.id === id))
+    .map((id) => partsById.get(id))
     .filter((p): p is RobotPart => Boolean(p));
 
-  const zUp = new Vector3(0, 0, 1);
-
   return (
-    <group>
+    <group renderOrder={10}>
       {/* Compatible vs restricted chassis mounting surfaces */}
       {surfaces.map((surface) => {
+        const normal = new Vector3(...surface.normal);
+        if (normal.lengthSq() < 1e-8) return null;
+        normal.normalize();
+
         const isActive = surface.id === activeSurfaceId;
         const isCompatible = profile.compatibleSurfaceIds.includes(surface.id);
-        const normal = new Vector3(...surface.normal).normalize();
-        const q = new Quaternion().setFromUnitVectors(zUp, normal);
+        const q = new Quaternion().setFromUnitVectors(Z_UP, normal);
         const euler = new Euler().setFromQuaternion(q, "XYZ");
         const offsetPos = new Vector3(...surface.center).addScaledVector(
           normal,
@@ -105,11 +196,7 @@ export default function ComponentManipulationControls({
           : isCompatible
             ? "#10b981"
             : "#ef4444";
-        const surfaceOpacity = isActive
-          ? 0.28
-          : isCompatible
-            ? 0.1
-            : 0.04;
+        const surfaceOpacity = isActive ? 0.28 : isCompatible ? 0.1 : 0.04;
 
         return (
           <mesh
@@ -126,7 +213,7 @@ export default function ComponentManipulationControls({
               transparent
               opacity={surfaceOpacity}
               depthWrite={false}
-              side={2}
+              side={DoubleSide}
             />
           </mesh>
         );
@@ -135,6 +222,7 @@ export default function ComponentManipulationControls({
       {/* Compatible mounting holes, zones, and interfaces */}
       {snapTargets.map((target) => {
         const isSnapped = target.id === snappedTargetId;
+        const radius = isSnapped ? 0.045 : 0.026;
         return (
           <mesh
             key={target.id}
@@ -143,15 +231,15 @@ export default function ComponentManipulationControls({
               target.mountPointPosition[1],
               target.mountPointPosition[2],
             ]}
+            scale={[radius, radius, radius]}
+            geometry={sharedResources.unitSphere}
+            material={
+              isSnapped
+                ? sharedResources.snapActiveMat
+                : sharedResources.snapIdleMat
+            }
             raycast={NO_RAYCAST}
-          >
-            <sphereGeometry args={[isSnapped ? 0.045 : 0.026, 12, 12]} />
-            <meshBasicMaterial
-              color={isSnapped ? "#fbbf24" : "#38bdf8"}
-              transparent
-              opacity={isSnapped ? 0.95 : 0.65}
-            />
-          </mesh>
+          />
         );
       })}
 
@@ -166,8 +254,9 @@ export default function ComponentManipulationControls({
             color={statusColor}
             transparent
             opacity={0.86}
-            side={2}
+            side={DoubleSide}
             depthWrite={false}
+            depthTest={false}
           />
         </mesh>
 
@@ -236,10 +325,7 @@ export default function ComponentManipulationControls({
           const mid = partVec.clone().addScaledVector(delta, 0.5);
           const quat =
             dist > 0.005
-              ? new Quaternion().setFromUnitVectors(
-                  new Vector3(0, 1, 0),
-                  delta.clone().normalize()
-                )
+              ? new Quaternion().setFromUnitVectors(Y_UP, delta.normalize())
               : new Quaternion();
           const euler = new Euler().setFromQuaternion(quat, "XYZ");
 
@@ -247,28 +333,32 @@ export default function ComponentManipulationControls({
             <group>
               <mesh
                 position={[mountVec.x, mountVec.y, mountVec.z]}
+                scale={[0.036, 0.036, 0.036]}
+                geometry={sharedResources.unitSphere}
                 raycast={NO_RAYCAST}
               >
-                <sphereGeometry args={[0.036, 16, 16]} />
                 <meshBasicMaterial
                   color={statusColor}
                   transparent
                   opacity={0.92}
+                  depthTest={false}
                 />
               </mesh>
               {dist > 0.01 && (
                 <mesh
                   position={[mid.x, mid.y, mid.z]}
                   rotation={[euler.x, euler.y, euler.z]}
+                  scale={[1, dist, 1]}
+                  geometry={sharedResources.unitTetherCylinder}
                   raycast={NO_RAYCAST}
                 >
-                  <cylinderGeometry args={[0.007, 0.007, dist, 8]} />
                   <meshBasicMaterial
                     color={statusColor}
                     transparent
                     opacity={
                       liveEvaluation.attachmentState === "floating" ? 0.9 : 0.65
                     }
+                    depthTest={false}
                   />
                 </mesh>
               )}
@@ -328,6 +418,7 @@ export default function ComponentManipulationControls({
             transparent
             opacity={0.78}
             depthWrite={false}
+            depthTest={false}
           />
         </mesh>
       )}
@@ -335,30 +426,13 @@ export default function ComponentManipulationControls({
       {/* Custom interactive X, Y, Z rotation rings around the selected component */}
       {transformMode === "rotate" && (
         <group position={selectedPart.position}>
-          {(
-            [
-              {
-                axis: "x" as const,
-                color: "#ef4444",
-                rot: [0, Math.PI / 2, 0] as [number, number, number],
-              },
-              {
-                axis: "y" as const,
-                color: "#22c55e",
-                rot: [Math.PI / 2, 0, 0] as [number, number, number],
-              },
-              {
-                axis: "z" as const,
-                color: "#3b82f6",
-                rot: [0, 0, 0] as [number, number, number],
-              },
-            ] as const
-          ).map((ring) => {
+          {ROTATION_RINGS.map((ring) => {
             const highlighted =
               activeRotationAxis === ring.axis || hoveredRing === ring.axis;
             return (
               <group key={ring.axis} rotation={ring.rot}>
                 <mesh
+                  material={sharedResources.hitRingMat}
                   onPointerOver={(e) => {
                     e.stopPropagation();
                     setHoveredRing(ring.axis);
@@ -375,7 +449,6 @@ export default function ComponentManipulationControls({
                   }}
                 >
                   <torusGeometry args={[ringRadius, 0.036, 10, 48]} />
-                  <meshBasicMaterial transparent opacity={0} depthWrite={false} />
                 </mesh>
 
                 <mesh raycast={NO_RAYCAST}>
@@ -386,6 +459,7 @@ export default function ComponentManipulationControls({
                     color={highlighted ? "#fde047" : ring.color}
                     transparent
                     opacity={highlighted ? 1 : 0.85}
+                    depthTest={false}
                   />
                 </mesh>
               </group>
