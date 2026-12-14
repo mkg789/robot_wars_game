@@ -1257,8 +1257,8 @@ describe("robot assembly store", () => {
     useRobotStore.getState().startNewBuild();
     useRobotStore.getState().selectWheelCatalogueItem("heavy-duty");
 
-    expect(useRobotStore.getState().selectedWheelDiameterCm).toBe(28);
-    expect(useRobotStore.getState().selectedWheelWidthCm).toBe(10);
+    expect(useRobotStore.getState().selectedWheelDiameterCm).toBe(8);
+    expect(useRobotStore.getState().selectedWheelWidthCm).toBe(3);
 
     useRobotStore.getState().confirmFoundation();
     useRobotStore.getState().selectMotorCatalogueItem("standard-dc");
@@ -1274,8 +1274,8 @@ describe("robot assembly store", () => {
       .getState()
       .parts.find((part) => part.type === "Wheel");
     expect(wheel?.wheelCatalogueId).toBe("heavy-duty");
-    expect(wheel?.wheelDiameter).toBe(0.28);
-    expect(wheel?.wheelWidth).toBe(0.1);
+    expect(wheel?.wheelDiameter).toBe(0.08);
+    expect(wheel?.wheelWidth).toBe(0.03);
   });
 
   it("updates custom dimensions and shaft alignment on only the selected wheel", () => {
@@ -1328,9 +1328,9 @@ describe("robot assembly store", () => {
     const updatedConnection = state.connections.find(
       (connection) => connection.childId === secondWheelId
     );
-    expect(firstWheel?.wheelDiameter).toBe(0.22);
-    expect(firstWheel?.wheelWidth).toBe(0.07);
-    expect(firstWheel?.size).toEqual([0.22, 0.07, 0.22]);
+    expect(firstWheel?.wheelDiameter).toBe(0.065);
+    expect(firstWheel?.wheelWidth).toBe(0.025);
+    expect(firstWheel?.size).toEqual([0.065, 0.025, 0.065]);
     expect(secondWheel?.wheelDiameter).toBe(0.34);
     expect(secondWheel?.wheelWidth).toBe(0.12);
     expect(secondWheel?.size).toEqual([0.34, 0.12, 0.34]);
@@ -1423,8 +1423,8 @@ describe("robot assembly store", () => {
 
     expect(replacedWheel?.id).toBe(originalConnection?.childId);
     expect(replacedWheel?.wheelCatalogueId).toBe("heavy-duty");
-    expect(replacedWheel?.wheelDiameter).toBe(0.28);
-    expect(replacedWheel?.wheelWidth).toBe(0.1);
+    expect(replacedWheel?.wheelDiameter).toBe(0.08);
+    expect(replacedWheel?.wheelWidth).toBe(0.03);
     expect(replacedConnection?.id).toBe(originalConnection?.id);
     expect(replacedConnection?.childId).toBe(replacedWheel?.id);
   });
@@ -1870,10 +1870,10 @@ describe("robot assembly store", () => {
       .getState()
       .parts.find((p) => p.type === "Wheel")!;
 
-    // Heavy duty catalogue: diameter = 0.28, width = 0.1
-    expect(initialWheel.wheelDiameter).toBe(0.28);
-    expect(initialWheel.wheelWidth).toBe(0.1);
-    expect(initialWheel.size).toEqual([0.28, 0.1, 0.28]);
+    // Heavy duty catalogue: diameter = 0.08, width = 0.03
+    expect(initialWheel.wheelDiameter).toBe(0.08);
+    expect(initialWheel.wheelWidth).toBe(0.03);
+    expect(initialWheel.size).toEqual([0.08, 0.03, 0.08]);
 
     // Update dimensions to custom draft
     store.updateSelectedWheelDimensions({

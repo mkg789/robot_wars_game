@@ -34,8 +34,15 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
     expect(batSpec.componentType).toBe("battery");
     expect(batSpec.batterySpec?.nominalVoltageV).toBe(7.4);
     expect(batSpec.batterySpec?.maxVoltageV).toBe(8.4);
-    expect(batSpec.unknownFields).toContain("internalResistanceOhm");
-    expect(batSpec.unknownFields).toContain("maxContinuousDischargeA");
+    expect(batSpec.batterySpec?.maxContinuousDischargeA).toBe(35);
+    expect(batSpec.unknownFields).toEqual([]);
+
+    // Unverified generic pack continues reporting unknown fields cleanly
+    const aaPackId = store.installElectricalCatalogueItem("elec-battery-pack-aa")!;
+    const aaPart = useRobotStore.getState().parts.find((p) => p.id === aaPackId)!;
+    const aaSpec = resolvePartElectricalSpec(aaPart)!;
+    expect(aaSpec.unknownFields).toContain("internalResistanceOhm");
+    expect(aaSpec.unknownFields).toContain("maxContinuousDischargeA");
 
     const ctrlSpec = resolvePartElectricalSpec(controller)!;
     expect(ctrlSpec.componentType).toBe("controller");
@@ -54,11 +61,24 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
     expect(espSpec.controllerSpec?.logicLevelV).toBe(3.3);
     expect(espSpec.controllerSpec?.communicationProtocols).toContain("can");
 
-    // Catalogue motor without winding ratings explicitly records unknown fields
+    // Verified catalogue motor exposes explicit datasheet ratings with empty unknownFields
     const motorSpec = resolvePartElectricalSpec(motor)!;
     expect(motorSpec.componentType).toBe("motor");
-    expect(motorSpec.unknownFields).toContain("nominalVoltageV");
-    expect(motorSpec.unknownFields).toContain("stallCurrentA");
+    expect(motorSpec.motorSpec?.nominalVoltageV).toBe(12.0);
+    expect(motorSpec.motorSpec?.ratedCurrentA).toBe(0.35);
+    expect(motorSpec.motorSpec?.stallCurrentA).toBe(2.4);
+    expect(motorSpec.unknownFields).toEqual([]);
+
+    // Custom unverified motor explicitly records unknown electrical fields
+    const customMotorSpec = resolvePartElectricalSpec({
+      ...motor,
+      motorCatalogueId: undefined,
+      engineeringSpec: undefined,
+      electricalSpec: undefined,
+      electrical: undefined,
+    })!;
+    expect(customMotorSpec.unknownFields).toContain("nominalVoltageV");
+    expect(customMotorSpec.unknownFields).toContain("stallCurrentA");
     expect(
       toElectricalProvenance(undefined).method
     ).toBe("unknown");
@@ -653,5 +673,166 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
     expect(useRobotStore.getState().undo()).toBe(true);
     expect(useRobotStore.getState().parts.some((p) => p.id === driverId)).toBe(true);
     expect(useRobotStore.getState().electricalConnections).toHaveLength(2);
+  });
+
+  it("enforces minimum voltage, continuous current, and motor stall current supply requirements with actionable diagnostics", () => {
+    const store = useRobotStore.getState();
+    store.confirmFoundation();
+
+    // 1. Undervoltage check: 5V buck converter supplying 12V JGA25-370 motor (minVoltageV = 6.0V)
+    const buckId = store.installElectricalCatalogueItem("elec-buck-5v")!;
+    store.selectMountZone("front-left");
+    store.selectMotorCatalogueItem("standard-dc");
+    store.placeMotor();
+
+    const state1 = useRobotStore.getState();
+    const buckPart = state1.parts.find((p) => p.id === buckId)!;
+    const jgaMotor = state1.parts.find((p) => p.type === "Motor")!;
+    const buckSpec = resolvePartElectricalSpec(buckPart)!;
+    const jgaSpec = resolvePartElectricalSpec(jgaMotor)!;
+
+    const uvEval = evaluateElectricalCompatibility({
+      sourceComponent: buckSpec,
+      sourceInterface: buckSpec.interfaces.find((i) => i.interfaceId === "elec-buck-5v-pwr-out")!,
+      targetComponent: jgaSpec,
+      targetInterface: jgaSpec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
+      connectionType: "power",
+    });
+    expect(uvEval.status).toBe("incompatible");
+    const uvCheck = uvEval.checks.find((c) => c.id === "voltage-undervoltage");
+    expect(uvCheck?.status).toBe("error");
+    expect(uvCheck?.message).toContain("6.0V");
+
+    // 2. Continuous & peak/stall current check: L298N (2.0A cont / 3.0A peak) driving RS-550 (2.8A rated / 28.0A stall)
+    const l298nId = store.installElectricalCatalogueItem("elec-l298n-hbridge")!;
+    store.selectMountZone("front-right");
+    store.selectMotorCatalogueItem("rs-550-gearmotor");
+    store.placeMotor();
+
+    const state2 = useRobotStore.getState();
+    const l298nPart = state2.parts.find((p) => p.id === l298nId)!;
+    const rs550Motor = state2.parts.find((p) => p.motorCatalogueId === "rs-550-gearmotor")!;
+    const l298nSpec = resolvePartElectricalSpec(l298nPart)!;
+    const rs550Spec = resolvePartElectricalSpec(rs550Motor)!;
+
+    const l298OutIface = l298nSpec.interfaces.find((i) => i.interfaceId === "l298n-motor-out")!;
+    const overloadEval = evaluateElectricalCompatibility({
+      sourceComponent: l298nSpec,
+      sourceInterface: {
+        ...l298OutIface,
+        voltageSpec: { minV: 7.4, nominalV: 11.1, maxV: 12.6 },
+      },
+      targetComponent: rs550Spec,
+      targetInterface: rs550Spec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
+      connectionType: "power",
+    });
+    expect(overloadEval.status).toBe("compatible-with-warnings");
+    const currentChecks = overloadEval.checks.filter((c) => c.id === "current-overload");
+    expect(currentChecks.length).toBe(2);
+    expect(currentChecks.some((c) => c.message.includes("2.80A continuous"))).toBe(true);
+    expect(currentChecks.some((c) => c.message.includes("28.00A peak/stall"))).toBe(true);
+
+    // 3. Peak-only stall check: TB6612 (1.2A cont / 3.2A peak) vs 37D (0.85A rated / 5.2A stall)
+    const tb6612Id = store.installElectricalCatalogueItem("elec-tb6612-dual-dc")!;
+    store.selectMountZone("rear-left");
+    store.selectMotorCatalogueItem("high-torque-dc");
+    store.placeMotor();
+
+    const state3 = useRobotStore.getState();
+    const tbSpec = resolvePartElectricalSpec(state3.parts.find((p) => p.id === tb6612Id)!)!;
+    const m37dSpec = resolvePartElectricalSpec(
+      state3.parts.find((p) => p.motorCatalogueId === "high-torque-dc")!
+    )!;
+
+    const tbOutIface = tbSpec.interfaces.find((i) => i.interfaceId === "tb6612-motor-out")!;
+    const stallOnlyEval = evaluateElectricalCompatibility({
+      sourceComponent: tbSpec,
+      sourceInterface: {
+        ...tbOutIface,
+        voltageSpec: { minV: 7.4, nominalV: 11.1, maxV: 12.6 },
+      },
+      targetComponent: m37dSpec,
+      targetInterface: m37dSpec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
+      connectionType: "power",
+    });
+    expect(stallOnlyEval.status).toBe("compatible-with-warnings");
+    const stallChecks = stallOnlyEval.checks.filter((c) => c.id === "current-overload");
+    expect(stallChecks).toHaveLength(1);
+    expect(stallChecks[0].message).toContain("5.20A peak/stall");
+
+    // 4. Properly sized driver: BTS7960 (20A cont / 43A peak) passes RS-550 cleanly with 3S LiPo
+    const btsId = store.installElectricalCatalogueItem("elec-bts7960-driver")!;
+    store.installBattery("standard-lipo");
+    const state4 = useRobotStore.getState();
+    const bat4 = state4.parts.find((p) => p.type === "Battery")!;
+    const btsSpec = resolvePartElectricalSpec(state4.parts.find((p) => p.id === btsId)!)!;
+    const btsOutIface = btsSpec.interfaces.find((i) => i.interfaceId === "bts7960-motor-out")!;
+    const rsPassEval = evaluateElectricalCompatibility({
+      sourceComponent: btsSpec,
+      sourceInterface: {
+        ...btsOutIface,
+        voltageSpec: { minV: 9.0, nominalV: 11.1, maxV: 12.6 },
+      },
+      targetComponent: rs550Spec,
+      targetInterface: rs550Spec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
+      connectionType: "power",
+    });
+    expect(rsPassEval.status).toBe("compatible");
+
+    // 5. validateElectricalAssembly surfaces both undervoltage and current limit diagnostics
+    const validationReport = validateElectricalAssembly({
+      parts: state4.parts,
+      electricalConnections: [
+        {
+          id: "conn-uv",
+          sourcePartId: buckId,
+          sourceInterfaceId: "elec-buck-5v-pwr-out",
+          targetPartId: jgaMotor.id,
+          targetInterfaceId: "motor-drive-input",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        },
+        {
+          id: "conn-lipo-bts",
+          sourcePartId: bat4.id,
+          sourceInterfaceId: "bat-power-out",
+          targetPartId: btsId,
+          targetInterfaceId: "bts7960-vm-in",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        },
+        {
+          id: "conn-lipo-l298",
+          sourcePartId: bat4.id,
+          sourceInterfaceId: "bat-power-out",
+          targetPartId: l298nId,
+          targetInterfaceId: "l298n-vm-in",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        },
+        {
+          id: "conn-l298-rs550",
+          sourcePartId: l298nId,
+          sourceInterfaceId: "l298n-motor-out",
+          targetPartId: rs550Motor.id,
+          targetInterfaceId: "motor-drive-input",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        },
+      ],
+    });
+    expect(validationReport.isValid).toBe(false);
+    expect(
+      validationReport.diagnostics.some(
+        (d) => d.code === "voltage-mismatch" && d.reason.includes("6.0V")
+      )
+    ).toBe(true);
+    expect(
+      validationReport.diagnostics.some(
+        (d) =>
+          d.code === "current-limit-exceeded" &&
+          (d.reason.includes("2.80A") || d.reason.includes("28.00A") || d.reason.includes("28.0A"))
+      )
+    ).toBe(true);
   });
 });

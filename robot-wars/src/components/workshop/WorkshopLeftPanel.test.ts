@@ -26,7 +26,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
   it("filters modules by name, ID, legacyIds, voltage, protocol, and Library origin", () => {
     const groups = getHardwareCategoryGroups();
     const allModules = groups.flatMap((g) => g.items);
-    expect(allModules).toHaveLength(56);
+    expect(allModules).toHaveLength(61);
 
     const tof = hardwareRegistry.get("elec-vl53l0x-tof")!;
     const l298n = hardwareRegistry.get("elec-l298n-hbridge")!;
@@ -259,7 +259,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     );
 
     expect(panelHtml).toContain("Guided Steps");
-    expect(panelHtml).toContain("All Hardware (56)");
+    expect(panelHtml).toContain("All Hardware (61)");
     expect(panelHtml).toContain("POWER &amp; BATTERY CATALOGUE (11)");
     expect(panelHtml).toContain("DC-DC Buck Converter (5V 3A)");
     expect(panelHtml).toContain("4×AA NiMH Battery Pack (4.8V)");

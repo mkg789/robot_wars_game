@@ -1,7 +1,7 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
 import { datasheetProv, makeControllerItem } from "../../../../shared/electricalBuilders";
 
-const DIMENSIONS = { length: 0.069, width: 0.054, height: 0.015 } as const;
+const DIMENSIONS = { length: 0.069, width: 0.053, height: 0.014 } as const;
 const MASS_KG = 0.025;
 const COLOR = "#177e89";
 const DATASHEET_URL =
@@ -16,6 +16,7 @@ const electricalCatalogueItem = makeControllerItem({
   logicV: 5.0,
   vinMinV: 7.0,
   vinMaxV: 12.0,
+  idleCurrentA: 0.05,
   maxRailA: 0.5,
   pwmCount: 6,
   adcCount: 6,
@@ -63,6 +64,7 @@ export const arduinoUnoSpecs: HardwareComponentSpecs = {
         minV: 7.0,
         maxV: 12.0,
       },
+      idleCurrentA: 0.05,
       maxLogicRailCurrentA: 0.5,
       provenance: {
         method: "datasheet",

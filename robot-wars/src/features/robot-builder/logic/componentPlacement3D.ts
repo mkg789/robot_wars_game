@@ -11,6 +11,8 @@ import {
   getFoundationTopSurfaceOffsetFromChassisTopM,
   getFoundationTopSurfaceWorldY,
   getPartBoxExtents,
+  getRawPartBoxExtents,
+  resolveFoundationRideHeightM,
 } from "./geometryAdapters";
 import {
   evaluateComponentAttachmentCompatibility,
@@ -68,6 +70,7 @@ export type MotorDragSession = ComponentDragSession;
 
 export interface ComponentPlacementProfile {
   readonly isMovable: boolean;
+  readonly isRotatable: boolean;
   readonly roleLabel: string;
   readonly compatibleSurfaceIds: readonly string[];
   readonly restrictedSurfaceIds: readonly string[];
@@ -192,6 +195,18 @@ export function resolveComponentPlacementProfile(
   part: RobotPart,
   connections: readonly RobotConnection[] = []
 ): ComponentPlacementProfile {
+  if (part.id === "foundation-chassis" && Boolean(part.meshAssetId)) {
+    return {
+      isMovable: false,
+      isRotatable: true,
+      roleLabel: "Imported STL Foundation",
+      compatibleSurfaceIds: [],
+      restrictedSurfaceIds: ALL_SURFACE_IDS,
+      restrictionHint:
+        "Primary foundation position is fixed as the robot datum; rotation is editable.",
+    };
+  }
+
   if (
     part.id === "foundation-chassis" ||
     part.id === "foundation-top-plate" ||
@@ -200,6 +215,7 @@ export function resolveComponentPlacementProfile(
   ) {
     return {
       isMovable: false,
+      isRotatable: false,
       roleLabel: "Fixed Structural Foundation",
       compatibleSurfaceIds: [],
       restrictedSurfaceIds: ALL_SURFACE_IDS,
@@ -216,6 +232,7 @@ export function resolveComponentPlacementProfile(
   if (attachedToMotorShaft) {
     return {
       isMovable: false,
+      isRotatable: false,
       roleLabel: "Motor-Driven Wheel Assembly",
       compatibleSurfaceIds: [],
       restrictedSurfaceIds: ALL_SURFACE_IDS,
@@ -227,6 +244,7 @@ export function resolveComponentPlacementProfile(
   if (part.type === "Battery" || part.type === "Controller" || part.electricalCatalogueId) {
     return {
       isMovable: true,
+      isRotatable: true,
       roleLabel:
         part.type === "Battery"
           ? "Battery Pack"
@@ -243,6 +261,7 @@ export function resolveComponentPlacementProfile(
   if (part.type === "Front Bumper") {
     return {
       isMovable: true,
+      isRotatable: true,
       roleLabel: "Perimeter Bumper / Impact Shield",
       compatibleSurfaceIds: PERIMETER_SURFACE_IDS,
       restrictedSurfaceIds: TOP_BOTTOM_SURFACES,
@@ -254,6 +273,7 @@ export function resolveComponentPlacementProfile(
   if (part.type === "Motor") {
     return {
       isMovable: true,
+      isRotatable: true,
       roleLabel: "Drive / Actuator Motor",
       compatibleSurfaceIds: ALL_SURFACE_IDS,
       restrictedSurfaceIds: [],
@@ -262,6 +282,7 @@ export function resolveComponentPlacementProfile(
 
   return {
     isMovable: true,
+    isRotatable: true,
     roleLabel: part.type,
     compatibleSurfaceIds: ALL_SURFACE_IDS,
     restrictedSurfaceIds: [],
@@ -308,9 +329,13 @@ export function resolveChassisMountingSurfaces(
   const rot = new Euler(...(chassisPart?.rotation ?? [0, 0, 0]), "XYZ");
   const qChassis = new Quaternion().setFromEuler(rot);
 
-  const halfL = foundation.length * 0.5;
-  const halfH = foundation.height * 0.5;
-  const halfW = foundation.width * 0.5;
+  const [effL, effH, effW] =
+    foundation.mode === "imported" && chassisPart
+      ? getPartBoxExtents(chassisPart)
+      : [foundation.length, foundation.height, foundation.width];
+  const halfL = effL * 0.5;
+  const halfH = effH * 0.5;
+  const halfW = effW * 0.5;
   const topY =
     halfH + getFoundationTopSurfaceOffsetFromChassisTopM(foundation);
   const topHalfU = foundation.includeTopPlate ? halfL * 0.82 : halfL;
@@ -432,6 +457,65 @@ export function resolveChassisMountingSurfaces(
       halfSpanV: face.halfV,
     };
   });
+}
+
+export function computeRotatedBoxHalfExtents(
+  extents: readonly [number, number, number],
+  rotation: readonly [number, number, number]
+): [number, number, number] {
+  const hx = extents[0] * 0.5;
+  const hy = extents[1] * 0.5;
+  const hz = extents[2] * 0.5;
+  const [rx, ry, rz] = rotation;
+
+  const cx = Math.cos(rx);
+  const sx = Math.sin(rx);
+  const cy = Math.cos(ry);
+  const sy = Math.sin(ry);
+  const cz = Math.cos(rz);
+  const sz = Math.sin(rz);
+
+  const ae = cx * cz;
+  const af = cx * sz;
+  const be = sx * cz;
+  const bf = sx * sz;
+
+  const r00 = cy * cz;
+  const r01 = -cy * sz;
+  const r02 = sy;
+  const r10 = af + be * sy;
+  const r11 = ae - bf * sy;
+  const r12 = -sx * cy;
+  const r20 = bf - ae * sy;
+  const r21 = be + af * sy;
+  const r22 = cx * cy;
+
+  return [
+    Math.abs(r00) * hx + Math.abs(r01) * hy + Math.abs(r02) * hz,
+    Math.abs(r10) * hx + Math.abs(r11) * hy + Math.abs(r12) * hz,
+    Math.abs(r20) * hx + Math.abs(r21) * hy + Math.abs(r22) * hz,
+  ];
+}
+
+/**
+ * Computes the ground-seated position for an imported STL foundation-chassis after rotation
+ * so its rotated bounding box bottom rests cleanly on the floor (or configured ride height).
+ */
+export function resolveImportedFoundationSeatedPosition(
+  part: RobotPart,
+  rotation: readonly [number, number, number],
+  foundation: FoundationConfig | null,
+  basePosition: readonly [number, number, number] = part.position
+): [number, number, number] {
+  const extents = getRawPartBoxExtents(part);
+  const [, rotatedHalfY] = computeRotatedBoxHalfExtents(extents, rotation);
+  const rideHeightM = resolveFoundationRideHeightM(foundation);
+  const offsetY = part.meshTransform?.positionOffset?.[1] ?? 0;
+  const seatedY = Math.max(
+    rotatedHalfY,
+    rideHeightM + rotatedHalfY + offsetY
+  );
+  return [basePosition[0], seatedY, basePosition[2]];
 }
 
 /**
@@ -756,8 +840,35 @@ export function beginComponentDragSession(params: {
   };
 }
 
+function isUprightElectronicsComponent(part: RobotPart): boolean {
+  if (
+    part.type === "Battery" ||
+    part.type === "Controller" ||
+    part.type === "Sensor" ||
+    part.type === "Motor Driver" ||
+    part.type === "Power Module" ||
+    part.type === "Communication Module"
+  ) {
+    return true;
+  }
+  if (part.type === "Motor" || part.type === "Wheel") {
+    return false;
+  }
+  return Boolean(
+    part.batteryCatalogueId ||
+      part.controllerCatalogueId ||
+      part.sensorCatalogueId ||
+      part.motorDriverCatalogueId ||
+      part.powerModuleCatalogueId ||
+      part.communicationCatalogueId ||
+      part.electricalCatalogueId ||
+      part.electricalSpec
+  );
+}
+
 /**
  * Projects a 3D pointer ray into an exact world position for any dragged component,
+ * keeping upright orientation for electronics on horizontal surfaces,
  * preserving grab offsets and maintaining C0 continuity across surface <-> free-space boundaries.
  */
 export function projectCursorToComponentPosition(params: {
@@ -771,6 +882,7 @@ export function projectCursorToComponentPosition(params: {
   readonly snapEnabled: boolean;
 }): {
   readonly position: [number, number, number];
+  readonly rotation?: [number, number, number];
   readonly activeSurfaceId?: string;
   readonly snappedTargetId?: string;
   readonly nextSession: ComponentDragSession;
@@ -828,6 +940,7 @@ export function projectCursorToComponentPosition(params: {
   const surfaces = resolveChassisMountingSurfaces(foundation, chassisPart);
   const surfaceHit = findBestCursorSurfaceHit(ray, surfaces);
   let targetPos: Vector3;
+  let nextRotation: [number, number, number] | undefined;
   let activeSurfaceId: string | undefined;
   let nextFallbackNormal = session.lastFallbackNormal ?? session.planeNormal;
   let nextFallbackHitPoint = session.lastFallbackHitPoint ?? session.planeAnchor;
@@ -835,8 +948,19 @@ export function projectCursorToComponentPosition(params: {
 
   if (surfaceHit) {
     activeSurfaceId = surfaceHit.surface.id;
+    const isHorizontalTopSurface = surfaceHit.surface.normal[1] > 0.9;
+    const effectivePartForStandOff =
+      isHorizontalTopSurface && isUprightElectronicsComponent(part)
+        ? (() => {
+            nextRotation = [0, session.baselineRotation[1], 0];
+            return { ...part, rotation: nextRotation };
+          })()
+        : part;
     const isInitialSurface = surfaceHit.surface.id === session.initialSurfaceId;
-    const standOff = getPartSurfaceStandOff(part, surfaceHit.surface.normal);
+    const standOff = getPartSurfaceStandOff(
+      effectivePartForStandOff,
+      surfaceHit.surface.normal
+    );
     const effectiveStandOff = isInitialSurface
       ? standOff + session.grabPerpDelta
       : standOff;
@@ -923,6 +1047,7 @@ export function projectCursorToComponentPosition(params: {
     if (nearestTarget) {
       return {
         position: [...nearestTarget.target.position],
+        ...(nextRotation ? { rotation: nextRotation } : {}),
         activeSurfaceId: nearestTarget.target.surfaceId,
         snappedTargetId: nearestTarget.target.id,
         nextSession: {
@@ -935,6 +1060,7 @@ export function projectCursorToComponentPosition(params: {
 
   return {
     position: [targetPos.x, targetPos.y, targetPos.z],
+    ...(nextRotation ? { rotation: nextRotation } : {}),
     activeSurfaceId,
     nextSession,
   };
@@ -949,14 +1075,37 @@ export function computeRingRotationAngleRad(params: {
   readonly axis: "x" | "y" | "z";
   readonly rayOrigin: readonly [number, number, number];
   readonly rayDirection: readonly [number, number, number];
+  readonly ringOrientation?: readonly [number, number, number];
 }): number | null {
-  const { center, axis, rayOrigin, rayDirection } = params;
-  const normal =
+  const { center, axis, rayOrigin, rayDirection, ringOrientation } = params;
+  const qRing = ringOrientation
+    ? new Quaternion().setFromEuler(
+        new Euler(ringOrientation[0], ringOrientation[1], ringOrientation[2], "XYZ")
+      )
+    : null;
+  const localNormal =
     axis === "x"
       ? new Vector3(1, 0, 0)
       : axis === "y"
         ? new Vector3(0, 1, 0)
         : new Vector3(0, 0, 1);
+  const localRefU =
+    axis === "x"
+      ? new Vector3(0, 1, 0)
+      : axis === "y"
+        ? new Vector3(0, 0, 1)
+        : new Vector3(1, 0, 0);
+  const localRefV =
+    axis === "x"
+      ? new Vector3(0, 0, 1)
+      : axis === "y"
+        ? new Vector3(1, 0, 0)
+        : new Vector3(0, 1, 0);
+
+  const normal = qRing ? localNormal.applyQuaternion(qRing).normalize() : localNormal;
+  const refU = qRing ? localRefU.applyQuaternion(qRing).normalize() : localRefU;
+  const refV = qRing ? localRefV.applyQuaternion(qRing).normalize() : localRefV;
+
   const centerVec = new Vector3(...center);
   const ray = new Ray(
     new Vector3(...rayOrigin),
@@ -976,9 +1125,7 @@ export function computeRingRotationAngleRad(params: {
   const rel = hit.sub(centerVec);
   if (rel.lengthSq() < 1e-8) return null;
 
-  if (axis === "x") return Math.atan2(rel.z, rel.y);
-  if (axis === "y") return Math.atan2(rel.x, rel.z);
-  return Math.atan2(rel.y, rel.x);
+  return Math.atan2(rel.dot(refV), rel.dot(refU));
 }
 
 /**
@@ -991,6 +1138,7 @@ export function applyRingRotationDelta(params: {
   readonly deltaAngleRad: number;
   readonly snapEnabled: boolean;
   readonly snapStepRad?: number;
+  readonly intrinsic?: boolean;
 }): [number, number, number] {
   const {
     baseRotation,
@@ -998,6 +1146,7 @@ export function applyRingRotationDelta(params: {
     deltaAngleRad,
     snapEnabled,
     snapStepRad = Math.PI / 12,
+    intrinsic = false,
   } = params;
   const effectiveDelta = snapEnabled
     ? Math.round(deltaAngleRad / snapStepRad) * snapStepRad
@@ -1012,7 +1161,7 @@ export function applyRingRotationDelta(params: {
     new Euler(baseRotation[0], baseRotation[1], baseRotation[2], "XYZ")
   );
   const qDelta = new Quaternion().setFromAxisAngle(axisVec, effectiveDelta);
-  const qNext = qDelta.multiply(qBase);
+  const qNext = intrinsic ? qBase.multiply(qDelta) : qDelta.multiply(qBase);
   const nextEuler = new Euler().setFromQuaternion(qNext, "XYZ");
   return [nextEuler.x, nextEuler.y, nextEuler.z];
 }
@@ -1032,6 +1181,24 @@ export function resolveResetPartTransform(params: {
   readonly relativeRotation?: [number, number, number];
 } {
   const { part, connections, parts, foundation } = params;
+
+  if (part.id === "foundation-chassis" && Boolean(part.meshAssetId)) {
+    const resetRotation: [number, number, number] = [0, 0, 0];
+    const basePos: [number, number, number] = [
+      part.meshTransform?.positionOffset?.[0] ?? 0,
+      part.position[1],
+      part.meshTransform?.positionOffset?.[2] ?? 0,
+    ];
+    return {
+      position: resolveImportedFoundationSeatedPosition(
+        part,
+        resetRotation,
+        foundation,
+        basePos
+      ),
+      rotation: resetRotation,
+    };
+  }
 
   if (part.type === "Motor" && part.mountingZoneId && foundation) {
     const zone = generateMotorMountZones(foundation).find(
@@ -1280,6 +1447,45 @@ export function evaluateLiveComponentPlacement(params: {
 
   const chassisPart = parts.find((p) => p.id === "foundation-chassis");
   const profile = resolveComponentPlacementProfile(part, connections);
+
+  // Ground clearance hard physical check (accounting for rotated extents)
+  const groundDatum = calculateGroundDatum([...parts]);
+  const floorY =
+    groundDatum.validity === "valid"
+      ? Math.min(0, groundDatum.groundDatumY)
+      : 0;
+  const [, rotatedHalfH] = computeRotatedBoxHalfExtents(
+    getPartBoxExtents(part),
+    part.rotation ?? [0, 0, 0]
+  );
+
+  if (part.id === "foundation-chassis" && Boolean(part.meshAssetId)) {
+    if (part.position[1] - rotatedHalfH < floorY - 0.008) {
+      const msg = `${part.name} extends below ground plane (Y = ${floorY.toFixed(2)} m). Raise Y or adjust orientation.`;
+      return {
+        status: "error",
+        attachmentState: "mounted",
+        statusLabel: "INVALID",
+        hardBlocked: true,
+        hardBlockReason: msg,
+        colorHex: "#ef4444",
+        summary: msg,
+        issues: [msg],
+        collidingPartIds: [],
+      };
+    }
+    return {
+      status: "valid",
+      attachmentState: "mounted",
+      statusLabel: "VALID",
+      hardBlocked: false,
+      colorHex: "#22c55e",
+      summary: "Foundation orientation valid.",
+      issues: [],
+      collidingPartIds: [],
+    };
+  }
+
   if (
     activeSurfaceId &&
     profile.restrictedSurfaceIds.includes(activeSurfaceId)
@@ -1374,13 +1580,7 @@ export function evaluateLiveComponentPlacement(params: {
   }
 
   // Ground clearance hard physical check
-  const groundDatum = calculateGroundDatum([...parts]);
-  const floorY =
-    groundDatum.validity === "valid"
-      ? Math.min(0, groundDatum.groundDatumY)
-      : 0;
-  const partHalfH = getEffectiveContactHalfExtents(part)[1];
-  if (part.position[1] - partHalfH < floorY - 0.008) {
+  if (part.position[1] - rotatedHalfH < floorY - 0.008) {
     const msg = `${part.name} extends below ground plane (Y = ${floorY.toFixed(2)} m). Raise Y or mount higher.`;
     hasError = true;
     hardBlocked = true;

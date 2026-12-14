@@ -767,11 +767,11 @@ export function analyzePowerDistribution(params: {
           severity: "warning",
           code: "voltage-mismatch",
           title: `Supply voltage below ${drvPart.name} minimum`,
-          reason: `Upstream supply (${drvInEnv.maxV.toFixed(1)}V) is below ${drvPart.name} minimum operating voltage (${drvInMinV.toFixed(1)}V).`,
+          reason: `Upstream supply (${drvInEnv.maxV.toFixed(1)}V) is below ${drvPart.name} minimum operating voltage (${drvInMinV.toFixed(1)}V); supply >= ${drvInMinV.toFixed(1)}V required.`,
           partId: drvPartId,
           interfaceId: drvInIface?.interfaceId,
           conditionEvaluated: "Validated Battery -> ESC minimum operating voltage.",
-          correctiveAction: `Select a higher cell-count battery or lower-voltage motor driver.`,
+          correctiveAction: `Provide a supply >= ${drvInMinV.toFixed(1)}V (higher cell-count battery or boost converter).`,
           provenance: drvSpec.provenance,
         });
       }
@@ -809,16 +809,17 @@ export function analyzePowerDistribution(params: {
             severity: "warning",
             code: "current-limit-exceeded",
             title: `${drvPart.name} undersized for ${motorPart.name} stall current`,
-            reason: `${motorPart.name} stall draw (${motorStallA.toFixed(1)}A) exceeds ${drvPart.name} ${driverBurstA !== undefined ? "burst" : "continuous"} limit (${effectiveEscCeilingA.toFixed(1)}A).`,
+            reason: `${motorPart.name} stall draw (${motorStallA.toFixed(1)}A) exceeds ${drvPart.name} ${driverBurstA !== undefined ? "burst" : "continuous"} limit (${effectiveEscCeilingA.toFixed(1)}A); minimum ${motorStallA.toFixed(1)}A peak/stall capacity required.`,
             partId: drvPartId,
             relatedPartId: motorPart.id,
             interfaceId: outIf.interfaceId,
             connectionId: conn.id,
             conditionEvaluated: "Checked ESC burst/continuous rating > motor peak/stall current.",
-            correctiveAction: `Upgrade ${drvPart.name} to an ESC rated above ${motorStallA.toFixed(1)}A or add current limiting.`,
+            correctiveAction: `Upgrade ${drvPart.name} to a driver rated for at least ${motorStallA.toFixed(1)}A peak/stall current or add current limiting.`,
             provenance: drvSpec.provenance,
           });
-        } else if (
+        }
+        if (
           driverContA !== undefined &&
           motorRatedA !== undefined &&
           motorRatedA > driverContA + 0.05
@@ -828,13 +829,13 @@ export function analyzePowerDistribution(params: {
             severity: "warning",
             code: "current-limit-exceeded",
             title: `${motorPart.name} rated current exceeds ${drvPart.name} continuous limit`,
-            reason: `${motorPart.name} continuous current (${motorRatedA.toFixed(1)}A) exceeds ${drvPart.name} continuous channel limit (${driverContA.toFixed(1)}A), risking thermal derating.`,
+            reason: `${motorPart.name} continuous current (${motorRatedA.toFixed(1)}A) exceeds ${drvPart.name} continuous channel limit (${driverContA.toFixed(1)}A); minimum ${motorRatedA.toFixed(1)}A continuous required.`,
             partId: drvPartId,
             relatedPartId: motorPart.id,
             interfaceId: outIf.interfaceId,
             connectionId: conn.id,
             conditionEvaluated: "Checked ESC continuous channel rating >= motor continuous current.",
-            correctiveAction: `Upgrade ${drvPart.name} continuous rating or reduce sustained drive load.`,
+            correctiveAction: `Upgrade ${drvPart.name} to at least ${motorRatedA.toFixed(1)}A continuous per channel or reduce sustained drive load.`,
             provenance: drvSpec.provenance,
           });
         }

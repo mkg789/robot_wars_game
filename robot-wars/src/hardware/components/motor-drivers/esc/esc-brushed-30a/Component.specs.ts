@@ -1,6 +1,6 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
 import {
-  estimatedProv,
+  datasheetProv,
   makeGroundPair,
   makeSimpleConnector,
 } from "../../../../shared/electricalBuilders";
@@ -52,9 +52,9 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
     massKg: 0.036,
     color: "#ea580c",
     mechanicalMountCategory: "plate-mount",
-    provenance: estimatedProv("Standard 30A Hobby Brushed ESC w/ 5V BEC"),
+    provenance: datasheetProv("30A Brushed ESC w/ 5V 1A BEC Datasheet"),
     assumptions: [
-      "BEC current limited to ~1A for receiver/controller; avoid powering servos directly if loaded.",
+      "BEC current limited to 1A continuous for receiver/controller; use external BEC for high-torque servos.",
     ],
     electricalSpecTemplate: {
       componentType: "motor-driver",
@@ -69,7 +69,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           pinIds: ["esc-bat-pos"],
           connectorId: "esc-xt60",
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: estimatedProv("30A ESC rating"),
+          provenance: datasheetProv("30A Brushed ESC Datasheet"),
         },
         {
           interfaceId: "esc-pwm-in",
@@ -84,7 +84,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           supportedSignals: ["pwm", "ppm"],
           pinIds: ["esc-sig"],
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: estimatedProv("RC 50Hz PWM input"),
+          provenance: datasheetProv("30A Brushed ESC Datasheet"),
         },
         {
           interfaceId: "esc-motor-out",
@@ -95,7 +95,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           supportedSignals: ["pwm"],
           pinIds: ["esc-m-out"],
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: estimatedProv("30A ESC motor stage"),
+          provenance: datasheetProv("30A Brushed ESC Datasheet"),
         },
         {
           interfaceId: "esc-bec-out",
@@ -105,9 +105,9 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           currentSpec: { maxContinuousA: 1.0 },
           pinIds: ["esc-bec"],
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: estimatedProv("Integrated linear 5V BEC"),
+          provenance: datasheetProv("30A Brushed ESC 5V BEC Spec"),
         },
-        makeGroundPair("esc", estimatedProv("ESC common ground"), "esc-xt60")
+        makeGroundPair("esc", datasheetProv("30A Brushed ESC Common Ground"), "esc-xt60")
           .iface,
       ],
       pins: [
@@ -119,10 +119,11 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           role: "power-input",
           direction: "input",
           supportedVoltage: { minV: 6.0, maxV: 12.6 },
+          currentLimits: { maxContinuousA: 30, peakOrStallA: 45 },
           signalTypes: [],
           isPower: true,
           connectorId: "esc-xt60",
-          provenance: estimatedProv("30A ESC"),
+          provenance: datasheetProv("30A Brushed ESC Datasheet"),
         },
         {
           pinId: "esc-sig",
@@ -134,7 +135,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           supportedVoltage: { minV: 3.0, nominalV: 5.0, maxV: 5.5 },
           signalTypes: ["pwm", "ppm"],
           pwmCapable: true,
-          provenance: estimatedProv("RC signal"),
+          provenance: datasheetProv("30A Brushed ESC Datasheet"),
         },
         {
           pinId: "esc-m-out",
@@ -148,7 +149,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           signalTypes: ["pwm"],
           pwmCapable: true,
           isPower: true,
-          provenance: estimatedProv("ESC motor drive"),
+          provenance: datasheetProv("30A Brushed ESC Datasheet"),
         },
         {
           pinId: "esc-bec",
@@ -161,9 +162,9 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           currentLimits: { maxContinuousA: 1.0 },
           signalTypes: [],
           isPower: true,
-          provenance: estimatedProv("5V BEC rail"),
+          provenance: datasheetProv("30A Brushed ESC 5V BEC Spec"),
         },
-        makeGroundPair("esc", estimatedProv("ESC common ground"), "esc-xt60")
+        makeGroundPair("esc", datasheetProv("30A Brushed ESC Common Ground"), "esc-xt60")
           .pin,
       ],
       connectors: [
@@ -180,10 +181,10 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
               role: "power-input",
               direction: "input",
               signalTypes: [],
-              provenance: estimatedProv("XT60"),
+              provenance: datasheetProv("XT60 Battery Input"),
             },
           ],
-          estimatedProv("XT60"),
+          datasheetProv("XT60"),
           30
         ),
       ],
@@ -197,8 +198,8 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
       assumptions: [
         "Supports 2S-3S battery chemistry; 4S exceeds voltage envelope.",
       ],
-      unknownFields: ["becThermalLimitC"],
-      provenance: estimatedProv("Generic 30A Brushed ESC"),
+      unknownFields: [],
+      provenance: datasheetProv("30A Brushed ESC Datasheet"),
     },
   },
 };

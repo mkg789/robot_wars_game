@@ -50,6 +50,7 @@ export const l3gd20GyroSpecs: HardwareComponentSpecs = {
       nominalVoltageV: 3.3,
       minVoltageV: 2.4,
       maxVoltageV: 3.6,
+      continuousCurrentA: 0.005,
     },
     simulationKind: "gyroscope",
   },

@@ -9,6 +9,7 @@ import {
   hardwareRegistry,
 } from "../../hardware";
 import {
+  buildCustomCollisionConfig,
   generateMotorMountZones,
   getMotorShaftMountOffset,
   getWheelRelativeMountPositionForWidth,
@@ -19,6 +20,7 @@ import {
   computeAttachedChildTransform,
   computeRelativeTransformBetweenParts,
   resolveComponentPlacementProfile,
+  resolveImportedFoundationSeatedPosition,
   resolveParentInterfaceIdForSurface,
   resolveResetPartTransform,
   hasAttachmentCycle,
@@ -28,6 +30,10 @@ import {
   sanitizeAssemblyGraph,
   syncImportedPartFromSize,
 } from "../../features/robot-builder/mechanicalApi";
+import {
+  getPartBoxExtents,
+  getRawPartBoxExtents,
+} from "../../features/robot-builder/logic/geometryAdapters";
 import type {
   PartsSliceKeys,
   RobotStore,
@@ -48,6 +54,90 @@ import {
   tupleNearlyEqual,
 } from "../assemblyStoreHelpers";
 
+function rebuildImportedFoundationCollision(
+  part: RobotPart,
+  orientationRotation: readonly [number, number, number]
+): RobotPart["collisionConfig"] {
+  if (!part.collisionConfig) return part.collisionConfig;
+  const localExtents = getRawPartBoxExtents(part);
+  return buildCustomCollisionConfig({
+    mode: part.collisionConfig.mode,
+    extents: localExtents,
+    assetId: part.meshAssetId,
+    customBoxes:
+      part.collisionConfig.mode === "single-box" &&
+      part.collisionConfig.boxes.length === 1 &&
+      !part.collisionConfig.boxes[0].id.startsWith("proxy-primary")
+        ? part.collisionConfig.boxes
+        : undefined,
+    orientationRotation,
+  });
+}
+
+function applyImportedFoundationTransformState(
+  part: RobotPart,
+  orientationRotation: readonly [number, number, number],
+  foundation: FoundationConfig | null,
+  basePosition: readonly [number, number, number]
+): RobotPart {
+  const nextMeshTransform = part.meshTransform
+    ? {
+        ...part.meshTransform,
+        orientationRotation: [...orientationRotation] as [
+          number,
+          number,
+          number,
+        ],
+      }
+    : undefined;
+  const nextCollision = rebuildImportedFoundationCollision(
+    part,
+    orientationRotation
+  );
+  const candidate: RobotPart = {
+    ...part,
+    rotation: [0, 0, 0],
+    ...(nextMeshTransform ? { meshTransform: nextMeshTransform } : {}),
+    ...(nextCollision ? { collisionConfig: nextCollision } : {}),
+  };
+  const seatedPos = resolveImportedFoundationSeatedPosition(
+    candidate,
+    orientationRotation,
+    foundation,
+    basePosition
+  );
+  return {
+    ...candidate,
+    position: seatedPos,
+  };
+}
+
+function isUprightElectronicsPart(part: RobotPart): boolean {
+  if (
+    part.type === "Battery" ||
+    part.type === "Controller" ||
+    part.type === "Sensor" ||
+    part.type === "Motor Driver" ||
+    part.type === "Power Module" ||
+    part.type === "Communication Module"
+  ) {
+    return true;
+  }
+  if (part.type === "Motor" || part.type === "Wheel") {
+    return false;
+  }
+  return Boolean(
+    part.batteryCatalogueId ||
+      part.controllerCatalogueId ||
+      part.sensorCatalogueId ||
+      part.motorDriverCatalogueId ||
+      part.powerModuleCatalogueId ||
+      part.communicationCatalogueId ||
+      part.electricalCatalogueId ||
+      part.electricalSpec
+  );
+}
+
 function syncImportedFoundationConfig(
   foundation: FoundationConfig | null,
   updatedPart: RobotPart | undefined
@@ -60,8 +150,12 @@ function syncImportedFoundationConfig(
   ) {
     return foundation;
   }
+  const [worldL, worldH, worldW] = getPartBoxExtents(updatedPart);
   return {
     ...foundation,
+    length: Math.max(0.05, worldL),
+    height: Math.max(0.02, worldH),
+    width: Math.max(0.05, worldW),
     imported: {
       ...foundation.imported,
       transform: structuredClone(updatedPart.meshTransform),
@@ -195,12 +289,24 @@ export function createPartsSlice(
             size && part.meshAssetId ? syncImportedPartFromSize(part, size) : {};
           const baseMeshTransform =
             importedSynced.meshTransform ?? part.meshTransform;
-          return {
+          const candidatePart: RobotPart = {
             ...part,
             position,
             rotation,
             ...synced,
             ...importedSynced,
+            ...(baseMeshTransform ? { meshTransform: baseMeshTransform } : {}),
+          };
+          if (part.id === "foundation-chassis" && Boolean(part.meshAssetId)) {
+            return applyImportedFoundationTransformState(
+              candidatePart,
+              rotation,
+              state.foundation,
+              position
+            );
+          }
+          return {
+            ...candidatePart,
             ...(part.meshAssetId && baseMeshTransform
               ? {
                   meshTransform: {
@@ -248,16 +354,6 @@ export function createPartsSlice(
           };
         });
 
-        if (size) {
-          nextConnections = reanchorMountedChildrenOnParentResize({
-            prevParts: state.parts,
-            nextParts: updatedParts,
-            connections: nextConnections,
-            resizedPartIds: [id],
-            foundation: state.foundation,
-          });
-        }
-
         const updatedFoundation =
           id === "foundation-chassis"
             ? syncImportedFoundationConfig(
@@ -265,6 +361,16 @@ export function createPartsSlice(
                 updatedParts.find((p) => p.id === id)
               )
             : state.foundation;
+
+        if (size || (id === "foundation-chassis" && updatedTargetPart.meshAssetId)) {
+          nextConnections = reanchorMountedChildrenOnParentResize({
+            prevParts: state.parts,
+            nextParts: updatedParts,
+            connections: nextConnections,
+            resizedPartIds: [id],
+            foundation: updatedFoundation,
+          });
+        }
 
         return {
           parts: syncAssemblyTransforms(updatedParts, nextConnections),
@@ -283,7 +389,7 @@ export function createPartsSlice(
           targetPart,
           state.connections
         );
-        if (!profile.isMovable) return state;
+        if (!profile.isMovable && !profile.isRotatable) return state;
 
         const reset = resolveResetPartTransform({
           part: targetPart,
@@ -292,17 +398,36 @@ export function createPartsSlice(
           foundation: state.foundation,
         });
 
-        const updatedParts = state.parts.map((part) =>
-          part.id === id
-            ? {
-                ...part,
-                position: reset.position,
-                rotation: reset.rotation,
-              }
-            : part
-        );
+        const updatedParts = state.parts.map((part) => {
+          if (part.id !== id) return part;
+          if (part.id === "foundation-chassis" && Boolean(part.meshAssetId)) {
+            return applyImportedFoundationTransformState(
+              part,
+              reset.rotation,
+              state.foundation,
+              reset.position
+            );
+          }
+          const nextMeshTransform =
+            part.meshAssetId && part.meshTransform
+              ? {
+                  ...part.meshTransform,
+                  orientationRotation: [...reset.rotation] as [
+                    number,
+                    number,
+                    number,
+                  ],
+                }
+              : part.meshTransform;
+          return {
+            ...part,
+            position: reset.position,
+            rotation: reset.rotation,
+            ...(nextMeshTransform ? { meshTransform: nextMeshTransform } : {}),
+          };
+        });
 
-        const nextConnections = state.connections.map((conn) => {
+        let nextConnections = state.connections.map((conn) => {
           const childId = conn.childId ?? conn.targetId;
           if (childId !== id || conn.type === "Motor-Wheel") return conn;
           if (reset.relativePosition && reset.relativeRotation) {
@@ -328,9 +453,30 @@ export function createPartsSlice(
           };
         });
 
+        const updatedFoundation =
+          id === "foundation-chassis"
+            ? syncImportedFoundationConfig(
+                state.foundation,
+                updatedParts.find((p) => p.id === id)
+              )
+            : state.foundation;
+
+        if (id === "foundation-chassis" && Boolean(targetPart.meshAssetId)) {
+          nextConnections = reanchorMountedChildrenOnParentResize({
+            prevParts: state.parts,
+            nextParts: updatedParts,
+            connections: nextConnections,
+            resizedPartIds: [id],
+            foundation: updatedFoundation,
+          });
+        }
+
         return {
           parts: syncAssemblyTransforms(updatedParts, nextConnections),
           connections: nextConnections,
+          ...(updatedFoundation !== state.foundation
+            ? { foundation: updatedFoundation }
+            : {}),
         };
       }),
 
@@ -354,12 +500,24 @@ export function createPartsSlice(
             size && part.meshAssetId ? syncImportedPartFromSize(part, size) : {};
           const baseMeshTransform =
             importedSynced.meshTransform ?? part.meshTransform;
-          return {
+          const candidatePart: RobotPart = {
             ...part,
             position,
             rotation,
             ...synced,
             ...importedSynced,
+            ...(baseMeshTransform ? { meshTransform: baseMeshTransform } : {}),
+          };
+          if (part.id === "foundation-chassis" && Boolean(part.meshAssetId)) {
+            return applyImportedFoundationTransformState(
+              candidatePart,
+              rotation,
+              state.foundation,
+              position
+            );
+          }
+          return {
+            ...candidatePart,
             ...(part.meshAssetId && baseMeshTransform
               ? {
                   meshTransform: {
@@ -415,6 +573,10 @@ export function createPartsSlice(
           tupleNearlyEqual(
             previewedPart!.rotation ?? [0, 0, 0],
             basePart!.rotation ?? [0, 0, 0]
+          ) &&
+          tupleNearlyEqual(
+            previewedPart!.meshTransform?.orientationRotation ?? [0, 0, 0],
+            basePart!.meshTransform?.orientationRotation ?? [0, 0, 0]
           ) &&
           tupleNearlyEqual(previewedPart!.size, basePart!.size);
 
@@ -476,9 +638,20 @@ export function createPartsSlice(
           foundation: state.foundation,
         });
 
+        const updatedFoundation =
+          id === "foundation-chassis"
+            ? syncImportedFoundationConfig(
+                state.foundation,
+                updatedParts.find((p) => p.id === id)
+              )
+            : state.foundation;
+
         return {
           parts: syncAssemblyTransforms(updatedParts, nextConnections),
           connections: nextConnections,
+          ...(updatedFoundation !== state.foundation
+            ? { foundation: updatedFoundation }
+            : {}),
         };
       }),
 
@@ -487,28 +660,35 @@ export function createPartsSlice(
         const targetPart = state.parts.find((p) => p.id === id);
         if (!targetPart) return state;
 
-        const updatedParts = state.parts.map((part) =>
-          part.id === id
-            ? {
-                ...part,
-                rotation,
-                ...(part.meshAssetId && part.meshTransform
-                  ? {
-                      meshTransform: {
-                        ...part.meshTransform,
-                        orientationRotation: [...rotation] as [
-                          number,
-                          number,
-                          number,
-                        ],
-                      },
-                    }
-                  : {}),
-              }
-            : part
-        );
+        const updatedParts = state.parts.map((part) => {
+          if (part.id !== id) return part;
+          if (part.id === "foundation-chassis" && Boolean(part.meshAssetId)) {
+            return applyImportedFoundationTransformState(
+              part,
+              rotation,
+              state.foundation,
+              part.position
+            );
+          }
+          return {
+            ...part,
+            rotation,
+            ...(part.meshAssetId && part.meshTransform
+              ? {
+                  meshTransform: {
+                    ...part.meshTransform,
+                    orientationRotation: [...rotation] as [
+                      number,
+                      number,
+                      number,
+                    ],
+                  },
+                }
+              : {}),
+          };
+        });
 
-        const nextConnections = state.connections.map((conn) => {
+        let nextConnections = state.connections.map((conn) => {
           const childId = conn.childId ?? conn.targetId;
           if (childId !== id || conn.type === "Motor-Wheel") return conn;
           const parentPart = updatedParts.find(
@@ -533,6 +713,16 @@ export function createPartsSlice(
                 updatedParts.find((p) => p.id === id)
               )
             : state.foundation;
+
+        if (id === "foundation-chassis" && Boolean(targetPart.meshAssetId)) {
+          nextConnections = reanchorMountedChildrenOnParentResize({
+            prevParts: state.parts,
+            nextParts: updatedParts,
+            connections: nextConnections,
+            resizedPartIds: [id],
+            foundation: updatedFoundation,
+          });
+        }
 
         return {
           parts: syncAssemblyTransforms(updatedParts, nextConnections),
@@ -561,9 +751,20 @@ export function createPartsSlice(
           foundation: state.foundation,
         });
 
+        const updatedFoundation =
+          id === "foundation-chassis"
+            ? syncImportedFoundationConfig(
+                state.foundation,
+                updatedParts.find((p) => p.id === id)
+              )
+            : state.foundation;
+
         return {
           parts: syncAssemblyTransforms(updatedParts, nextConnections),
           connections: nextConnections,
+          ...(updatedFoundation !== state.foundation
+            ? { foundation: updatedFoundation }
+            : {}),
         };
       }),
 
@@ -1452,13 +1653,34 @@ export function createPartsSlice(
             childPart,
             childIface
           );
-          relPos = result.relativePosition;
-          relRot = result.relativeRotation;
+          const isHorizontalTopMount =
+            (parentIface.kind === "foundation-deck" ||
+              parentIface.id.includes("top")) &&
+            Math.abs(parentIface.rotation[0]) < 0.1 &&
+            Math.abs(parentIface.rotation[2]) < 0.1 &&
+            Math.abs(parentPart.rotation?.[0] ?? 0) < 0.1 &&
+            Math.abs(parentPart.rotation?.[2] ?? 0) < 0.1;
+          if (isUprightElectronicsPart(childPart) && isHorizontalTopMount) {
+            const rel = computeRelativeTransformBetweenParts(
+              parentPart,
+              result.worldPosition,
+              [0, result.worldRotation[1], 0]
+            );
+            relPos = [...rel.relativePosition];
+            relRot = [...rel.relativeRotation];
+          } else {
+            relPos = result.relativePosition;
+            relRot = result.relativeRotation;
+          }
         } else {
+          const safeChildRot: [number, number, number] =
+            isUprightElectronicsPart(childPart)
+              ? [0, childPart.rotation?.[1] ?? 0, 0]
+              : [...(childPart.rotation ?? [0, 0, 0])];
           const rel = computeRelativeTransformBetweenParts(
             parentPart,
             childPart.position,
-            childPart.rotation
+            safeChildRot
           );
           relPos = [...rel.relativePosition];
           relRot = [...rel.relativeRotation];

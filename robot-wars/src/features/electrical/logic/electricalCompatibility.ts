@@ -672,6 +672,9 @@ export function evaluateElectricalCompatibility(params: {
   const supplyComponent = powerDir.shouldReverse
     ? targetComponent
     : sourceComponent;
+  const loadComponent = powerDir.shouldReverse
+    ? sourceComponent
+    : targetComponent;
   const supplyInterface = powerDir.shouldReverse
     ? targetInterface
     : sourceInterface;
@@ -794,13 +797,35 @@ export function evaluateElectricalCompatibility(params: {
       }
     } else {
       // Power / passive voltage window check
-      const srcV = supplyPin?.supportedVoltage ?? supplyInterface.voltageSpec;
-      const dstV = loadPin?.supportedVoltage ?? loadInterface.voltageSpec;
+      const rawSrcV = supplyPin?.supportedVoltage ?? supplyInterface.voltageSpec;
+      const rawDstV = loadPin?.supportedVoltage ?? loadInterface.voltageSpec;
 
-      const srcMin = srcV?.minV ?? srcV?.nominalV;
-      const srcMax = srcV?.maxV ?? srcV?.nominalV;
-      const dstMin = dstV?.minV ?? dstV?.nominalV;
-      const dstMax = dstV?.maxV ?? dstV?.nominalV;
+      const srcMin =
+        rawSrcV?.minV ??
+        rawSrcV?.nominalV ??
+        supplyComponent.driverOrRegulatorSpec?.outputVoltageRangeV?.minV ??
+        supplyComponent.batterySpec?.minOperatingVoltageV ??
+        supplyComponent.batterySpec?.nominalVoltageV;
+      const srcMax =
+        rawSrcV?.maxV ??
+        rawSrcV?.nominalV ??
+        supplyComponent.driverOrRegulatorSpec?.outputVoltageRangeV?.maxV ??
+        supplyComponent.batterySpec?.maxVoltageV ??
+        supplyComponent.batterySpec?.nominalVoltageV;
+      const dstMin =
+        rawDstV?.minV ??
+        rawDstV?.nominalV ??
+        loadComponent.motorSpec?.minVoltageV ??
+        loadComponent.motorSpec?.nominalVoltageV ??
+        loadComponent.driverOrRegulatorSpec?.inputVoltageRangeV?.minV ??
+        loadComponent.controllerSpec?.inputVoltageRangeV?.minV;
+      const dstMax =
+        rawDstV?.maxV ??
+        rawDstV?.nominalV ??
+        loadComponent.motorSpec?.maxVoltageV ??
+        loadComponent.motorSpec?.nominalVoltageV ??
+        loadComponent.driverOrRegulatorSpec?.inputVoltageRangeV?.maxV ??
+        loadComponent.controllerSpec?.inputVoltageRangeV?.maxV;
 
       if (
         supplyIsPassThrough &&
@@ -840,23 +865,21 @@ export function evaluateElectricalCompatibility(params: {
           correctiveAction:
             "Insert a voltage regulator / DC-DC buck converter or select a compatible supply voltage.",
         });
-      } else if (srcMin < dstMin - 0.05 && srcMax < dstMin) {
+      } else if (srcMax < dstMin - 0.05) {
         checks.push({
           id: "voltage-undervoltage",
           aspect: "voltage",
           status: "error",
-          message: `Undervoltage mismatch: source max ${srcMax.toFixed(1)}V is below target minimum ${dstMin.toFixed(1)}V.`,
-          correctiveAction:
-            "Use a higher-voltage battery/rail or step-up boost regulator.",
+          message: `Undervoltage mismatch: supply max (${srcMax.toFixed(1)}V) is below required minimum ${dstMin.toFixed(1)}V.`,
+          correctiveAction: `Provide a supply >= ${dstMin.toFixed(1)}V (higher cell-count battery or boost regulator).`,
         });
       } else if (srcMin < dstMin - 0.05) {
         checks.push({
           id: "voltage-partial-sag",
           aspect: "voltage",
           status: "warning",
-          message: `Low-voltage margin: source minimum (${srcMin.toFixed(1)}V) dips below target minimum (${dstMin.toFixed(1)}V).`,
-          correctiveAction:
-            "Monitor battery voltage cutoff or use a regulated rail.",
+          message: `Low-voltage margin: supply minimum (${srcMin.toFixed(1)}V) dips below required minimum ${dstMin.toFixed(1)}V.`,
+          correctiveAction: `Ensure supply stays >= ${dstMin.toFixed(1)}V or use a regulated rail.`,
         });
       } else {
         checks.push({
@@ -875,10 +898,21 @@ export function evaluateElectricalCompatibility(params: {
     const srcCap = supplyPin?.currentLimits ?? supplyInterface.currentSpec;
     const dstDraw = loadPin?.currentLimits ?? loadInterface.currentSpec;
 
-    const srcContA = srcCap?.maxContinuousA;
-    const srcPeakA = srcCap?.peakOrStallA ?? srcContA;
-    const dstContA = dstDraw?.maxContinuousA ?? dstDraw?.nominalA;
-    const dstPeakA = dstDraw?.peakOrStallA;
+    const srcContA =
+      srcCap?.maxContinuousA ??
+      supplyComponent.driverOrRegulatorSpec?.continuousCurrentPerChannelA ??
+      supplyComponent.batterySpec?.maxContinuousDischargeA;
+    const srcPeakA =
+      srcCap?.peakOrStallA ??
+      supplyComponent.driverOrRegulatorSpec?.peakCurrentA ??
+      supplyComponent.batterySpec?.peakDischargeA ??
+      srcContA;
+    const dstContA =
+      dstDraw?.maxContinuousA ??
+      dstDraw?.nominalA ??
+      loadComponent.motorSpec?.ratedCurrentA;
+    const dstPeakA =
+      dstDraw?.peakOrStallA ?? loadComponent.motorSpec?.stallCurrentA;
 
     if (
       srcContA === undefined ||
@@ -894,36 +928,41 @@ export function evaluateElectricalCompatibility(params: {
         message:
           "Current capacity margin is unknown due to missing continuous/peak current ratings.",
       });
-    } else if (dstContA !== undefined && dstContA > srcContA + 1e-6) {
-      checks.push({
-        id: "current-overload",
-        aspect: "current",
-        status: "warning",
-        message: `Continuous load current (${dstContA.toFixed(2)}A) exceeds source continuous limit (${srcContA.toFixed(2)}A).`,
-        correctiveAction:
-          "Route high current through a battery PDB / high-current driver instead of logic rails.",
-      });
-    } else if (
-      dstPeakA !== undefined &&
-      srcPeakA !== undefined &&
-      dstPeakA > srcPeakA + 1e-6
-    ) {
-      checks.push({
-        id: "current-overload",
-        aspect: "current",
-        status: "warning",
-        message: `Load peak/stall current (${dstPeakA.toFixed(2)}A) exceeds source peak limit (${srcPeakA.toFixed(2)}A).`,
-        correctiveAction:
-          "Use a higher-current supply/driver or add current limiting for stall conditions.",
-      });
     } else {
-      const displayReq = dstContA ?? dstPeakA ?? 0;
-      checks.push({
-        id: "current-ok",
-        aspect: "current",
-        status: "pass",
-        message: `Current demand (${displayReq.toFixed(2)}A) is within supply capability (${srcContA.toFixed(2)}A cont).`,
-      });
+      const contExceeded =
+        dstContA !== undefined && dstContA > srcContA + 1e-6;
+      const peakExceeded =
+        dstPeakA !== undefined &&
+        srcPeakA !== undefined &&
+        dstPeakA > srcPeakA + 1e-6;
+
+      if (contExceeded) {
+        checks.push({
+          id: "current-overload",
+          aspect: "current",
+          status: "warning",
+          message: `Continuous load current (${dstContA.toFixed(2)}A) exceeds supply continuous limit (${srcContA.toFixed(2)}A); minimum ${dstContA.toFixed(2)}A continuous required.`,
+          correctiveAction: `Use a supply/driver rated for at least ${dstContA.toFixed(2)}A continuous current or route high current through a battery PDB.`,
+        });
+      }
+      if (peakExceeded) {
+        checks.push({
+          id: "current-overload",
+          aspect: "current",
+          status: "warning",
+          message: `Load peak/stall current (${dstPeakA.toFixed(2)}A) exceeds source peak/stall limit (${srcPeakA.toFixed(2)}A); minimum ${dstPeakA.toFixed(2)}A peak/stall required.`,
+          correctiveAction: `Use a supply/driver rated for at least ${dstPeakA.toFixed(2)}A peak/stall current or add current limiting for stall conditions.`,
+        });
+      }
+      if (!contExceeded && !peakExceeded) {
+        const displayReq = dstContA ?? dstPeakA ?? 0;
+        checks.push({
+          id: "current-ok",
+          aspect: "current",
+          status: "pass",
+          message: `Current demand (${displayReq.toFixed(2)}A) is within supply capability (${srcContA.toFixed(2)}A cont).`,
+        });
+      }
     }
   }
 

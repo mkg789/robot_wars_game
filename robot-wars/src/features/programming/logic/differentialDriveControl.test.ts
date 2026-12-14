@@ -44,17 +44,17 @@ describe("Phase 9.1: Differential-Drive Control", () => {
 
     const forwardRes = computeDifferentialDriveTargetsFromTwist({
       model,
-      command: { linearVelocityMps: 0.8, angularVelocityRadPerSec: 0 },
+      command: { linearVelocityMps: 0.5, angularVelocityRadPerSec: 0 },
       robotConfig: world.getRobotConfig(),
     });
     expect(forwardRes.accepted).toBe(true);
     expect(forwardRes.saturated).toBe(false);
     expect(forwardRes.leftWheelAngularVelocityRadPerSec).toBeCloseTo(
-      0.8 / model.left.effectiveWheelRadiusM,
+      0.5 / model.left.effectiveWheelRadiusM,
       6
     );
     expect(forwardRes.rightWheelAngularVelocityRadPerSec).toBeCloseTo(
-      0.8 / model.right.effectiveWheelRadiusM,
+      0.5 / model.right.effectiveWheelRadiusM,
       6
     );
     expect(forwardRes.leftThrottle).toBeCloseTo(forwardRes.rightThrottle, 6);
@@ -78,7 +78,7 @@ describe("Phase 9.1: Differential-Drive Control", () => {
       forwardRes.leftWheelAngularVelocityRadPerSec,
       forwardRes.rightWheelAngularVelocityRadPerSec
     );
-    expect(forwardFk.linearVelocityMps).toBeCloseTo(0.8, 6);
+    expect(forwardFk.linearVelocityMps).toBeCloseTo(0.5, 6);
     expect(forwardFk.angularVelocityRadPerSec).toBeCloseTo(0, 6);
   });
 
@@ -122,22 +122,22 @@ describe("Phase 9.1: Differential-Drive Control", () => {
     // Positive omega rotates CCW (+Y / turn left): right wheel faster forward than left wheel
     const spinLeft = computeDifferentialDriveTargetsFromTwist({
       model,
-      command: { linearVelocityMps: 0, angularVelocityRadPerSec: 1.5 },
+      command: { linearVelocityMps: 0, angularVelocityRadPerSec: 0.8 },
       robotConfig: world.getRobotConfig(),
     });
     expect(spinLeft.accepted).toBe(true);
     expect(spinLeft.leftWheelLinearVelocityMps).toBeCloseTo(
-      -(model.trackWidthM / 2) * 1.5,
+      -(model.trackWidthM / 2) * 0.8,
       6
     );
     expect(spinLeft.rightWheelLinearVelocityMps).toBeCloseTo(
-      (model.trackWidthM / 2) * 1.5,
+      (model.trackWidthM / 2) * 0.8,
       6
     );
     expect(spinLeft.leftThrottle).toBeCloseTo(-spinLeft.rightThrottle, 6);
 
     world.start();
-    world.setTwistVelocity(0, 1.5);
+    world.setTwistVelocity(0, 0.8);
     for (let i = 0; i < 60; i++) {
       world.stepFrame(1 / 60);
     }

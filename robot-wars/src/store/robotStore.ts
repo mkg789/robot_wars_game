@@ -1,8 +1,10 @@
 import { create } from "zustand";
 
 import {
+  getMeshAssetRecord,
   releaseMeshAsset,
   retainMeshAsset,
+  subscribeMeshAssetRegistry,
 } from "../features/robot-builder/logic/meshAssetRegistry";
 import {
   suggestDrivetrainMapping,
@@ -42,21 +44,37 @@ export {
 
 export const useRobotStore = create<RobotStore>((rawSet, get) => {
   const storeTrackedMeshAssets = new Set<string>();
+  let isSyncingRetentions = false;
   const syncStoreMeshAssetRetentions = (state: RobotStore) => {
-    const nextAssetIds = collectStoreMeshAssetIds(state);
-    for (const nextId of nextAssetIds) {
-      if (!storeTrackedMeshAssets.has(nextId)) {
-        retainMeshAsset(nextId);
-        storeTrackedMeshAssets.add(nextId);
+    if (isSyncingRetentions) return;
+    isSyncingRetentions = true;
+    try {
+      for (const trackedId of [...storeTrackedMeshAssets]) {
+        if (!getMeshAssetRecord(trackedId)) {
+          storeTrackedMeshAssets.delete(trackedId);
+        }
       }
-    }
-    for (const prevId of [...storeTrackedMeshAssets]) {
-      if (!nextAssetIds.has(prevId)) {
-        releaseMeshAsset(prevId);
-        storeTrackedMeshAssets.delete(prevId);
+      const nextAssetIds = collectStoreMeshAssetIds(state);
+      for (const nextId of nextAssetIds) {
+        if (!storeTrackedMeshAssets.has(nextId)) {
+          if (retainMeshAsset(nextId)) {
+            storeTrackedMeshAssets.add(nextId);
+          }
+        }
       }
+      for (const prevId of [...storeTrackedMeshAssets]) {
+        if (!nextAssetIds.has(prevId)) {
+          storeTrackedMeshAssets.delete(prevId);
+          releaseMeshAsset(prevId);
+        }
+      }
+    } finally {
+      isSyncingRetentions = false;
     }
   };
+  subscribeMeshAssetRegistry(() => {
+    syncStoreMeshAssetRetentions(get());
+  });
 
   const trackedRawSet: typeof rawSet = (partialOrUpdater, replace) => {
     rawSet((state) => {

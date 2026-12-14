@@ -467,10 +467,21 @@ export function syncImportedPartFromSize(
       rawDims[1] > 1e-6 &&
       rawDims[2] > 1e-6
     ) {
+      const prevScale =
+        nextTransform.scaleMode === "uniform"
+          ? ([
+              nextTransform.uniformScale,
+              nextTransform.uniformScale,
+              nextTransform.uniformScale,
+            ] as const)
+          : nextTransform.nonUniformScale;
+      const sign0 = prevScale[0] < 0 ? -1 : 1;
+      const sign1 = prevScale[1] < 0 ? -1 : 1;
+      const sign2 = prevScale[2] < 0 ? -1 : 1;
       nextScale = [
-        Math.max(1e-4, nextLocalSize[0] / (rawDims[0] * unitFactor)),
-        Math.max(1e-4, nextLocalSize[1] / (rawDims[1] * unitFactor)),
-        Math.max(1e-4, nextLocalSize[2] / (rawDims[2] * unitFactor)),
+        sign0 * Math.max(1e-5, nextLocalSize[0] / (rawDims[0] * unitFactor)),
+        sign1 * Math.max(1e-5, nextLocalSize[1] / (rawDims[1] * unitFactor)),
+        sign2 * Math.max(1e-5, nextLocalSize[2] / (rawDims[2] * unitFactor)),
       ];
     } else {
       const baseScale =
@@ -481,10 +492,13 @@ export function syncImportedPartFromSize(
               nextTransform.uniformScale,
             ] as const)
           : nextTransform.nonUniformScale;
+      const sign0 = baseScale[0] < 0 ? -1 : 1;
+      const sign1 = baseScale[1] < 0 ? -1 : 1;
+      const sign2 = baseScale[2] < 0 ? -1 : 1;
       nextScale = [
-        Math.max(1e-4, baseScale[0] * (nextLocalSize[0] / Math.max(1e-5, prevExtents[0]))),
-        Math.max(1e-4, baseScale[1] * (nextLocalSize[1] / Math.max(1e-5, prevExtents[1]))),
-        Math.max(1e-4, baseScale[2] * (nextLocalSize[2] / Math.max(1e-5, prevExtents[2]))),
+        sign0 * Math.max(1e-5, Math.abs(baseScale[0]) * (nextLocalSize[0] / Math.max(1e-5, prevExtents[0]))),
+        sign1 * Math.max(1e-5, Math.abs(baseScale[1]) * (nextLocalSize[1] / Math.max(1e-5, prevExtents[1]))),
+        sign2 * Math.max(1e-5, Math.abs(baseScale[2]) * (nextLocalSize[2] / Math.max(1e-5, prevExtents[2]))),
       ];
     }
 

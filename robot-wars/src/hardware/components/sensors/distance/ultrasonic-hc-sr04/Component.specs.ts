@@ -15,6 +15,8 @@ const electricalCatalogueItem = makeSensorItem({
   typCurrentA: 0.015,
   signals: ["digital"],
   signalNames: ["TRIG/ECHO"],
+  dims: { length: 0.045, height: 0.02, width: 0.015 },
+  massKg: 0.009,
   datasheetUrl: DATASHEET_URL,
   prov: datasheetProv(DATASHEET_URL),
   assumptions: [
@@ -30,14 +32,14 @@ export const ultrasonicHcSr04Specs: HardwareComponentSpecs = {
     "Dual-transducer ultrasonic sonar module for forward obstacle ranging.",
   category: "sensors",
   subcategory: "distance",
-  dimensions: { length: 0.02, width: 0.045, height: 0.015 },
+  dimensions: { length: 0.045, width: 0.015, height: 0.02 },
   massKg: 0.009,
   color: "#0284c7",
   geometry: {
     shape: "box",
-    length: 0.02,
-    height: 0.015,
-    width: 0.045,
+    length: 0.045,
+    height: 0.02,
+    width: 0.015,
   },
   datasheetUrl: DATASHEET_URL,
   sensorProfile: {
@@ -47,6 +49,9 @@ export const ultrasonicHcSr04Specs: HardwareComponentSpecs = {
     rangeOrSpec: "2 cm – 400 cm · 15° beam",
     workshopElectrical: {
       nominalVoltageV: 5.0,
+      minVoltageV: 4.5,
+      maxVoltageV: 5.5,
+      continuousCurrentA: 0.015,
     },
     simulationKind: "ultrasonic",
     minRangeMeters: 0.02,

@@ -1,8 +1,8 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
 import { datasheetProv, makeControllerItem } from "../../../../shared/electricalBuilders";
 
-const DIMENSIONS = { length: 0.055, width: 0.028, height: 0.01 } as const;
-const MASS_KG = 0.009;
+const DIMENSIONS = { length: 0.055, width: 0.028, height: 0.012 } as const;
+const MASS_KG = 0.01;
 const COLOR = "#263746";
 const WORKSHOP_DATASHEET_URL =
   "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc.html";
@@ -18,6 +18,7 @@ const electricalCatalogueItem = makeControllerItem({
   logicV: 3.3,
   vinMinV: 4.5,
   vinMaxV: 5.5,
+  idleCurrentA: 0.08,
   maxRailA: 0.5,
   pwmCount: 16,
   adcCount: 12,
@@ -65,6 +66,7 @@ export const esp32DevkitSpecs: HardwareComponentSpecs = {
         minV: 4.5,
         maxV: 5.5,
       },
+      idleCurrentA: 0.08,
       maxLogicRailCurrentA: 0.5,
       provenance: {
         method: "datasheet",

@@ -17,6 +17,7 @@ import {
 } from "../../features/robot-builder/logic/mountingInterfaces";
 import {
   isScalableComponent,
+  resolveImportedFoundationSeatedPosition,
   resolveResetPartTransform,
 } from "../../features/robot-builder/logic/componentPlacement3D";
 import { IMPORTED_MATERIAL_PRESETS } from "../../features/robot-builder/logic/customCollision";
@@ -33,6 +34,7 @@ import type {
   ImportedMaterialId,
   RobotConnection,
   RobotPart,
+  StlLengthUnit,
   StructuralCatalogueId,
 } from "../../features/robot-builder/types/robot.types";
 
@@ -126,7 +128,12 @@ export default function PartInspectorPanel({
   >("generic");
   const [newIfacePos, setNewIfacePos] = useState<[number, number, number]>([0, 0.1, 0]);
   const currentExtents = getPartBoxExtents(part);
-  const partRot = part.rotation ?? ([0, 0, 0] as const);
+  const isRotatableImportedFoundationQuick =
+    part.id === "foundation-chassis" && Boolean(part.meshAssetId);
+  const partRot =
+    (isRotatableImportedFoundationQuick
+      ? part.meshTransform?.orientationRotation
+      : part.rotation) ?? ([0, 0, 0] as const);
   const currentSignature = serializeTransformSignature(
     part.position,
     partRot,
@@ -311,9 +318,15 @@ export default function PartInspectorPanel({
   );
 
   const isFoundationRoot = part.id === "foundation-chassis";
+  const isRotatableImportedFoundation =
+    isFoundationRoot && Boolean(part.meshAssetId);
   const isLockedDriveComponent =
     Boolean(activeConnection) && part.type === "Wheel";
-  const canEditTransform = !isFoundationRoot && !isLockedDriveComponent;
+  const canEditPosition = !isFoundationRoot && !isLockedDriveComponent;
+  const canEditRotation =
+    (!isFoundationRoot || isRotatableImportedFoundation) &&
+    !isLockedDriveComponent;
+  const canEditTransform = canEditPosition || canEditRotation;
   const canEditDimensions = isScalableComponent(part);
   const canDuplicate =
     !isFoundationRoot &&
@@ -363,7 +376,18 @@ export default function PartInspectorPanel({
     const next: [number, number, number] = [...draftRotDeg];
     next[axis] = roundTo(degVal, 1);
     setDraftRotDeg(next);
-    triggerPreview(draftPos, next, draftSize);
+    const nextPos = isRotatableImportedFoundation
+      ? resolveImportedFoundationSeatedPosition(
+          part,
+          toRadTuple(next),
+          foundation,
+          draftPos
+        )
+      : draftPos;
+    if (isRotatableImportedFoundation) {
+      setDraftPos(nextPos);
+    }
+    triggerPreview(nextPos, next, draftSize);
   };
 
   const handleSizeChange = (axis: 0 | 1 | 2, val: number) => {
@@ -437,7 +461,18 @@ export default function PartInspectorPanel({
   const handleResetRotation = () => {
     const resetDeg: [number, number, number] = [0, 0, 0];
     setDraftRotDeg(resetDeg);
-    triggerPreview(draftPos, resetDeg, draftSize);
+    const nextPos = isRotatableImportedFoundation
+      ? resolveImportedFoundationSeatedPosition(
+          part,
+          [0, 0, 0],
+          foundation,
+          draftPos
+        )
+      : draftPos;
+    if (isRotatableImportedFoundation) {
+      setDraftPos(nextPos);
+    }
+    triggerPreview(nextPos, resetDeg, draftSize);
   };
 
   return (
@@ -483,7 +518,9 @@ export default function PartInspectorPanel({
 
       {isFoundationRoot && (
         <p className="builder-intro">
-          Primary foundation anchors the robot origin. Edit dimensions in the Foundation step.
+          {isRotatableImportedFoundation
+            ? "Primary foundation anchors the robot origin. Adjust orientation below or edit STL units/scale in Imported STL Engineering."
+            : "Primary foundation anchors the robot origin. Edit dimensions in the Foundation step."}
         </p>
       )}
       {isLockedDriveComponent && (
@@ -494,95 +531,103 @@ export default function PartInspectorPanel({
 
       {canEditTransform && (
         <>
-          <div className="sim-inspector-header-row">
-            <div className="section-label">POSITION (M)</div>
-            <button
-              type="button"
-              className="sim-clear-selection-btn"
-              onClick={handleResetPosition}
-            >
-              Reset Pos
-            </button>
-          </div>
-          {(["X (Front+)", "Y (Up+)", "Z (Left+)"] as const).map((label, idx) => {
-            const axis = idx as 0 | 1 | 2;
-            return (
-              <div className="workshop-axis-row" key={label}>
-                <span>{label}</span>
-                <div className="workshop-axis-controls">
-                  <button
-                    type="button"
-                    aria-label={`Decrease ${label}`}
-                    onClick={() => handlePosChange(axis, draftPos[axis] - 0.05)}
-                  >
-                    −
-                  </button>
-                  <input
-                    type="number"
-                    aria-label={`Position ${label}`}
-                    step={0.05}
-                    value={draftPos[axis]}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v)) handlePosChange(axis, v);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Increase ${label}`}
-                    onClick={() => handlePosChange(axis, draftPos[axis] + 0.05)}
-                  >
-                    +
-                  </button>
-                </div>
+          {canEditPosition && (
+            <>
+              <div className="sim-inspector-header-row">
+                <div className="section-label">POSITION (M)</div>
+                <button
+                  type="button"
+                  className="sim-clear-selection-btn"
+                  onClick={handleResetPosition}
+                >
+                  Reset Pos
+                </button>
               </div>
-            );
-          })}
+              {(["X (Front+)", "Y (Up+)", "Z (Left+)"] as const).map((label, idx) => {
+                const axis = idx as 0 | 1 | 2;
+                return (
+                  <div className="workshop-axis-row" key={label}>
+                    <span>{label}</span>
+                    <div className="workshop-axis-controls">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${label}`}
+                        onClick={() => handlePosChange(axis, draftPos[axis] - 0.05)}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        aria-label={`Position ${label}`}
+                        step={0.05}
+                        value={draftPos[axis]}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) handlePosChange(axis, v);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Increase ${label}`}
+                        onClick={() => handlePosChange(axis, draftPos[axis] + 0.05)}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
 
-          <div className="sim-inspector-header-row">
-            <div className="section-label">ROTATION (DEG)</div>
-            <button
-              type="button"
-              className="sim-clear-selection-btn"
-              onClick={handleResetRotation}
-            >
-              Reset Rot
-            </button>
-          </div>
-          {(["Rx (Roll)", "Ry (Yaw)", "Rz (Pitch)"] as const).map((label, idx) => {
-            const axis = idx as 0 | 1 | 2;
-            return (
-              <div className="workshop-axis-row" key={label}>
-                <span>{label}</span>
-                <div className="workshop-axis-controls">
-                  <button
-                    type="button"
-                    aria-label={`Decrease ${label}`}
-                    onClick={() => handleRotChange(axis, draftRotDeg[axis] - 15)}
-                  >
-                    −
-                  </button>
-                  <input
-                    type="number"
-                    aria-label={`Rotation ${label}`}
-                    step={5}
-                    value={draftRotDeg[axis]}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v)) handleRotChange(axis, v);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Increase ${label}`}
-                    onClick={() => handleRotChange(axis, draftRotDeg[axis] + 15)}
-                  >
-                    +
-                  </button>
-                </div>
+          {canEditRotation && (
+            <>
+              <div className="sim-inspector-header-row">
+                <div className="section-label">ROTATION (DEG)</div>
+                <button
+                  type="button"
+                  className="sim-clear-selection-btn"
+                  onClick={handleResetRotation}
+                >
+                  Reset Rot
+                </button>
               </div>
-            );
-          })}
+              {(["Rx (Roll)", "Ry (Yaw)", "Rz (Pitch)"] as const).map((label, idx) => {
+                const axis = idx as 0 | 1 | 2;
+                return (
+                  <div className="workshop-axis-row" key={label}>
+                    <span>{label}</span>
+                    <div className="workshop-axis-controls">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${label}`}
+                        onClick={() => handleRotChange(axis, draftRotDeg[axis] - 15)}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        aria-label={`Rotation ${label}`}
+                        step={5}
+                        value={draftRotDeg[axis]}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) handleRotChange(axis, v);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Increase ${label}`}
+                        onClick={() => handleRotChange(axis, draftRotDeg[axis] + 15)}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
 
           {canEditDimensions && (
             <>
@@ -835,6 +880,118 @@ export default function PartInspectorPanel({
       {part.meshAssetId && onUpdateImportedConfig && (
         <div className="workshop-mount-target">
           <div className="section-label">IMPORTED STL ENGINEERING</div>
+          {part.meshTransform && (
+            <>
+              <label className="sim-select-field">
+                <span>Source STL Unit</span>
+                <select
+                  aria-label="Part STL length unit"
+                  value={part.meshTransform.unit}
+                  onChange={(e) =>
+                    onUpdateImportedConfig(part.id, {
+                      transform: {
+                        unit: e.target.value as StlLengthUnit,
+                        unitConfirmed: true,
+                      },
+                    })
+                  }
+                >
+                  <option value="mm">Millimeters (mm)</option>
+                  <option value="cm">Centimeters (cm)</option>
+                  <option value="m">Meters (m)</option>
+                  <option value="in">Inches (in)</option>
+                </select>
+              </label>
+              <label className="foundation-option">
+                <input
+                  type="checkbox"
+                  checked={part.meshTransform.unitConfirmed}
+                  onChange={(e) =>
+                    onUpdateImportedConfig(part.id, {
+                      transform: { unitConfirmed: e.target.checked },
+                    })
+                  }
+                />
+                Confirm unit conversion ({part.meshTransform.unit} → m)
+              </label>
+              <div className="workshop-filter-chips" style={{ marginTop: 6 }}>
+                <button
+                  type="button"
+                  className={`workshop-chip ${part.meshTransform.scaleMode === "uniform" ? "active" : ""}`}
+                  onClick={() =>
+                    onUpdateImportedConfig(part.id, {
+                      transform: { scaleMode: "uniform" },
+                    })
+                  }
+                >
+                  Uniform Scale
+                </button>
+                <button
+                  type="button"
+                  className={`workshop-chip ${part.meshTransform.scaleMode === "non-uniform" ? "active" : ""}`}
+                  onClick={() =>
+                    onUpdateImportedConfig(part.id, {
+                      transform: { scaleMode: "non-uniform" },
+                    })
+                  }
+                >
+                  Non-Uniform
+                </button>
+              </div>
+              {part.meshTransform.scaleMode === "uniform" ? (
+                <div className="property-row">
+                  <span>Uniform Scale ×</span>
+                  <input
+                    type="number"
+                    aria-label="Part uniform scale"
+                    step={0.1}
+                    min={0.01}
+                    value={part.meshTransform.uniformScale}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v > 0) {
+                        onUpdateImportedConfig(part.id, {
+                          transform: {
+                            scaleMode: "uniform",
+                            uniformScale: v,
+                          },
+                        });
+                      }
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="workshop-filter-chips">
+                  {(["X", "Y", "Z"] as const).map((axis, idx) => (
+                    <label key={axis} className="sim-select-field">
+                      <span>Scale {axis}</span>
+                      <input
+                        type="number"
+                        aria-label={`Part scale ${axis}`}
+                        step={0.1}
+                        min={0.01}
+                        value={part.meshTransform!.nonUniformScale[idx]}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (!Number.isFinite(v) || v <= 0) return;
+                          const next: [number, number, number] = [
+                            ...part.meshTransform!.nonUniformScale,
+                          ];
+                          next[idx] = v;
+                          onUpdateImportedConfig(part.id, {
+                            transform: {
+                              scaleMode: "non-uniform",
+                              nonUniformScale: next,
+                            },
+                          });
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
           <label className="sim-select-field">
             <span>Material</span>
             <select

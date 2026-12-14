@@ -245,7 +245,7 @@ describe("simulationConfigCompiler", () => {
       expect(compiledML?.noLoadRpm).toBe(180);
       expect(compiledML?.noLoadAngularVelocityRadPerSec).toBeCloseTo((180 * 2 * Math.PI) / 60, 4);
 
-      // Wheels
+      // Wheels (fixture builds explicit 0.22m custom wheel geometry)
       expect(config.wheels).toHaveLength(2);
       const compiledWL = config.wheels.find((w) => w.wheelId === "w-l");
       expect(compiledWL?.side).toBe("left");
@@ -256,9 +256,20 @@ describe("simulationConfigCompiler", () => {
       expect(config.battery).not.toBeNull();
       expect(config.battery?.nominalVoltageV).toBe(11.1);
 
-      // Assumptions: must record 2WD passive support and unverified catalogue specs
+      // Assumptions: records 2WD passive support; verified standard-lipo supplies IR without guessing
       expect(config.assumptions.some((a) => a.id === "2wd-passive-support")).toBe(true);
-      expect(config.assumptions.some((a) => a.parameter.includes("internalResistanceOhm"))).toBe(true);
+      expect(config.assumptions.some((a) => a.parameter.includes("internalResistanceOhm"))).toBe(false);
+
+      // Unverified generic battery without IR still logs internalResistanceOhm assumption
+      const unverifiedBat = createBattery("bat-unverified", "Generic Pack", 0.3, [0, 0.1, 0], 11.1, 2200);
+      delete (unverifiedBat as unknown as Record<string, unknown>).batteryCatalogueId;
+      const unverifiedRes = compileSimulationConfig({
+        parts: [chassis, unverifiedBat, motorL, motorR, wheelL, wheelR],
+        connections,
+        drivetrain,
+        foundation: mockFoundation,
+      });
+      expect(unverifiedRes.config?.assumptions.some((a) => a.parameter.includes("internalResistanceOhm"))).toBe(true);
     });
   });
 

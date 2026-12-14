@@ -43,6 +43,7 @@ export const quadratureEncoderSpecs: HardwareComponentSpecs = {
       nominalVoltageV: 5.0,
       minVoltageV: 3.3,
       maxVoltageV: 5.5,
+      continuousCurrentA: 0.02,
     },
     simulationKind: "encoder",
     ticksPerRevolution: 360,

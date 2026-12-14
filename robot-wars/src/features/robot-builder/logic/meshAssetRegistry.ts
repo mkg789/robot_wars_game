@@ -14,6 +14,24 @@ export interface MeshAssetRecord {
 
 const meshAssetMap = new Map<string, MeshAssetRecord>();
 const intentionalRegistryDisposals = new WeakSet<THREE.BufferGeometry>();
+const registryListeners = new Set<() => void>();
+
+function notifyRegistryListeners(): void {
+  for (const listener of [...registryListeners]) {
+    listener();
+  }
+}
+
+/**
+ * Subscribes to mesh asset additions, replacements, and removals so 3D viewports
+ * re-render automatically when asynchronously hydrated STL buffers become available.
+ */
+export function subscribeMeshAssetRegistry(listener: () => void): () => void {
+  registryListeners.add(listener);
+  return () => {
+    registryListeners.delete(listener);
+  };
+}
 
 function disposeCachedGeometry(rec: MeshAssetRecord): void {
   const geometry = rec.cachedThreeGeometry;
@@ -44,22 +62,28 @@ function centerPositionsToBounds(positions: Float32Array, inspection: MeshAssetI
 /**
  * Registers parsed STL geometry once in a stable session-level asset store.
  * Large typed arrays stay outside Zustand history snapshots; parts reference `assetId` only.
+ * Disposes any stale cached BufferGeometry if an existing `assetId` is re-imported or updated.
  */
 export function registerParsedStlAsset(
   parsed: ParsedStlData,
   preferredAssetId?: string
 ): MeshAssetRecord {
   const assetId = preferredAssetId ?? `stl-${crypto.randomUUID()}`;
+  const existing = meshAssetMap.get(assetId);
+  if (existing) {
+    disposeCachedGeometry(existing);
+  }
   const centeredPositions = centerPositionsToBounds(parsed.positions, parsed.inspection);
   const record: MeshAssetRecord = {
     assetId,
     normals: parsed.normals,
     centeredPositions,
     inspection: parsed.inspection,
-    refCount: 1,
+    refCount: existing ? Math.max(1, existing.refCount) : 1,
     cachedThreeGeometry: null,
   };
   meshAssetMap.set(assetId, record);
+  notifyRegistryListeners();
   return record;
 }
 
@@ -77,12 +101,12 @@ export function getMeshAssetRecord(assetId: string | undefined): MeshAssetRecord
   return meshAssetMap.get(assetId) ?? null;
 }
 
-export function retainMeshAsset(assetId: string | undefined): void {
-  if (!assetId) return;
+export function retainMeshAsset(assetId: string | undefined): boolean {
+  if (!assetId) return false;
   const rec = meshAssetMap.get(assetId);
-  if (rec) {
-    rec.refCount += 1;
-  }
+  if (!rec) return false;
+  rec.refCount += 1;
+  return true;
 }
 
 export function releaseMeshAsset(assetId: string | undefined): void {
@@ -93,16 +117,22 @@ export function releaseMeshAsset(assetId: string | undefined): void {
   if (rec.refCount === 0) {
     disposeCachedGeometry(rec);
     meshAssetMap.delete(assetId);
+    notifyRegistryListeners();
   }
 }
 
 export function syncActiveAssetRefs(activeAssetIds: Iterable<string>): void {
   const activeSet = new Set(activeAssetIds);
-  for (const [assetId, rec] of meshAssetMap.entries()) {
+  let changed = false;
+  for (const [assetId, rec] of [...meshAssetMap.entries()]) {
     if (!activeSet.has(assetId)) {
       disposeCachedGeometry(rec);
       meshAssetMap.delete(assetId);
+      changed = true;
     }
+  }
+  if (changed) {
+    notifyRegistryListeners();
   }
 }
 
@@ -125,10 +155,17 @@ export function getOrCreateThreeBufferGeometry(
     "position",
     new THREE.BufferAttribute(rec.centeredPositions, 3)
   );
-  geometry.setAttribute(
-    "normal",
-    new THREE.BufferAttribute(rec.normals, 3)
-  );
+  if (
+    rec.normals.length === rec.centeredPositions.length &&
+    rec.normals.length > 0
+  ) {
+    geometry.setAttribute(
+      "normal",
+      new THREE.BufferAttribute(rec.normals, 3)
+    );
+  } else {
+    geometry.computeVertexNormals();
+  }
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   geometry.dispose = function disposeRegistryCachedGeometry(
@@ -148,10 +185,12 @@ export function getRegisteredAssetCount(): number {
 }
 
 export function clearMeshAssets(): void {
+  if (meshAssetMap.size === 0) return;
   for (const rec of meshAssetMap.values()) {
     disposeCachedGeometry(rec);
   }
   meshAssetMap.clear();
+  notifyRegistryListeners();
 }
 
 /**
@@ -178,6 +217,7 @@ export function restoreMeshAssetRecord(params: {
     cachedThreeGeometry: null,
   };
   meshAssetMap.set(params.assetId, record);
+  notifyRegistryListeners();
   return record;
 }
 

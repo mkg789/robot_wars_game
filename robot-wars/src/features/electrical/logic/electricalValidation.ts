@@ -662,12 +662,12 @@ export function validateElectricalAssembly(params: {
         severity: "warning",
         code: "rail-current-exceeded",
         title: `Aggregate rail load exceeds ${rail.partName} limit`,
-        reason: `Combined loads connected to ${rail.partName} (${rail.ifaceName}) total ${rail.totalLoadA.toFixed(2)}A, exceeding ${rail.maxContA.toFixed(2)}A continuous limit.`,
+        reason: `Combined loads connected to ${rail.partName} (${rail.ifaceName}) total ${rail.totalLoadA.toFixed(2)}A, exceeding ${rail.maxContA.toFixed(2)}A continuous limit (minimum ${rail.totalLoadA.toFixed(2)}A continuous supply required).`,
         partId: rail.partId,
         interfaceId: rail.ifaceId,
         connectionId: rail.lastConnId,
         conditionEvaluated: "Summed continuous load draw across shared power-output interface.",
-        correctiveAction: "Offload actuators/motors to a battery PDB or higher-current buck converter.",
+        correctiveAction: `Supply at least ${rail.totalLoadA.toFixed(2)}A continuous (offload actuators/motors to a battery PDB or higher-current buck converter).`,
         provenance: rail.provenance,
       });
     }

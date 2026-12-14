@@ -132,7 +132,7 @@ describe("Phase 9.4: Closed-Loop Motion Control", () => {
     const { world } = buildClosedLoopWorld();
     world.start();
 
-    const started = world.trackVelocity(0.9, 0.35, {
+    const started = world.trackVelocity(0.45, 0.35, {
       linearVelocityPid: {
         kp: 0.8,
         ki: 0.3,
@@ -157,7 +157,7 @@ describe("Phase 9.4: Closed-Loop Motion Control", () => {
     const odo = world.getOdometryState();
     expect(motion.status).toBe("running");
     expect(motion.pidStates.linearVelocity.updateCount).toBeGreaterThan(100);
-    expect(odo.velocity.linearVelocityMps).toBeCloseTo(0.9, 1);
+    expect(odo.velocity.linearVelocityMps).toBeCloseTo(0.45, 1);
     expect(odo.velocity.angularVelocityRadPerSec).toBeCloseTo(0.35, 1);
   });
 

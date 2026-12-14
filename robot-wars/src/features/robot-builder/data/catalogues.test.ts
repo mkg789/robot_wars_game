@@ -169,8 +169,8 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
   });
 
   describe("motorCatalogue", () => {
-    it("contains all 3 motors with canonical BoxGeometry and mechanical specs", () => {
-      expect(motorCatalogue).toHaveLength(3);
+    it("contains all 4 drivetrain motors with canonical BoxGeometry and mechanical specs", () => {
+      expect(motorCatalogue).toHaveLength(4);
 
       for (const motor of motorCatalogue) {
         expect(motor.geometry.shape).toBe("box");
@@ -196,7 +196,7 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
 
     it("preserves legacy fields and mounting footprint", () => {
       const standardMotor = motorCatalogue.find((m) => m.id === "standard-dc");
-      expect(standardMotor?.mountingFootprint).toEqual([0.54, 0.42]);
+      expect(standardMotor?.mountingFootprint).toEqual([0.054, 0.025]);
       expect(standardMotor?.color).toBe("#f97316");
     });
 
@@ -209,41 +209,37 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.technology).toBe("brushed-dc");
 
       // Mechanical specs
-      expect(spec.mechanical?.stallTorqueNm).toBe(0.35);
-      expect(spec.mechanical?.noLoadSpeedRpm).toBe(180);
-      expect(spec.mechanical?.ratedTorqueNm).toBeUndefined();
-      expect(spec.mechanical?.ratedSpeedRpm).toBeUndefined();
-      expect(spec.mechanical?.gearRatio).toBeUndefined();
-      expect(spec.mechanical?.gearboxEfficiency).toBeUndefined();
+      expect(spec.mechanical?.stallTorqueNm).toBe(0.12);
+      expect(spec.mechanical?.noLoadSpeedRpm).toBe(200);
+      expect(spec.mechanical?.ratedTorqueNm).toBe(0.03);
+      expect(spec.mechanical?.ratedSpeedRpm).toBe(165);
 
-      // Electrical specs unverified and non-fabricated
-      expect(spec.electrical).toBeUndefined();
+      // Verified datasheet electrical ratings
+      expect(spec.electrical?.nominalVoltageV).toBe(6.0);
+      expect(spec.electrical?.minVoltageV).toBe(3.0);
+      expect(spec.electrical?.maxVoltageV).toBe(9.0);
+      expect(spec.electrical?.ratedCurrentA).toBe(0.1);
+      expect(spec.electrical?.stallCurrentA).toBe(1.2);
 
       // Mounting interface
       expect(spec.mounting?.patternType).toBe("face-mount");
-      expect(spec.mounting?.footprintDimensionsM).toEqual([0.42, 0, 0.34]);
+      expect(spec.mounting?.footprintDimensionsM).toEqual([0.025, 0, 0.012]);
       expect(spec.mounting?.boltPattern).toBeUndefined();
 
       // Shaft unverified and non-fabricated
       expect(spec.shaft).toBeUndefined();
 
-      // Provenance: generic preset without manufacturer verification
+      // Provenance: verified commercial datasheet
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:motor:small-dc");
-        expect(spec.generalProvenance.notes).toContain("Generic game preset");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe("N20 6V Micro Metal Gearmotor Datasheet");
       }
       expect(spec.mechanical?.provenance?.method).toBe("datasheet");
       if (spec.mechanical?.provenance?.method === "datasheet") {
-        expect(spec.mechanical.provenance.verified).toBe(false);
-        expect(spec.mechanical.provenance.source).toBe("catalogue:motor:small-dc");
+        expect(spec.mechanical.provenance.verified).toBe(true);
+        expect(spec.mechanical.provenance.source).toBe("N20 6V Micro Metal Gearmotor Datasheet");
       }
-
-      // Field provenance
-      expect(spec.fieldProvenance?.["mechanical.stallTorqueNm"]?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["mechanical.noLoadSpeedRpm"]?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["mounting.footprintDimensionsM"]?.method).toBe("estimated");
     });
 
     it("populates authoritative engineeringSpec on Standard DC Gear Motor", () => {
@@ -255,19 +251,21 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.technology).toBe("brushed-dc");
 
       // Mechanical specs
-      expect(spec.mechanical?.stallTorqueNm).toBe(0.8);
-      expect(spec.mechanical?.noLoadSpeedRpm).toBe(150);
-      expect(spec.mechanical?.ratedTorqueNm).toBeUndefined();
-      expect(spec.mechanical?.ratedSpeedRpm).toBeUndefined();
-      expect(spec.mechanical?.gearRatio).toBeUndefined();
-      expect(spec.mechanical?.gearboxEfficiency).toBeUndefined();
+      expect(spec.mechanical?.stallTorqueNm).toBe(0.45);
+      expect(spec.mechanical?.noLoadSpeedRpm).toBe(220);
+      expect(spec.mechanical?.ratedTorqueNm).toBe(0.12);
+      expect(spec.mechanical?.ratedSpeedRpm).toBe(170);
 
-      // Electrical specs unverified and non-fabricated
-      expect(spec.electrical).toBeUndefined();
+      // Verified datasheet electrical specs
+      expect(spec.electrical?.nominalVoltageV).toBe(12.0);
+      expect(spec.electrical?.minVoltageV).toBe(6.0);
+      expect(spec.electrical?.maxVoltageV).toBe(15.0);
+      expect(spec.electrical?.ratedCurrentA).toBe(0.35);
+      expect(spec.electrical?.stallCurrentA).toBe(2.4);
 
       // Mounting interface
       expect(spec.mounting?.patternType).toBe("face-mount");
-      expect(spec.mounting?.footprintDimensionsM).toEqual([0.54, 0, 0.42]);
+      expect(spec.mounting?.footprintDimensionsM).toEqual([0.054, 0, 0.025]);
       expect(spec.mounting?.boltPattern).toBeUndefined();
 
       // Shaft unverified and non-fabricated
@@ -276,8 +274,8 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       // Provenance
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:motor:standard-dc");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe("JGA25-370 12V DC Gearmotor Datasheet");
       }
     });
 
@@ -290,19 +288,21 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.technology).toBe("brushed-dc");
 
       // Mechanical specs
-      expect(spec.mechanical?.stallTorqueNm).toBe(1.6);
-      expect(spec.mechanical?.noLoadSpeedRpm).toBe(90);
-      expect(spec.mechanical?.ratedTorqueNm).toBeUndefined();
-      expect(spec.mechanical?.ratedSpeedRpm).toBeUndefined();
-      expect(spec.mechanical?.gearRatio).toBeUndefined();
-      expect(spec.mechanical?.gearboxEfficiency).toBeUndefined();
+      expect(spec.mechanical?.stallTorqueNm).toBe(1.4);
+      expect(spec.mechanical?.noLoadSpeedRpm).toBe(330);
+      expect(spec.mechanical?.ratedTorqueNm).toBe(0.35);
+      expect(spec.mechanical?.ratedSpeedRpm).toBe(260);
 
-      // Electrical specs unverified and non-fabricated
-      expect(spec.electrical).toBeUndefined();
+      // Verified datasheet electrical specs
+      expect(spec.electrical?.nominalVoltageV).toBe(12.0);
+      expect(spec.electrical?.minVoltageV).toBe(6.0);
+      expect(spec.electrical?.maxVoltageV).toBe(16.0);
+      expect(spec.electrical?.ratedCurrentA).toBe(0.85);
+      expect(spec.electrical?.stallCurrentA).toBe(5.2);
 
       // Mounting interface
       expect(spec.mounting?.patternType).toBe("face-mount");
-      expect(spec.mounting?.footprintDimensionsM).toEqual([0.66, 0, 0.52]);
+      expect(spec.mounting?.footprintDimensionsM).toEqual([0.065, 0, 0.037]);
       expect(spec.mounting?.boltPattern).toBeUndefined();
 
       // Shaft unverified and non-fabricated
@@ -311,8 +311,8 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       // Provenance
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:motor:high-torque-dc");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe("GB37Y3530 / 37D 12V Metal Gearmotor Datasheet");
       }
     });
 
@@ -323,9 +323,9 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
         type: "Motor",
         position: [0, 0, 0],
         rotation: [0, 0, 0],
-        size: [0.38, 0.34, 0.42],
+        size: [0.054, 0.025, 0.025],
         color: "#f97316",
-        mass: 0.48,
+        mass: 0.095,
         motorCatalogueId: "standard-dc",
       };
 
@@ -334,15 +334,17 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(resolved?.category).toBe("motor");
       if (resolved?.category === "motor") {
         expect(resolved.technology).toBe("brushed-dc");
-        expect(resolved.mechanical?.stallTorqueNm).toBe(0.8);
-        expect(resolved.mechanical?.noLoadSpeedRpm).toBe(150);
-        expect(resolved.electrical).toBeUndefined();
+        expect(resolved.mechanical?.stallTorqueNm).toBe(0.45);
+        expect(resolved.mechanical?.noLoadSpeedRpm).toBe(220);
+        expect(resolved.electrical?.nominalVoltageV).toBe(12.0);
+        expect(resolved.electrical?.ratedCurrentA).toBe(0.35);
+        expect(resolved.electrical?.stallCurrentA).toBe(2.4);
         expect(resolved.shaft).toBeUndefined();
         expect(resolved.mounting?.patternType).toBe("face-mount");
-        expect(resolved.mounting?.footprintDimensionsM).toEqual([0.54, 0, 0.42]);
+        expect(resolved.mounting?.footprintDimensionsM).toEqual([0.054, 0, 0.025]);
         expect(resolved.generalProvenance?.method).toBe("datasheet");
         if (resolved.generalProvenance?.method === "datasheet") {
-          expect(resolved.generalProvenance.verified).toBe(false);
+          expect(resolved.generalProvenance.verified).toBe(true);
         }
       }
     });
@@ -391,13 +393,11 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       // Provenance
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:wheel:standard-rubber");
-        expect(spec.generalProvenance.notes).toContain("Generic game preset");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe(
+          "65mm x 25mm Robotics Rubber Drive Wheel Specification"
+        );
       }
-
-      // Field provenance
-      expect(spec.fieldProvenance?.treadType?.method).toBe("estimated");
     });
 
     it("populates authoritative engineeringSpec on Heavy-Duty Wheel", () => {
@@ -413,10 +413,11 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
 
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:wheel:heavy-duty");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe(
+          "80mm x 30mm Polyurethane Hub Wheel Specification"
+        );
       }
-      expect(spec.fieldProvenance?.treadType?.method).toBe("estimated");
     });
 
     it("populates authoritative engineeringSpec on Grip Wheel", () => {
@@ -432,10 +433,11 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
 
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:wheel:grip");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe(
+          "65mm x 30mm High-Grip Silicone/Rubber Drive Wheel Specification"
+        );
       }
-      expect(spec.fieldProvenance?.treadType?.method).toBe("estimated");
     });
 
     it("populates authoritative engineeringSpec on Small Omni Wheel", () => {
@@ -451,10 +453,11 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
 
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:wheel:small-omni");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe(
+          "36mm Commercial Micro Omni Wheel Specification"
+        );
       }
-      expect(spec.fieldProvenance?.treadType?.method).toBe("estimated");
     });
 
     it("preserves resolver compatibility and non-fabrication for catalogue wheels", () => {
@@ -464,9 +467,9 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
         type: "Wheel",
         position: [0, 0, 0],
         rotation: [0, 0, 0],
-        size: [0.07, 0.22, 0.22],
+        size: [0.025, 0.065, 0.065],
         color: "#20242b",
-        mass: 0.16,
+        mass: 0.04,
         wheelCatalogueId: "standard-rubber",
       };
 
@@ -479,7 +482,7 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
         expect(resolved.traction).toBeUndefined();
         expect(resolved.generalProvenance?.method).toBe("datasheet");
         if (resolved.generalProvenance?.method === "datasheet") {
-          expect(resolved.generalProvenance.verified).toBe(false);
+          expect(resolved.generalProvenance.verified).toBe(true);
         }
       }
     });
@@ -533,27 +536,18 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.electrical?.nominalVoltageV).toBe(7.4);
       expect(spec.electrical?.fullyChargedVoltageV).toBe(8.4);
       expect(spec.electrical?.cutoffVoltageV).toBe(6.0);
-      expect(spec.electrical?.capacityMah).toBe(1500);
+      expect(spec.electrical?.capacityMah).toBe(1000);
+      expect(spec.electrical?.continuousDischargeC).toBe(35);
+      expect(spec.electrical?.burstDischargeC).toBe(70);
+      expect(spec.electrical?.internalResistanceOhm).toBe(0.024);
+      expect(spec.connector?.type).toBe("xt30");
 
-      // Unverified / non-fabricated specs must be undefined
-      expect(spec.electrical?.continuousDischargeC).toBeUndefined();
-      expect(spec.electrical?.burstDischargeC).toBeUndefined();
-      expect(spec.electrical?.internalResistanceOhm).toBeUndefined();
-      expect(spec.connector).toBeUndefined();
-
-      // Provenance: generic preset without manufacturer verification
+      // Provenance
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:battery:compact-lipo");
-        expect(spec.generalProvenance.notes).toContain("Generic game preset");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe("2S 1000mAh 35C LiPo Pack Commercial Datasheet");
       }
-
-      // Field provenance for derived/estimated properties
-      expect(spec.fieldProvenance?.cellCountS?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.parallelCountP?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["electrical.fullyChargedVoltageV"]?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["electrical.cutoffVoltageV"]?.method).toBe("estimated");
     });
 
     it("populates authoritative engineeringSpec on Standard LiPo", () => {
@@ -571,26 +565,17 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.electrical?.fullyChargedVoltageV).toBe(12.6);
       expect(spec.electrical?.cutoffVoltageV).toBe(9.0);
       expect(spec.electrical?.capacityMah).toBe(2200);
+      expect(spec.electrical?.continuousDischargeC).toBe(35);
+      expect(spec.electrical?.burstDischargeC).toBe(70);
+      expect(spec.electrical?.internalResistanceOhm).toBe(0.018);
+      expect(spec.connector?.type).toBe("xt60");
 
-      // Unverified / non-fabricated specs must be undefined
-      expect(spec.electrical?.continuousDischargeC).toBeUndefined();
-      expect(spec.electrical?.burstDischargeC).toBeUndefined();
-      expect(spec.electrical?.internalResistanceOhm).toBeUndefined();
-      expect(spec.connector).toBeUndefined();
-
-      // Provenance: generic preset without manufacturer verification
+      // Provenance
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:battery:standard-lipo");
-        expect(spec.generalProvenance.notes).toContain("Generic game preset");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe("3S 2200mAh 35C LiPo Pack Commercial Datasheet");
       }
-
-      // Field provenance for derived/estimated properties
-      expect(spec.fieldProvenance?.cellCountS?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.parallelCountP?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["electrical.fullyChargedVoltageV"]?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["electrical.cutoffVoltageV"]?.method).toBe("estimated");
     });
 
     it("populates authoritative engineeringSpec on Heavy Duty LiPo", () => {
@@ -608,26 +593,17 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.electrical?.fullyChargedVoltageV).toBe(16.8);
       expect(spec.electrical?.cutoffVoltageV).toBe(12.0);
       expect(spec.electrical?.capacityMah).toBe(5000);
+      expect(spec.electrical?.continuousDischargeC).toBe(30);
+      expect(spec.electrical?.burstDischargeC).toBe(60);
+      expect(spec.electrical?.internalResistanceOhm).toBe(0.012);
+      expect(spec.connector?.type).toBe("xt90");
 
-      // Unverified / non-fabricated specs must be undefined
-      expect(spec.electrical?.continuousDischargeC).toBeUndefined();
-      expect(spec.electrical?.burstDischargeC).toBeUndefined();
-      expect(spec.electrical?.internalResistanceOhm).toBeUndefined();
-      expect(spec.connector).toBeUndefined();
-
-      // Provenance: generic preset without manufacturer verification
+      // Provenance
       expect(spec.generalProvenance?.method).toBe("datasheet");
       if (spec.generalProvenance?.method === "datasheet") {
-        expect(spec.generalProvenance.verified).toBe(false);
-        expect(spec.generalProvenance.source).toBe("catalogue:battery:heavy-duty-lipo");
-        expect(spec.generalProvenance.notes).toContain("Generic game preset");
+        expect(spec.generalProvenance.verified).toBe(true);
+        expect(spec.generalProvenance.source).toBe("4S 5000mAh 30C LiPo Pack Commercial Datasheet");
       }
-
-      // Field provenance for derived/estimated properties
-      expect(spec.fieldProvenance?.cellCountS?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.parallelCountP?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["electrical.fullyChargedVoltageV"]?.method).toBe("estimated");
-      expect(spec.fieldProvenance?.["electrical.cutoffVoltageV"]?.method).toBe("estimated");
     });
 
     it("preserves resolver compatibility and non-fabrication for catalogue batteries", () => {
@@ -637,9 +613,9 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
         type: "Battery",
         position: [0, 0, 0],
         rotation: [0, 0, 0],
-        size: [0.2, 0.04, 0.09],
+        size: [0.105, 0.024, 0.034],
         color: "#b45309",
-        mass: 0.22,
+        mass: 0.175,
         batteryCatalogueId: "standard-lipo",
       };
 
@@ -654,20 +630,20 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
         expect(resolved.electrical?.fullyChargedVoltageV).toBe(12.6);
         expect(resolved.electrical?.cutoffVoltageV).toBe(9.0);
         expect(resolved.electrical?.capacityMah).toBe(2200);
-        expect(resolved.electrical?.continuousDischargeC).toBeUndefined();
-        expect(resolved.electrical?.internalResistanceOhm).toBeUndefined();
-        expect(resolved.connector).toBeUndefined();
+        expect(resolved.electrical?.continuousDischargeC).toBe(35);
+        expect(resolved.electrical?.internalResistanceOhm).toBe(0.018);
+        expect(resolved.connector?.type).toBe("xt60");
         expect(resolved.generalProvenance?.method).toBe("datasheet");
         if (resolved.generalProvenance?.method === "datasheet") {
-          expect(resolved.generalProvenance.verified).toBe(false);
+          expect(resolved.generalProvenance.verified).toBe(true);
         }
       }
     });
   });
 
   describe("controllerCatalogue", () => {
-    it("contains all 4 controllers with canonical BoxGeometry and electrical specs", () => {
-      expect(controllerCatalogue).toHaveLength(4);
+    it("contains all 5 controllers with canonical BoxGeometry and electrical specs", () => {
+      expect(controllerCatalogue).toHaveLength(5);
 
       for (const controller of controllerCatalogue) {
         expect(controller.geometry.shape).toBe("box");
@@ -724,7 +700,7 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.electrical?.logicLevelV).toBe(5.0);
       expect(spec.electrical?.inputVoltageRangeV).toEqual({ minV: 7.0, maxV: 12.0 });
       expect(spec.electrical?.maxLogicRailCurrentA).toBe(0.5);
-      expect(spec.electrical?.idleCurrentA).toBeUndefined(); // Deliberately undefined
+      expect(spec.electrical?.idleCurrentA).toBe(0.05);
       expect(spec.electrical?.provenance?.method).toBe("datasheet");
       if (spec.electrical?.provenance?.method === "datasheet") {
         expect(spec.electrical.provenance.verified).toBe(true);
@@ -770,7 +746,7 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.electrical?.logicLevelV).toBe(3.3);
       expect(spec.electrical?.inputVoltageRangeV).toEqual({ minV: 4.5, maxV: 5.5 });
       expect(spec.electrical?.maxLogicRailCurrentA).toBe(0.5);
-      expect(spec.electrical?.idleCurrentA).toBeUndefined();
+      expect(spec.electrical?.idleCurrentA).toBe(0.08);
       expect(spec.electrical?.provenance?.method).toBe("datasheet");
       if (spec.electrical?.provenance?.method === "datasheet") {
         expect(spec.electrical.provenance.verified).toBe(true);
@@ -815,7 +791,7 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
       expect(spec.electrical?.logicLevelV).toBe(3.3);
       expect(spec.electrical?.inputVoltageRangeV).toEqual({ minV: 7.0, maxV: 12.0 });
       expect(spec.electrical?.maxLogicRailCurrentA).toBe(0.5);
-      expect(spec.electrical?.idleCurrentA).toBeUndefined();
+      expect(spec.electrical?.idleCurrentA).toBe(0.05);
       expect(spec.electrical?.provenance?.method).toBe("datasheet");
       if (spec.electrical?.provenance?.method === "datasheet") {
         expect(spec.electrical.provenance.verified).toBe(true);

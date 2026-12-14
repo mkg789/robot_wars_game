@@ -101,7 +101,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
           collisionResponse: { restitution: 0.2, contactFrictionCoeff: 0.3 },
         },
         phases: [
-          { durationSeconds: 2.5, frameDurationSeconds: 0.05, input: { leftThrottle: 1.0, rightThrottle: 1.0 } },
+          { durationSeconds: 5.0, frameDurationSeconds: 0.05, input: { leftThrottle: 1.0, rightThrottle: 1.0 } },
         ],
       });
 
@@ -120,7 +120,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
           collisionResponse: { restitution: 0.2, contactFrictionCoeff: 0.3 },
         },
         phases: [
-          { durationSeconds: 2.5, frameDurationSeconds: 0.05, input: { leftThrottle: -1.0, rightThrottle: -1.0 } },
+          { durationSeconds: 5.0, frameDurationSeconds: 0.05, input: { leftThrottle: -1.0, rightThrottle: -1.0 } },
         ],
       });
 
@@ -716,7 +716,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
       // 2. Unpowered elastic centered collision (e=1, mu=0) preserves kinetic energy; inelastic/frictional dissipates it
       const elasticRun = runSimulationScenario({
         config: robot4WD,
-        initialPose: { x: 5.0, z: 0, heading: 0 },
+        initialPose: { x: 5.2, z: 0, heading: 0 },
         initialStateMutator: (s) => ({ ...s, longitudinalVelocityMps: 2.0 }),
         baseOptions: {
           arena: arena12x12,

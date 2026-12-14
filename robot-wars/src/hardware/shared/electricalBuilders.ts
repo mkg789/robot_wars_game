@@ -132,7 +132,9 @@ export function makeSensorItem(bp: SensorBlueprint): ElectricalCatalogueItem {
     direction: "input",
     supportedVoltage: { nominalV: bp.vNom, minV: bp.vMin, maxV: bp.vMax },
     currentLimits:
-      bp.typCurrentA !== undefined ? { nominalA: bp.typCurrentA } : undefined,
+      bp.typCurrentA !== undefined
+        ? { nominalA: bp.typCurrentA, maxContinuousA: bp.typCurrentA }
+        : undefined,
     signalTypes: [],
     isPower: true,
     connectorId: connId,
@@ -183,7 +185,9 @@ export function makeSensorItem(bp: SensorBlueprint): ElectricalCatalogueItem {
       role: "power-input",
       voltageSpec: { nominalV: bp.vNom, minV: bp.vMin, maxV: bp.vMax },
       currentSpec:
-        bp.typCurrentA !== undefined ? { nominalA: bp.typCurrentA } : undefined,
+        bp.typCurrentA !== undefined
+          ? { nominalA: bp.typCurrentA, maxContinuousA: bp.typCurrentA }
+          : undefined,
       pinIds: [vccPin.pinId],
       connectorId: connId,
       groundReferenceInterfaceId: gndIface.interfaceId,
@@ -370,8 +374,12 @@ export interface RegulatorBlueprint {
   efficiency?: number;
   dropoutVoltageV?: number;
   quiescentA?: number;
+  dims?: { length: number; height: number; width: number };
+  massKg?: number;
+  color?: string;
   datasheetUrl?: string;
   prov: ElectricalProvenance;
+  unknownFields?: readonly string[];
   assumptions: readonly string[];
 }
 
@@ -428,9 +436,9 @@ export function makeRegulatorItem(
     description: bp.description,
     componentType: bp.componentType,
     partType: "Structural Block",
-    dimensions: { length: 0.044, height: 0.014, width: 0.024 },
-    massKg: 0.018,
-    color: "#15803d",
+    dimensions: bp.dims ?? { length: 0.044, height: 0.014, width: 0.024 },
+    massKg: bp.massKg ?? 0.018,
+    color: bp.color ?? "#15803d",
     mechanicalMountCategory: "plate-mount",
     datasheetUrl: bp.datasheetUrl,
     provenance: bp.prov,
@@ -500,9 +508,10 @@ export function makeRegulatorItem(
       },
       assumptions: bp.assumptions,
       unknownFields:
-        bp.quiescentA === undefined
+        bp.unknownFields ??
+        (bp.quiescentA === undefined
           ? ["quiescentCurrentA", "thermalDeratingCurve"]
-          : [],
+          : []),
       provenance: bp.prov,
     },
   };
@@ -516,6 +525,7 @@ export interface ControllerBlueprint {
   logicV: number;
   vinMinV: number;
   vinMaxV: number;
+  idleCurrentA?: number;
   maxRailA: number;
   pwmCount: number;
   adcCount: number;
@@ -527,6 +537,7 @@ export interface ControllerBlueprint {
   color: string;
   datasheetUrl: string;
   prov: ElectricalProvenance;
+  unknownFields?: readonly string[];
 }
 
 export function makeControllerItem(
@@ -547,6 +558,10 @@ export function makeControllerItem(
       minV: bp.vinMinV,
       maxV: bp.vinMaxV,
     },
+    currentLimits:
+      bp.idleCurrentA !== undefined
+        ? { nominalA: bp.idleCurrentA, maxContinuousA: bp.idleCurrentA }
+        : undefined,
     signalTypes: [],
     isPower: true,
     connectorId: pwrConnId,
@@ -680,6 +695,10 @@ export function makeControllerItem(
             minV: bp.vinMinV,
             maxV: bp.vinMaxV,
           },
+          currentSpec:
+            bp.idleCurrentA !== undefined
+              ? { nominalA: bp.idleCurrentA, maxContinuousA: bp.idleCurrentA }
+              : undefined,
           pinIds: ["pin-vin"],
           connectorId: pwrConnId,
           groundReferenceInterfaceId: gndIface.interfaceId,
@@ -739,6 +758,7 @@ export function makeControllerItem(
         boardArchitecture: bp.boardArchitecture,
         logicLevelV: bp.logicV,
         inputVoltageRangeV: { minV: bp.vinMinV, maxV: bp.vinMaxV },
+        idleCurrentA: bp.idleCurrentA,
         maxLogicRailCurrentA: bp.maxRailA,
         gpioCount: bp.digitalCount,
         digitalPinCount: bp.digitalCount,
@@ -749,7 +769,9 @@ export function makeControllerItem(
       assumptions: [
         "Representative GPIO subset modeled; hardware peripheral multiplexing omitted.",
       ],
-      unknownFields: ["idleCurrentA"],
+      unknownFields:
+        bp.unknownFields ??
+        (bp.idleCurrentA === undefined ? ["idleCurrentA"] : []),
       provenance: bp.prov,
     },
   };

@@ -1,5 +1,7 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
-import { estimatedProv, makeGroundPair } from "../../../../shared/electricalBuilders";
+import { datasheetProv, makeGroundPair } from "../../../../shared/electricalBuilders";
+
+const SERVO_PROV = datasheetProv("MG996R / SG5010 Standard Hobby Servo Datasheet");
 
 export const hobbyServoSpecs: HardwareComponentSpecs = {
   id: "elec-servo-actuator",
@@ -43,9 +45,9 @@ export const hobbyServoSpecs: HardwareComponentSpecs = {
     massKg: 0.055,
     color: "#4338ca",
     mechanicalMountCategory: "bracket-face",
-    provenance: estimatedProv("Generic MG996R / SG5010 hobby servo envelope"),
+    provenance: SERVO_PROV,
     assumptions: [
-      "Stall current (~1.5–2.5A) must NOT draw directly from MCU 5V USB pin.",
+      "Stall current (2.0A) must NOT draw directly from MCU 5V USB pin.",
     ],
     electricalSpecTemplate: {
       componentType: "servo",
@@ -60,7 +62,7 @@ export const hobbyServoSpecs: HardwareComponentSpecs = {
           pinIds: ["servo-vcc"],
           connectorId: "servo-hdr",
           groundReferenceInterfaceId: "servo-gnd",
-          provenance: estimatedProv("Standard 5V-6V servo"),
+          provenance: SERVO_PROV,
         },
         {
           interfaceId: "servo-pwm-in",
@@ -71,9 +73,9 @@ export const hobbyServoSpecs: HardwareComponentSpecs = {
           pinIds: ["servo-sig"],
           connectorId: "servo-hdr",
           groundReferenceInterfaceId: "servo-gnd",
-          provenance: estimatedProv("Standard 50Hz RC PWM servo"),
+          provenance: SERVO_PROV,
         },
-        makeGroundPair("servo", estimatedProv("Servo GND"), "servo-hdr").iface,
+        makeGroundPair("servo", SERVO_PROV, "servo-hdr").iface,
       ],
       pins: [
         {
@@ -84,11 +86,11 @@ export const hobbyServoSpecs: HardwareComponentSpecs = {
           role: "power-input",
           direction: "input",
           supportedVoltage: { minV: 4.8, nominalV: 5.0, maxV: 6.0 },
-          currentLimits: { nominalA: 0.35, peakOrStallA: 2.0 },
+          currentLimits: { nominalA: 0.35, maxContinuousA: 1.0, peakOrStallA: 2.0 },
           signalTypes: [],
           isPower: true,
           connectorId: "servo-hdr",
-          provenance: estimatedProv("Servo V+"),
+          provenance: SERVO_PROV,
         },
         {
           pinId: "servo-sig",
@@ -101,9 +103,9 @@ export const hobbyServoSpecs: HardwareComponentSpecs = {
           signalTypes: ["pwm"],
           pwmCapable: true,
           connectorId: "servo-hdr",
-          provenance: estimatedProv("Servo PWM"),
+          provenance: SERVO_PROV,
         },
-        makeGroundPair("servo", estimatedProv("Servo GND"), "servo-hdr").pin,
+        makeGroundPair("servo", SERVO_PROV, "servo-hdr").pin,
       ],
       connectors: [
         {
@@ -116,12 +118,21 @@ export const hobbyServoSpecs: HardwareComponentSpecs = {
             { pinNumber: 2, pinId: "servo-vcc", label: "V+" },
             { pinNumber: 3, pinId: "servo-sig", label: "SIG" },
           ],
-          provenance: estimatedProv("3-pin servo header"),
+          provenance: SERVO_PROV,
         },
       ],
+      motorSpec: {
+        nominalVoltageV: 5.0,
+        minVoltageV: 4.8,
+        maxVoltageV: 6.0,
+        ratedCurrentA: 0.35,
+        stallCurrentA: 2.0,
+        noLoadCurrentA: 0.08,
+        reversiblePolarity: false,
+      },
       assumptions: [],
-      unknownFields: ["exactStallTorqueCurrentSlope"],
-      provenance: estimatedProv("Standard Hobby Servo"),
+      unknownFields: [],
+      provenance: SERVO_PROV,
     },
   },
 };

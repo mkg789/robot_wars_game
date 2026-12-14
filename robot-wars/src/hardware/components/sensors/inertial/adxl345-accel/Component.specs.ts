@@ -50,6 +50,7 @@ export const adxl345AccelSpecs: HardwareComponentSpecs = {
       nominalVoltageV: 3.3,
       minVoltageV: 2.0,
       maxVoltageV: 3.6,
+      continuousCurrentA: 0.001,
     },
     simulationKind: "accelerometer",
   },

@@ -8,6 +8,7 @@ import type {
   ImportedMaterialId,
   MeshAssetInspection,
 } from "../types/foundation.types";
+import { computeOrientedBoxExtents } from "./geometryAdapters";
 import { getMeshAssetRecord } from "./meshAssetRegistry";
 import { STL_UNIT_TO_METERS, computeLocalStlExtents } from "./stlParser";
 import {
@@ -50,9 +51,10 @@ export function resolveImportedEngineeringProperties(params: {
         ] as const)
       : params.transform.nonUniformScale;
 
-  const unitFactor = STL_UNIT_TO_METERS[params.transform.unit];
+  const unitFactor = STL_UNIT_TO_METERS[params.transform.unit] ?? 0.001;
   const volumeScale =
-    unitFactor ** 3 * scaleTuple[0] * scaleTuple[1] * scaleTuple[2];
+    unitFactor ** 3 *
+    Math.abs(scaleTuple[0] * scaleTuple[1] * scaleTuple[2]);
   const scaledVolumeM3 = params.inspection.rawSignedVolume * volumeScale;
 
   let resolvedMassKg: number | undefined;
@@ -180,6 +182,50 @@ export function resolveImportedEngineeringProperties(params: {
   };
 }
 
+function rotatePointEulerXYZ(
+  x: number,
+  y: number,
+  z: number,
+  rot?: readonly [number, number, number]
+): [number, number, number] {
+  if (
+    !rot ||
+    (Math.abs(rot[0]) <= 1e-6 &&
+      Math.abs(rot[1]) <= 1e-6 &&
+      Math.abs(rot[2]) <= 1e-6)
+  ) {
+    return [x, y, z];
+  }
+  const [rx, ry, rz] = rot;
+  const cx = Math.cos(rx);
+  const sx = Math.sin(rx);
+  const cy = Math.cos(ry);
+  const sy = Math.sin(ry);
+  const cz = Math.cos(rz);
+  const sz = Math.sin(rz);
+
+  const ae = cx * cz;
+  const af = cx * sz;
+  const be = sx * cz;
+  const bf = sx * sz;
+
+  const r00 = cy * cz;
+  const r01 = -cy * sz;
+  const r02 = sy;
+  const r10 = af + be * sy;
+  const r11 = ae - bf * sy;
+  const r12 = -sx * cy;
+  const r20 = bf - ae * sy;
+  const r21 = be + af * sy;
+  const r22 = cx * cy;
+
+  return [
+    r00 * x + r01 * y + r02 * z,
+    r10 * x + r11 * y + r12 * z,
+    r20 * x + r21 * y + r22 * z,
+  ];
+}
+
 /**
  * Generates decoupled simplified collision proxies ("bounding-box", "single-box",
  * "multi-box", or "convex-approx") from transformed bounds and optional STL vertices,
@@ -190,8 +236,12 @@ export function buildCustomCollisionConfig(params: {
   readonly extents: readonly [number, number, number];
   readonly assetId?: string;
   readonly customBoxes?: readonly CustomCollisionBox[];
+  readonly orientationRotation?: readonly [number, number, number];
 }): CustomCollisionConfig {
-  const [lx, hy, wz] = params.extents;
+  const [rawL, rawH, rawW] = params.extents;
+  const [lx, hy, wz] = params.orientationRotation
+    ? computeOrientedBoxExtents([rawL, rawH, rawW], params.orientationRotation)
+    : [rawL, rawH, rawW];
   const singleBox: CustomCollisionBox = {
     id: "proxy-primary-box",
     center: [0, 0, 0],
@@ -225,14 +275,17 @@ export function buildCustomCollisionConfig(params: {
           { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], count: 0 },
         ];
         const rawDims = asset.inspection.rawDimensions;
-        const sx = rawDims[0] > 1e-6 ? lx / rawDims[0] : 1;
-        const sy = rawDims[1] > 1e-6 ? hy / rawDims[1] : 1;
-        const sz = rawDims[2] > 1e-6 ? wz / rawDims[2] : 1;
+        const sx = rawDims[0] > 1e-6 ? rawL / rawDims[0] : 1;
+        const sy = rawDims[1] > 1e-6 ? rawH / rawDims[1] : 1;
+        const sz = rawDims[2] > 1e-6 ? rawW / rawDims[2] : 1;
         const pos = asset.centeredPositions;
         for (let i = 0; i < pos.length; i += 3) {
-          const x = pos[i] * sx;
-          const y = pos[i + 1] * sy;
-          const z = pos[i + 2] * sz;
+          const [x, y, z] = rotatePointEulerXYZ(
+            pos[i] * sx,
+            pos[i + 1] * sy,
+            pos[i + 2] * sz,
+            params.orientationRotation
+          );
           const idx = (x >= 0 ? 1 : 0) + (z >= 0 ? 2 : 0);
           const b = buckets[idx];
           b.count++;

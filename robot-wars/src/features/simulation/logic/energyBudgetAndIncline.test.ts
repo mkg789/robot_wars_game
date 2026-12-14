@@ -229,7 +229,8 @@ describe("Battery Energy Budget, Sizing Chain, Incline Gravity & ESC Thermal Der
       const store = useRobotStore.getState();
       store.installBattery("standard-lipo");
       store.installController("arduino-uno");
-      store.selectMotorCatalogueItem("high-torque-dc");
+      store.updatePartMass("foundation-chassis", 15.0);
+      store.selectMotorCatalogueItem("standard-dc");
       store.selectMountZone("front-left");
       store.placeMotor();
       store.selectMountZone("front-right");

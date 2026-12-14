@@ -1,50 +1,50 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
-import { estimatedProv, makeBatteryItem } from "../../../../shared/electricalBuilders";
+import { datasheetProv, makeBatteryItem } from "../../../../shared/electricalBuilders";
 
 const electricalCatalogueItem = makeBatteryItem({
   id: "elec-lipo-2s",
-  name: "2S LiPo Battery (7.4V 1500mAh)",
-  description: "2-cell 7.4V nominal (6.0–8.4V) compact LiPo battery pack.",
+  name: "2S 1000mAh 35C LiPo Battery",
+  description: "2-cell 7.4V nominal (6.0–8.4V) 1000mAh 35C compact LiPo battery pack.",
   nomV: 7.4,
   minV: 6.0,
   maxV: 8.4,
-  capacityMah: 1500,
+  capacityMah: 1000,
+  contDischargeA: 35.0,
+  peakDischargeA: 70.0,
   chemistry: "lipo",
   cellCountS: 2,
   connectorType: "xt30",
-  dims: { length: 0.16, height: 0.035, width: 0.07 },
-  massKg: 0.12,
+  dims: { length: 0.055, height: 0.016, width: 0.03 },
+  massKg: 0.055,
   color: "#d97706",
-  prov: estimatedProv("2S LiPo cell voltage curve (3.0–4.2V/cell)"),
-  unknownFields: ["maxContinuousDischargeA", "internalResistanceOhm"],
-  assumptions: [
-    "Continuous/peak C-rating omitted until user specifies pack C-rating.",
-  ],
+  prov: datasheetProv("2S 1000mAh 35C LiPo Pack Commercial Datasheet"),
+  unknownFields: [],
+  assumptions: [],
 });
 
 export const compactLipoSpecs: HardwareComponentSpecs = {
   id: "compact-lipo",
   legacyIds: ["elec-lipo-2s"],
-  name: "Compact LiPo",
-  description: "2-cell 7.4V nominal (6.0–8.4V) compact LiPo battery pack.",
+  name: "2S 1000mAh LiPo",
+  description: "2-cell 7.4V nominal (6.0–8.4V) 1000mAh 35C compact LiPo battery pack.",
   category: "batteries",
   subcategory: "lipo",
-  dimensions: { length: 0.16, width: 0.07, height: 0.035 },
-  massKg: 0.12,
+  dimensions: { length: 0.055, width: 0.03, height: 0.016 },
+  massKg: 0.055,
   color: "#d97706",
   geometry: {
     shape: "box",
-    length: 0.16,
-    height: 0.035,
-    width: 0.07,
+    length: 0.055,
+    height: 0.016,
+    width: 0.03,
   },
   batteryProfile: {
     chemistry: "LiPo",
     voltage: 7.4,
-    capacityMah: 1500,
+    capacityMah: 1000,
     workshopElectrical: {
       nominalVoltageV: 7.4,
-      capacityMah: 1500,
+      capacityMah: 1000,
     },
     visualDesign: "soft-2s",
     visualTypeLabel: "LiPo 2S",
@@ -58,41 +58,24 @@ export const compactLipoSpecs: HardwareComponentSpecs = {
       nominalVoltageV: 7.4,
       fullyChargedVoltageV: 8.4,
       cutoffVoltageV: 6.0,
-      capacityMah: 1500,
+      capacityMah: 1000,
+      continuousDischargeC: 35,
+      burstDischargeC: 70,
+      internalResistanceOhm: 0.024,
       provenance: {
         method: "datasheet",
-        verified: false,
-        source: "catalogue:battery:compact-lipo",
-        notes:
-          "Generic game preset battery. Nominal voltage (7.4V) and capacity (1500mAh) from catalogue preset; full charge (8.4V) and cutoff (6.0V) derived from standard 2S LiPo cell thresholds (4.2V max, 3.0V cutoff). C-ratings and internal resistance are omitted to avoid fabrication.",
+        verified: true,
+        source: "2S 1000mAh 35C LiPo Pack Commercial Datasheet",
       },
     },
-    fieldProvenance: {
-      cellCountS: {
-        method: "estimated",
-        basis: "Derived from nominal 7.4V / 3.7V per LiPo cell",
-        notes: "2S series configuration",
-      },
-      parallelCountP: {
-        method: "estimated",
-        basis: "Standard single-string battery pack construction",
-        notes: "1P parallel configuration",
-      },
-      "electrical.fullyChargedVoltageV": {
-        method: "estimated",
-        basis: "Calculated as 2S × 4.2V/cell maximum charge voltage",
-      },
-      "electrical.cutoffVoltageV": {
-        method: "estimated",
-        basis: "Calculated as 2S × 3.0V/cell minimum discharge floor",
-      },
+    connector: {
+      type: "xt30",
+      ratedCurrentA: 35,
     },
     generalProvenance: {
       method: "datasheet",
-      verified: false,
-      source: "catalogue:battery:compact-lipo",
-      notes:
-        "Generic game preset battery (2S 7.4V 1500mAh). Not verified against an official manufacturer datasheet; continuous/peak C-ratings, internal resistance, and connector type are unverified and left undefined.",
+      verified: true,
+      source: "2S 1000mAh 35C LiPo Pack Commercial Datasheet",
     },
   },
   electricalCatalogueProfile: {

@@ -302,7 +302,7 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
         H * 0.5 + imp.transform.positionOffset[1],
         imp.transform.positionOffset[2],
       ],
-      rotation: [...imp.transform.orientationRotation],
+      rotation: [0, 0, 0],
       size: [localL, localH, localW],
       color: "#64748b",
       mass: resolvedMass,
@@ -1263,10 +1263,25 @@ export function mountPartOnAssemblyParent(params: {
     let relPos: [number, number, number];
     let relRot: [number, number, number];
 
+    const isElectronicsDraft =
+      nextPart.type === "Battery" ||
+      nextPart.type === "Controller" ||
+      nextPart.type === "Sensor" ||
+      nextPart.type === "Motor Driver" ||
+      nextPart.type === "Power Module" ||
+      nextPart.type === "Communication Module" ||
+      Boolean(
+        nextPart.batteryCatalogueId ||
+          nextPart.controllerCatalogueId ||
+          nextPart.sensorCatalogueId ||
+          nextPart.electricalCatalogueId ||
+          nextPart.electricalSpec
+      );
+
     if (
       chosenParentIface &&
       !explicitPosition &&
-      parentPart.id !== "foundation-chassis"
+      (parentPart.id !== "foundation-chassis" || Boolean(parentInterfaceId))
     ) {
       const attachedTransform = computeAttachedChildTransform(
         parentPart,
@@ -1274,14 +1289,41 @@ export function mountPartOnAssemblyParent(params: {
         nextPart,
         chosenChildIface
       );
+      const isHorizontalDeck =
+        parentPart.id === "foundation-chassis" &&
+        (chosenParentIface.kind === "foundation-deck" ||
+          chosenParentIface.id.includes("top")) &&
+        Math.abs(chosenParentIface.rotation[0]) < 0.1 &&
+        Math.abs(chosenParentIface.rotation[2]) < 0.1;
+      const worldRotation: [number, number, number] =
+        isElectronicsDraft && isHorizontalDeck
+          ? [0, attachedTransform.worldRotation[1], 0]
+          : attachedTransform.worldRotation;
+      if (isElectronicsDraft && isHorizontalDeck) {
+        const rel = computeRelativeTransformBetweenParts(
+          parentPart,
+          attachedTransform.worldPosition,
+          worldRotation
+        );
+        relPos = [...rel.relativePosition];
+        relRot = [...rel.relativeRotation];
+      } else {
+        relPos = attachedTransform.relativePosition;
+        relRot = attachedTransform.relativeRotation;
+      }
       nextPart = {
         ...nextPart,
         position: attachedTransform.worldPosition,
-        rotation: attachedTransform.worldRotation,
+        rotation: worldRotation,
       };
-      relPos = attachedTransform.relativePosition;
-      relRot = attachedTransform.relativeRotation;
     } else {
+      const safeWorldRotation: [number, number, number] = isElectronicsDraft
+        ? [0, nextPart.rotation[1], 0]
+        : nextPart.rotation;
+      nextPart =
+        safeWorldRotation !== nextPart.rotation
+          ? { ...nextPart, rotation: safeWorldRotation }
+          : nextPart;
       const rel = computeRelativeTransformBetweenParts(
         parentPart,
         nextPart.position,

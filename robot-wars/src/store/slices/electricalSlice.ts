@@ -2,6 +2,7 @@ import type {
   RobotPart,
   ComponentType,
 } from "../../features/robot-builder/mechanicalApi";
+import { getFoundationTopSurfaceWorldY } from "../../features/robot-builder/logic/geometryAdapters";
 import {
   getElectricalCatalogueItem,
   resolvePartElectricalSpec,
@@ -149,20 +150,163 @@ export function createElectricalSlice(
         if (!resolved) return state;
 
         const clonedPatch = structuredClone(patch);
+        let nextInterfaces = clonedPatch.interfaces ?? resolved.interfaces;
+        let nextPins = clonedPatch.pins ?? resolved.pins;
+
+        if (!clonedPatch.interfaces && clonedPatch.motorSpec) {
+          const m = clonedPatch.motorSpec;
+          nextInterfaces = nextInterfaces.map((iface) =>
+            iface.role === "power-input"
+              ? {
+                  ...iface,
+                  voltageSpec: {
+                    ...(iface.voltageSpec ?? {}),
+                    ...(m.nominalVoltageV !== undefined && { nominalV: m.nominalVoltageV }),
+                    ...(m.minVoltageV !== undefined && { minV: m.minVoltageV }),
+                    ...(m.maxVoltageV !== undefined && { maxV: m.maxVoltageV }),
+                  },
+                  currentSpec: {
+                    ...(iface.currentSpec ?? {}),
+                    ...(m.ratedCurrentA !== undefined && {
+                      nominalA: m.ratedCurrentA,
+                      maxContinuousA: m.ratedCurrentA,
+                    }),
+                    ...(m.stallCurrentA !== undefined && { peakOrStallA: m.stallCurrentA }),
+                  },
+                }
+              : iface
+          );
+        }
+        if (!clonedPatch.pins && clonedPatch.motorSpec) {
+          const m = clonedPatch.motorSpec;
+          nextPins = nextPins.map((pin) =>
+            pin.role === "power-input"
+              ? {
+                  ...pin,
+                  supportedVoltage: {
+                    ...(pin.supportedVoltage ?? {}),
+                    ...(m.nominalVoltageV !== undefined && { nominalV: m.nominalVoltageV }),
+                    ...(m.minVoltageV !== undefined && { minV: m.minVoltageV }),
+                    ...(m.maxVoltageV !== undefined && { maxV: m.maxVoltageV }),
+                  },
+                  currentLimits: {
+                    ...(pin.currentLimits ?? {}),
+                    ...(m.ratedCurrentA !== undefined && {
+                      nominalA: m.ratedCurrentA,
+                      maxContinuousA: m.ratedCurrentA,
+                    }),
+                    ...(m.stallCurrentA !== undefined && { peakOrStallA: m.stallCurrentA }),
+                  },
+                }
+              : pin
+          );
+        }
+        if (!clonedPatch.interfaces && clonedPatch.batterySpec) {
+          const b = clonedPatch.batterySpec;
+          nextInterfaces = nextInterfaces.map((iface) =>
+            iface.role === "power-output"
+              ? {
+                  ...iface,
+                  voltageSpec: {
+                    ...(iface.voltageSpec ?? {}),
+                    ...(b.nominalVoltageV !== undefined && { nominalV: b.nominalVoltageV }),
+                    ...(b.minOperatingVoltageV !== undefined && { minV: b.minOperatingVoltageV }),
+                    ...(b.maxVoltageV !== undefined && { maxV: b.maxVoltageV }),
+                  },
+                  currentSpec: {
+                    ...(iface.currentSpec ?? {}),
+                    ...(b.maxContinuousDischargeA !== undefined && {
+                      maxContinuousA: b.maxContinuousDischargeA,
+                    }),
+                    ...(b.peakDischargeA !== undefined && { peakOrStallA: b.peakDischargeA }),
+                  },
+                }
+              : iface
+          );
+        }
+        if (!clonedPatch.pins && clonedPatch.batterySpec) {
+          const b = clonedPatch.batterySpec;
+          nextPins = nextPins.map((pin) =>
+            pin.role === "power-output"
+              ? {
+                  ...pin,
+                  supportedVoltage: {
+                    ...(pin.supportedVoltage ?? {}),
+                    ...(b.nominalVoltageV !== undefined && { nominalV: b.nominalVoltageV }),
+                    ...(b.minOperatingVoltageV !== undefined && { minV: b.minOperatingVoltageV }),
+                    ...(b.maxVoltageV !== undefined && { maxV: b.maxVoltageV }),
+                  },
+                  currentLimits: {
+                    ...(pin.currentLimits ?? {}),
+                    ...(b.maxContinuousDischargeA !== undefined && {
+                      maxContinuousA: b.maxContinuousDischargeA,
+                    }),
+                    ...(b.peakDischargeA !== undefined && { peakOrStallA: b.peakDischargeA }),
+                  },
+                }
+              : pin
+          );
+        }
+
         const nextSpec: ElectricalComponentSpec = {
           ...resolved,
           ...clonedPatch,
           partId,
-          interfaces: clonedPatch.interfaces ?? resolved.interfaces,
-          pins: clonedPatch.pins ?? resolved.pins,
+          interfaces: nextInterfaces,
+          pins: nextPins,
           connectors: clonedPatch.connectors ?? resolved.connectors,
           assumptions: clonedPatch.assumptions ?? resolved.assumptions,
           unknownFields: clonedPatch.unknownFields ?? resolved.unknownFields,
         };
 
+        const syncEngineeringSpec = (
+          existing: RobotPart["engineeringSpec"]
+        ): RobotPart["engineeringSpec"] => {
+          if (existing?.category === "motor" && clonedPatch.motorSpec) {
+            const m = clonedPatch.motorSpec;
+            return {
+              ...existing,
+              electrical: {
+                ...(existing.electrical ?? {}),
+                ...(m.nominalVoltageV !== undefined && { nominalVoltageV: m.nominalVoltageV }),
+                ...(m.minVoltageV !== undefined && { minVoltageV: m.minVoltageV }),
+                ...(m.maxVoltageV !== undefined && { maxVoltageV: m.maxVoltageV }),
+                ...(m.ratedCurrentA !== undefined && { ratedCurrentA: m.ratedCurrentA }),
+                ...(m.stallCurrentA !== undefined && { stallCurrentA: m.stallCurrentA }),
+                ...(m.noLoadCurrentA !== undefined && { noLoadCurrentA: m.noLoadCurrentA }),
+              },
+            };
+          }
+          if (existing?.category === "battery" && clonedPatch.batterySpec) {
+            const b = clonedPatch.batterySpec;
+            return {
+              ...existing,
+              electrical: {
+                ...(existing.electrical ?? {}),
+                ...(b.nominalVoltageV !== undefined && { nominalVoltageV: b.nominalVoltageV }),
+                ...(b.maxVoltageV !== undefined && { fullyChargedVoltageV: b.maxVoltageV }),
+                ...(b.minOperatingVoltageV !== undefined && { cutoffVoltageV: b.minOperatingVoltageV }),
+                ...(b.capacityMah !== undefined && { capacityMah: b.capacityMah }),
+                ...(b.internalResistanceOhm !== undefined && {
+                  internalResistanceOhm: b.internalResistanceOhm,
+                }),
+              },
+            };
+          }
+          return existing;
+        };
+
         return {
           parts: state.parts.map((part) =>
-            part.id === partId ? { ...part, electricalSpec: nextSpec } : part
+            part.id === partId
+              ? {
+                  ...part,
+                  electricalSpec: nextSpec,
+                  ...(part.engineeringSpec && {
+                    engineeringSpec: syncEngineeringSpec(part.engineeringSpec),
+                  }),
+                }
+              : part
           ),
         };
       });
@@ -296,7 +440,7 @@ export function createElectricalSlice(
         const offsetCol = (elecIdx % 3) - 1;
         const offsetRow = Math.floor(elecIdx / 3) % 3 - 1;
         const deckBaseY = state.foundation
-          ? state.foundation.height + dims[1] * 0.5 + 0.01
+          ? getFoundationTopSurfaceWorldY(state.foundation) + dims[1] * 0.5 + 0.01
           : dims[1] * 0.5 + 0.08;
         const defaultPos: [number, number, number] = options?.position ?? [
           Number((offsetCol * 0.085).toFixed(3)),

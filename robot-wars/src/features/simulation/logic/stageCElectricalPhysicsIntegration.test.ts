@@ -70,13 +70,21 @@ describe("Stage C: Electrical-to-Physics Integration", () => {
   });
 
   it("aligns electrical motor specs cleanly across ElectricalCatalogue, EngineeringAdapters, and SimulationConfigCompiler without inventing missing catalogue data", () => {
-    const { leftMotorId } = resetAndBuildBaseAssembly("standard-lipo");
+    const { leftMotorId, rightMotorId } = resetAndBuildBaseAssembly("standard-lipo");
     const store = useRobotStore.getState();
     const mechMotor = store.parts.find((p) => p.id === leftMotorId)!;
 
-    // Built-in mechanical motor intentionally omits nominalVoltageV to avoid fabrication
+    // Standardized catalogue motor exposes verified electrical ratings without fabrication
     const mechSpec = resolveMotorEngineeringSpec(mechMotor);
-    expect(mechSpec.electrical?.nominalVoltageV).toBeUndefined();
+    expect(mechSpec.electrical?.nominalVoltageV).toBe(12.0);
+
+    // Custom motor without electrical fields omits nominalVoltageV cleanly
+    const customMechSpec = resolveMotorEngineeringSpec({
+      ...mechMotor,
+      motorCatalogueId: undefined,
+      engineeringSpec: undefined,
+    });
+    expect(customMechSpec.electrical?.nominalVoltageV).toBeUndefined();
 
     // Electrical catalogue motor exposes explicit motorSpec ratings; EngineeringAdapters must resolve them cleanly
     const elecMotorId = store.installElectricalCatalogueItem("elec-dc-motor-actuator")!;
@@ -87,8 +95,16 @@ describe("Stage C: Electrical-to-Physics Integration", () => {
     expect(resolvedElecMotor.electrical?.ratedCurrentA).toBe(1.4);
     expect(resolvedElecMotor.electrical?.stallCurrentA).toBe(4.5);
 
+    store.updatePartElectricalProperties(leftMotorId, {
+      motorSpec: { stallCurrentA: 5.2 },
+    });
+    const unverifiedParts = useRobotStore.getState().parts.map((p) =>
+      p.id === rightMotorId
+        ? { ...p, motorCatalogueId: undefined, engineeringSpec: undefined }
+        : p
+    );
     const compiled = compileSimulationConfig({
-      parts: useRobotStore.getState().parts,
+      parts: unverifiedParts,
       connections: useRobotStore.getState().connections,
       drivetrain: useRobotStore.getState().drivetrain,
       foundation: useRobotStore.getState().foundation,
@@ -440,6 +456,18 @@ describe("Stage C: Electrical-to-Physics Integration", () => {
   it("models regulated BEC / Buck rails distinctly from unregulated battery rails including regulator dropout brownout", () => {
     const { batId, leftMotorId, rightMotorId } = resetAndBuildBaseAssembly("compact-lipo");
     const store = useRobotStore.getState();
+
+    // Configure Left motor as a 5V-capable motor (3.0–9.0V) so 5V Buck rail powers it cleanly without undervoltage error
+    store.updatePartElectricalProperties(leftMotorId, {
+      motorSpec: {
+        nominalVoltageV: 5.0,
+        minVoltageV: 3.0,
+        maxVoltageV: 9.0,
+        ratedCurrentA: 0.85,
+        stallCurrentA: 5.2,
+        reversiblePolarity: true,
+      },
+    });
 
     // Catalogue 5V Buck Regulator has 2.0V dropout (needs >= 7.0V input) feeding Left motor;
     // Right motor wired directly to Battery (unregulated)

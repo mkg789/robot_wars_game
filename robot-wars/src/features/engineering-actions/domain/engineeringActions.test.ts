@@ -1126,6 +1126,8 @@ describe("EA-1: Engineering Actions Foundation", () => {
 
       // 2. Box-beam with parent offset and child l-bracket preserves transforms and UI selection state
       assembleConfiguredRobotFixture({ wireEscAndMotors: false });
+      const ballastId = addElevatedPayloadForHighCom(0.22);
+      useRobotStore.getState().updatePartMass(ballastId, 6.0);
       const store = useRobotStore.getState();
       const beamId = store.addStructuralPart("box-beam")!;
       const beamInitial = useRobotStore
@@ -1319,7 +1321,7 @@ describe("EA-1: Engineering Actions Foundation", () => {
 
       // Add heavy non-replaceable custom ballast so motor-torque limit triggers excessive-mass
       const ballastId = addElevatedPayloadForHighCom(0.22);
-      useRobotStore.getState().updatePartMass(ballastId, 10.5);
+      useRobotStore.getState().updatePartMass(ballastId, 19.0);
 
       const unverifiedCtx = getStoreContext();
       const unverifiedReport = analyzeRobotEngineering(unverifiedCtx);
@@ -1328,83 +1330,99 @@ describe("EA-1: Engineering Actions Foundation", () => {
       )!;
       expect(massFinding).toBeDefined();
 
-      // 1) high-torque-dc lacks catalogue electrical curves -> MUST block wired replacement (never reuse old 8A rating)
-      expect(registry.resolveActionsForFinding(massFinding, unverifiedCtx)).toEqual(
-        []
-      );
-      expect(
-        useRobotStore
-          .getState()
-          .replaceDrivetrainMotors(
-            [fixture.leftMotorId, fixture.rightMotorId],
-            "high-torque-dc"
-          )
-      ).toBe(false);
-      expect(
-        useRobotStore.getState().parts.find((p) => p.id === fixture.leftMotorId)
-          ?.motorCatalogueId
-      ).toBe("standard-dc");
-
-      // Forged proposal targeting unverified wired high-torque-dc must fail validateProposal
-      const forgedUnverifiedProposal: EngineeringActionProposal = {
-        proposalId: "forged-unverified-motor",
-        actionId: "mechanical-mass-action-drivetrain-motor",
-        findingId: massFinding.id,
-        findingCode: massFinding.code,
-        domain: "mechanical",
-        kind: "mechanical-replace-component",
-        title: "Upgrade to High-Torque DC Gear Motor",
-        explanation: "Should block missing electrical specs.",
-        stateFingerprint: computeAssemblyActionFingerprint(unverifiedCtx),
-        changes: [
-          {
-            kind: "mechanical-component-replacement",
-            replacementKind: "drivetrain-motor",
-            targetPartIds: [fixture.leftMotorId, fixture.rightMotorId],
-            targetNames: ["Left", "Right"],
-            beforeCatalogueId: "standard-dc,standard-dc",
-            afterCatalogueId: "high-torque-dc",
-            beforeTotalMassKg: 12,
-            afterTotalMassKg: 12.68,
-            beforePushToWeight: 0.12,
-            afterPushToWeight: 0.24,
-          },
-        ],
-        affectedPartIds: [fixture.leftMotorId, fixture.rightMotorId],
-        affectedConnectionIds: [],
-        validation: { valid: true, issues: [], warnings: [] },
-        isApplicable: true,
-        preview: {
-          beforeSummary: [],
-          afterSummary: [],
-          warnings: [],
-          affectedConnections: [],
-        },
-        createdAtIso: new Date().toISOString(),
-      };
-      const forgedUnverifiedRes = executeApprovedEngineeringAction({
-        proposal: forgedUnverifiedProposal,
-        approved: true,
-        port,
-        registry,
-      });
-      expect(forgedUnverifiedRes.status).toBe("validation-failed");
-
-      // Manual explanation explicitly identifies missing verified electrical specs on wired replacement motors
-      const unverifiedSolution = suggestFindingSolution({
-        finding: massFinding,
-        context: unverifiedCtx,
-        registry,
-      });
-      expect(unverifiedSolution.automationStatus).toBe("manual-only");
-      expect(unverifiedSolution.unavailabilityReason).toMatch(
-        /lack verified electrical/i
-      );
-
-      // 2) When replacement motor HAS verified electrical specifications, validate strictly against its own ratings
+      // 1) Simulate higher-torque replacement motors lacking verified electrical curves -> MUST block wired replacement (never reuse old 8A rating)
       const highTorqueDef = motorCatalogue.find((m) => m.id === "high-torque-dc")!;
+      const rs550Def = motorCatalogue.find((m) => m.id === "rs-550-gearmotor")!;
       const originalHighTorqueEngSpec = highTorqueDef.engineeringSpec;
+      const originalRs550EngSpec = rs550Def.engineeringSpec;
       try {
+        if (originalHighTorqueEngSpec?.category === "motor") {
+          highTorqueDef.engineeringSpec = {
+            ...structuredClone(originalHighTorqueEngSpec),
+            electrical: undefined,
+          };
+        }
+        if (originalRs550EngSpec?.category === "motor") {
+          rs550Def.engineeringSpec = {
+            ...structuredClone(originalRs550EngSpec),
+            electrical: undefined,
+          };
+        }
+
+        const strippedCtx = getStoreContext();
+        expect(registry.resolveActionsForFinding(massFinding, strippedCtx)).toEqual(
+          []
+        );
+        expect(
+          useRobotStore
+            .getState()
+            .replaceDrivetrainMotors(
+              [fixture.leftMotorId, fixture.rightMotorId],
+              "high-torque-dc"
+            )
+        ).toBe(false);
+        expect(
+          useRobotStore.getState().parts.find((p) => p.id === fixture.leftMotorId)
+            ?.motorCatalogueId
+        ).toBe("standard-dc");
+
+        // Forged proposal targeting unverified wired high-torque-dc must fail validateProposal
+        const forgedUnverifiedProposal: EngineeringActionProposal = {
+          proposalId: "forged-unverified-motor",
+          actionId: "mechanical-mass-action-drivetrain-motor",
+          findingId: massFinding.id,
+          findingCode: massFinding.code,
+          domain: "mechanical",
+          kind: "mechanical-replace-component",
+          title: "Upgrade to High-Torque DC Gear Motor",
+          explanation: "Should block missing electrical specs.",
+          stateFingerprint: computeAssemblyActionFingerprint(strippedCtx),
+          changes: [
+            {
+              kind: "mechanical-component-replacement",
+              replacementKind: "drivetrain-motor",
+              targetPartIds: [fixture.leftMotorId, fixture.rightMotorId],
+              targetNames: ["Left", "Right"],
+              beforeCatalogueId: "standard-dc,standard-dc",
+              afterCatalogueId: "high-torque-dc",
+              beforeTotalMassKg: 21,
+              afterTotalMassKg: 21.2,
+              beforePushToWeight: 0.12,
+              afterPushToWeight: 0.24,
+            },
+          ],
+          affectedPartIds: [fixture.leftMotorId, fixture.rightMotorId],
+          affectedConnectionIds: [],
+          validation: { valid: true, issues: [], warnings: [] },
+          isApplicable: true,
+          preview: {
+            beforeSummary: [],
+            afterSummary: [],
+            warnings: [],
+            affectedConnections: [],
+          },
+          createdAtIso: new Date().toISOString(),
+        };
+        const forgedUnverifiedRes = executeApprovedEngineeringAction({
+          proposal: forgedUnverifiedProposal,
+          approved: true,
+          port,
+          registry,
+        });
+        expect(forgedUnverifiedRes.status).toBe("validation-failed");
+
+        // Manual explanation explicitly identifies missing verified electrical specs on wired replacement motors
+        const unverifiedSolution = suggestFindingSolution({
+          finding: massFinding,
+          context: strippedCtx,
+          registry,
+        });
+        expect(unverifiedSolution.automationStatus).toBe("manual-only");
+        expect(unverifiedSolution.unavailabilityReason).toMatch(
+          /lack verified electrical/i
+        );
+
+        // 2) When replacement motor HAS verified electrical specifications, validate strictly against its own ratings
         highTorqueDef.engineeringSpec = {
           ...structuredClone(originalHighTorqueEngSpec!),
           electrical: {
@@ -1508,6 +1526,7 @@ describe("EA-1: Engineering Actions Foundation", () => {
         ).toBe("standard-dc");
       } finally {
         highTorqueDef.engineeringSpec = originalHighTorqueEngSpec;
+        rs550Def.engineeringSpec = originalRs550EngSpec;
       }
 
       // 3) Unwired replacement never silently retains old motor electrical ratings
@@ -1553,8 +1572,17 @@ describe("EA-1: Engineering Actions Foundation", () => {
         .getState()
         .parts.find((p) => p.id === unwiredFixture.leftMotorId)!;
       expect(unwiredAfter.electricalSpec).toBeUndefined();
+      // Replaces old 8A rating strictly with high-torque-dc's own 5.2A datasheet stall rating
       expect(
-        resolvePartElectricalSpec(unwiredAfter)?.unknownFields
+        resolvePartElectricalSpec(unwiredAfter)?.motorSpec?.stallCurrentA
+      ).toBe(5.2);
+      // An unverified custom motor with omitted electrical ratings exposes unknownFields rather than old 8A rating
+      expect(
+        resolvePartElectricalSpec({
+          ...unwiredAfter,
+          motorCatalogueId: undefined,
+          engineeringSpec: undefined,
+        })?.unknownFields
       ).toContain("stallCurrentA");
     });
 
@@ -1571,7 +1599,7 @@ describe("EA-1: Engineering Actions Foundation", () => {
       useRobotStore.getState().assignWheel(fixture.rightMotorId);
 
       const ballastId = addElevatedPayloadForHighCom(0.22);
-      useRobotStore.getState().updatePartMass(ballastId, 11.0);
+      useRobotStore.getState().updatePartMass(ballastId, 35.0);
 
       const beforeState = useRobotStore.getState();
       const beforeParts = JSON.stringify(beforeState.parts);
@@ -1659,7 +1687,7 @@ describe("EA-1: Engineering Actions Foundation", () => {
       useRobotStore.getState().assignWheel(fixture.leftMotorId);
       useRobotStore.getState().assignWheel(fixture.rightMotorId);
       const ballastId = addElevatedPayloadForHighCom(0.22);
-      useRobotStore.getState().updatePartMass(ballastId, 11.5);
+      useRobotStore.getState().updatePartMass(ballastId, 35.0);
 
       const wheelCtx = getStoreContext();
       const wheelFinding = analyzeRobotEngineering(wheelCtx).findings.find(
@@ -1733,9 +1761,8 @@ describe("EA-1: Engineering Actions Foundation", () => {
       assembleConfiguredRobotFixture({ wireEscAndMotors: false });
       const beam1 = addCatalogueStructuralPart("box-beam");
       const custom1 = addElevatedPayloadForHighCom(0.22);
-      // Total mass ~ 13.7 kg with standard-dc (14.55 N) -> P/W ~ 0.108.
-      // Replacing box-beam (0.62 kg) -> adjustable-bar (0.34 kg) lowers mass by 0.28 kg -> P/W ~ 0.110 (still < 0.15).
-      useRobotStore.getState().updatePartMass(custom1, 11.5);
+      const partialCtxTotal = 20.0;
+      useRobotStore.getState().updatePartMass(custom1, partialCtxTotal);
 
       const partialCtx = getStoreContext();
       const partialReport = analyzeRobotEngineering(partialCtx);
@@ -1766,15 +1793,15 @@ describe("EA-1: Engineering Actions Foundation", () => {
       assembleConfiguredRobotFixture({ wireEscAndMotors: false });
       const beam2 = addCatalogueStructuralPart("box-beam");
       const custom2 = addElevatedPayloadForHighCom(0.22);
-      // Set custom2 mass so total mass is ~ 10.0 kg (P/W ~ 0.148 < 0.15);
-      // dropping 0.28 kg brings total mass to ~ 9.72 kg (P/W ~ 0.153 >= 0.15).
+      // Set custom2 mass so total mass is ~ 18.95 kg (P/W ~ 0.1489 < 0.15);
+      // dropping 0.28 kg brings total mass to ~ 18.67 kg (P/W ~ 0.1512 >= 0.15).
       const currentPartsTotalExceptCustom2 = useRobotStore
         .getState()
         .parts.filter((p) => p.id !== custom2)
         .reduce((sum, p) => sum + (p.massKg ?? p.mass ?? 0), 0);
       useRobotStore
         .getState()
-        .updatePartMass(custom2, Number((10.0 - currentPartsTotalExceptCustom2).toFixed(3)));
+        .updatePartMass(custom2, Number((18.95 - currentPartsTotalExceptCustom2).toFixed(3)));
 
       const resolveCtx = getStoreContext();
       const resolveFinding = analyzeRobotEngineering(resolveCtx).findings.find(
@@ -1805,7 +1832,7 @@ describe("EA-1: Engineering Actions Foundation", () => {
       assembleConfiguredRobotFixture({ wireEscAndMotors: false });
       const beamId = addCatalogueStructuralPart("box-beam");
       const customId = addElevatedPayloadForHighCom(0.22);
-      useRobotStore.getState().updatePartMass(customId, 10.5);
+      useRobotStore.getState().updatePartMass(customId, 19.0);
 
       const ctxBefore = getStoreContext();
       const fpBefore = computeAssemblyActionFingerprint(ctxBefore);

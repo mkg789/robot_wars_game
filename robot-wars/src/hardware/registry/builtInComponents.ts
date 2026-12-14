@@ -1,6 +1,7 @@
 import type { HardwareComponentModule } from "../contracts";
 
 // Controllers
+import { ArduinoNanoComponent } from "../components/controllers/microcontrollers/arduino-nano";
 import { ArduinoUnoComponent } from "../components/controllers/microcontrollers/arduino-uno";
 import { Esp32DevkitComponent } from "../components/controllers/microcontrollers/esp32-devkit";
 import { RpiPicoComponent } from "../components/controllers/microcontrollers/rpi-pico";
@@ -19,8 +20,10 @@ import { IrLineArrayComponent } from "../components/sensors/optical/ir-line-arra
 import { IrObstacleComponent } from "../components/sensors/optical/ir-obstacle";
 
 // Motors
+import { Brushless2212OutrunnerComponent } from "../components/motors/brushless/brushless-2212-outrunner";
 import { DcMotor12vComponent } from "../components/motors/dc-geared/dc-motor-12v";
 import { HighTorqueDcComponent } from "../components/motors/dc-geared/high-torque-dc";
+import { Rs550GearmotorComponent } from "../components/motors/dc-geared/rs-550-gearmotor";
 import { SmallDcComponent } from "../components/motors/dc-geared/small-dc";
 import { StandardDcComponent } from "../components/motors/dc-geared/standard-dc";
 import { Solenoid12vComponent } from "../components/motors/linear-actuators/solenoid-12v";
@@ -47,6 +50,8 @@ import { LinearReg7805Component } from "../components/batteries/regulators/linea
 
 // Motor Drivers
 import { EscBrushed30aComponent } from "../components/motor-drivers/esc/esc-brushed-30a";
+import { EscBrushless30aComponent } from "../components/motor-drivers/esc/esc-brushless-30a";
+import { Bts7960HbridgeComponent } from "../components/motor-drivers/h-bridge/bts7960-hbridge";
 import { L298nHbridgeComponent } from "../components/motor-drivers/h-bridge/l298n-hbridge";
 import { Tb6612DualDcComponent } from "../components/motor-drivers/h-bridge/tb6612-dual-dc";
 import { Pca9685ServoCtrlComponent } from "../components/motor-drivers/servo-controllers/pca9685-servo-ctrl";
@@ -92,12 +97,15 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   Tb6612DualDcComponent,
   EscBrushed30aComponent,
   Pca9685ServoCtrlComponent,
+  Bts7960HbridgeComponent,
+  EscBrushless30aComponent,
 
   // Controllers
   ArduinoUnoComponent,
   Esp32DevkitComponent,
   Stm32NucleoComponent,
   RpiPicoComponent,
+  ArduinoNanoComponent,
 
   // Sensors
   UltrasonicHcSr04Component,
@@ -115,6 +123,8 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   SmallDcComponent,
   StandardDcComponent,
   HighTorqueDcComponent,
+  Rs550GearmotorComponent,
+  Brushless2212OutrunnerComponent,
   HobbyServoComponent,
   DcMotor12vComponent,
   Solenoid12vComponent,

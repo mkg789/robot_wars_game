@@ -15,6 +15,7 @@ const electricalCatalogueItem = makeRegulatorItem({
   outMaxV: 12.4,
   maxContA: 2.0,
   efficiency: 0.85,
+  quiescentA: 0.002,
   prov: estimatedProv("Generic MT3608 step-up breakout estimate"),
   assumptions: [
     "Input current exceeds output current by (Vout/Vin)/efficiency (~85% assumed).",

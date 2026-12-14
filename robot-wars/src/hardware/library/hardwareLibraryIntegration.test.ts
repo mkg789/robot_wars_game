@@ -918,7 +918,7 @@ describe("Phase 5: Robot Wars <-> Hardware Library Integration", () => {
       await offlineSync.refresh();
       expect(offlineSync.getSnapshot().status).toBe("offline");
       expect(offlineSync.getSnapshot().lastError).toBeTruthy();
-      expect(getControllerCatalogue()).toHaveLength(4);
+      expect(getControllerCatalogue()).toHaveLength(5);
       expect(hardwareRegistry.has("arduino-uno")).toBe(true);
     });
 
@@ -1102,8 +1102,8 @@ describe("Phase 5: Robot Wars <-> Hardware Library Integration", () => {
       expect(panelHtml).toContain("5V, GND, D2 (PWM)");
     });
 
-    it("validates driver/communication/structural profiles, snapshot consistency, and built-in 56-module regression", () => {
-      expect(builtInHardwareComponents).toHaveLength(56);
+    it("validates driver/communication/structural profiles, snapshot consistency, and built-in 61-module regression", () => {
+      expect(builtInHardwareComponents).toHaveLength(61);
       for (const builtIn of builtInHardwareComponents) {
         expect(hardwareRegistry.has(builtIn.id)).toBe(true);
       }

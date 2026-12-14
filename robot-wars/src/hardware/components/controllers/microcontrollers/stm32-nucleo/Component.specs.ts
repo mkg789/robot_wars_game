@@ -1,8 +1,8 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
 import { datasheetProv, makeControllerItem } from "../../../../shared/electricalBuilders";
 
-const DIMENSIONS = { length: 0.07, width: 0.053, height: 0.014 } as const;
-const MASS_KG = 0.025;
+const DIMENSIONS = { length: 0.082, width: 0.07, height: 0.016 } as const;
+const MASS_KG = 0.036;
 const COLOR = "#2563eb";
 const DATASHEET_URL =
   "https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf";
@@ -16,6 +16,7 @@ const electricalCatalogueItem = makeControllerItem({
   logicV: 3.3,
   vinMinV: 7.0,
   vinMaxV: 12.0,
+  idleCurrentA: 0.05,
   maxRailA: 0.5,
   pwmCount: 12,
   adcCount: 16,
@@ -63,6 +64,7 @@ export const stm32NucleoSpecs: HardwareComponentSpecs = {
         minV: 7.0,
         maxV: 12.0,
       },
+      idleCurrentA: 0.05,
       maxLogicRailCurrentA: 0.5,
       provenance: {
         method: "datasheet",

@@ -21,6 +21,7 @@ import {
 import {
   getMeshAssetRecord,
 } from "../../features/robot-builder/logic/meshAssetRegistry";
+import { STL_UNIT_TO_METERS } from "../../features/robot-builder/logic/stlParser";
 import { createStarterPresets } from "../../features/programming/logic/programPersistence";
 import { SIMULATION_ARENA_PRESETS } from "../../features/simulation/logic/simulationWorld";
 import type {
@@ -407,6 +408,7 @@ export function createFoundationSlice(
             params.collision.mode === "single-box"
               ? params.collision.boxes
               : undefined,
+          orientationRotation: params.transform.orientationRotation,
         });
 
         const foundation: FoundationConfig = {
@@ -628,6 +630,7 @@ export function createFoundationSlice(
 
         let nextLocalSize = target.size;
         let nextWorldExtents: readonly [number, number, number] = target.size;
+        const minClamp = partId === "foundation-chassis" ? 0.05 : 0.02;
         if (inspection && nextTransform) {
           const scaleTuple =
             nextTransform.scaleMode === "uniform"
@@ -642,7 +645,6 @@ export function createFoundationSlice(
             unit: nextTransform.unit,
             scale: scaleTuple,
           });
-          const minClamp = partId === "foundation-chassis" ? 0.05 : 0.02;
           nextLocalSize = [
             Math.max(minClamp, localExtents[0]),
             Math.max(0.02, localExtents[1]),
@@ -659,6 +661,45 @@ export function createFoundationSlice(
             Math.max(0.02, worldRaw[1]),
             Math.max(minClamp, worldRaw[2]),
           ];
+        } else if (target.meshTransform && nextTransform && patch.transform) {
+          const prevUnit = STL_UNIT_TO_METERS[target.meshTransform.unit] ?? 0.001;
+          const nextUnit = STL_UNIT_TO_METERS[nextTransform.unit] ?? 0.001;
+          const prevScale =
+            target.meshTransform.scaleMode === "uniform"
+              ? ([
+                  target.meshTransform.uniformScale,
+                  target.meshTransform.uniformScale,
+                  target.meshTransform.uniformScale,
+                ] as const)
+              : target.meshTransform.nonUniformScale;
+          const nextScale =
+            nextTransform.scaleMode === "uniform"
+              ? ([
+                  nextTransform.uniformScale,
+                  nextTransform.uniformScale,
+                  nextTransform.uniformScale,
+                ] as const)
+              : nextTransform.nonUniformScale;
+          const rx =
+            (nextUnit * Math.max(1e-5, Math.abs(nextScale[0]))) /
+            Math.max(1e-9, prevUnit * Math.max(1e-5, Math.abs(prevScale[0])));
+          const ry =
+            (nextUnit * Math.max(1e-5, Math.abs(nextScale[1]))) /
+            Math.max(1e-9, prevUnit * Math.max(1e-5, Math.abs(prevScale[1])));
+          const rz =
+            (nextUnit * Math.max(1e-5, Math.abs(nextScale[2]))) /
+            Math.max(1e-9, prevUnit * Math.max(1e-5, Math.abs(prevScale[2])));
+          nextLocalSize = [
+            Math.max(minClamp, target.size[0] * rx),
+            Math.max(0.02, target.size[1] * ry),
+            Math.max(minClamp, target.size[2] * rz),
+          ];
+          nextWorldExtents = computeTransformedStlExtents({
+            rawDimensions: nextLocalSize,
+            unit: "m",
+            scale: [1, 1, 1],
+            orientationRotation: nextTransform.orientationRotation,
+          });
         }
 
         const baseEng = target.importedEngineering;
@@ -727,6 +768,28 @@ export function createFoundationSlice(
           ];
         }
 
+        const isChassisDatum = partId === "foundation-chassis";
+        const hasExplicitOrientation =
+          patch.transform?.orientationRotation !== undefined;
+        const nextOrientationRotation: [number, number, number] = hasExplicitOrientation
+          ? [...nextTransform!.orientationRotation]
+          : isChassisDatum
+            ? [...(target.meshTransform?.orientationRotation ?? [0, 0, 0])]
+            : [...(target.rotation ?? nextTransform?.orientationRotation ?? [0, 0, 0])];
+        const nextRotation: [number, number, number] = isChassisDatum
+          ? [0, 0, 0]
+          : [...nextOrientationRotation];
+        const syncedTransform = nextTransform
+          ? {
+              ...nextTransform,
+              orientationRotation: [...nextOrientationRotation] as [
+                number,
+                number,
+                number,
+              ],
+            }
+          : undefined;
+
         const nextCollision = requestedMode
           ? buildCustomCollisionConfig({
               mode: requestedMode,
@@ -738,6 +801,9 @@ export function createFoundationSlice(
                   : suppliedCustomBoxes
                     ? patch.collision?.boxes
                     : undefined,
+              ...(isChassisDatum
+                ? { orientationRotation: nextOrientationRotation }
+                : {}),
             })
           : undefined;
 
@@ -745,18 +811,6 @@ export function createFoundationSlice(
           nextEngineering?.massKg !== undefined && nextEngineering.massKg > 0
             ? nextEngineering.massKg
             : target.massKg ?? target.mass;
-
-        const hasExplicitOrientation =
-          patch.transform?.orientationRotation !== undefined;
-        const nextRotation: [number, number, number] = hasExplicitOrientation
-          ? [...nextTransform!.orientationRotation]
-          : [...(target.rotation ?? nextTransform?.orientationRotation ?? [0, 0, 0])];
-        const syncedTransform = nextTransform
-          ? {
-              ...nextTransform,
-              orientationRotation: [...nextRotation] as [number, number, number],
-            }
-          : undefined;
 
         const prevOffset = target.meshTransform?.positionOffset ?? [0, 0, 0];
         const nextOffset = syncedTransform?.positionOffset ?? prevOffset;

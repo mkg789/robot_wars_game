@@ -138,16 +138,16 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(motor).toBeDefined();
       expect(motor?.geometry).toEqual({
         shape: "box",
-        length: 0.38,
-        height: 0.34,
-        width: 0.42,
+        length: 0.054,
+        height: 0.025,
+        width: 0.025,
       });
-      expect(motor?.massKg).toBe(0.48);
+      expect(motor?.massKg).toBe(0.095);
       expect(motor?.mass).toBeUndefined();
-      expect(motor?.size).toEqual([0.38, 0.34, 0.42]);
+      expect(motor?.size).toEqual([0.054, 0.025, 0.025]);
       expect(motor?.mechanical).toEqual({
-        stallTorqueNm: 0.8,
-        noLoadRpm: 150,
+        stallTorqueNm: 0.45,
+        noLoadRpm: 220,
       });
     });
 
@@ -170,13 +170,13 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
 
       expect(motor?.geometry).toEqual({
         shape: "box",
-        length: 0.46,
-        height: 0.42,
-        width: 0.5,
+        length: 0.065,
+        height: 0.037,
+        width: 0.037,
       });
-      expect(motor?.massKg).toBe(0.82);
-      expect(motor?.mechanical?.stallTorqueNm).toBe(1.6);
-      expect(motor?.mechanical?.noLoadRpm).toBe(90);
+      expect(motor?.massKg).toBe(0.2);
+      expect(motor?.mechanical?.stallTorqueNm).toBe(1.4);
+      expect(motor?.mechanical?.noLoadRpm).toBe(330);
     });
   });
 
@@ -203,15 +203,15 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(wheel).toBeDefined();
       expect(wheel?.geometry).toEqual({
         shape: "cylinder",
-        diameter: 0.22,
-        axialWidth: 0.07,
+        diameter: 0.065,
+        axialWidth: 0.025,
         axis: "x",
       });
-      expect(wheel?.massKg).toBe(0.16);
+      expect(wheel?.massKg).toBe(0.04);
       expect(wheel?.mass).toBeUndefined();
-      expect(wheel?.wheelDiameter).toBe(0.22);
-      expect(wheel?.wheelWidth).toBe(0.07);
-      expect(wheel?.size).toEqual([0.22, 0.07, 0.22]);
+      expect(wheel?.wheelDiameter).toBe(0.065);
+      expect(wheel?.wheelWidth).toBe(0.025);
+      expect(wheel?.size).toEqual([0.065, 0.025, 0.065]);
     });
 
     it("updates canonical CylinderGeometry when wheel dimensions are customized", () => {
@@ -245,7 +245,7 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(wheel?.wheelDiameter).toBe(0.34);
       expect(wheel?.wheelWidth).toBe(0.14);
       expect(wheel?.size).toEqual([0.34, 0.14, 0.34]);
-      expect(wheel?.massKg).toBe(0.32);
+      expect(wheel?.massKg).toBe(0.09);
     });
   });
 
@@ -262,13 +262,13 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(battery).toBeDefined();
       expect(battery?.geometry).toEqual({
         shape: "box",
-        length: 0.2,
-        height: 0.04,
-        width: 0.09,
+        length: 0.105,
+        height: 0.024,
+        width: 0.034,
       });
-      expect(battery?.massKg).toBe(0.22);
+      expect(battery?.massKg).toBe(0.175);
       expect(battery?.mass).toBeUndefined();
-      expect(battery?.size).toEqual([0.2, 0.04, 0.09]);
+      expect(battery?.size).toEqual([0.105, 0.024, 0.034]);
       expect(battery?.electrical).toEqual({
         nominalVoltageV: 11.1,
         capacityMah: 2200,
@@ -290,12 +290,12 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(controller?.geometry).toEqual({
         shape: "box",
         length: 0.055,
-        height: 0.01,
+        height: 0.012,
         width: 0.028,
       });
-      expect(controller?.massKg).toBe(0.009);
+      expect(controller?.massKg).toBe(0.01);
       expect(controller?.mass).toBeUndefined();
-      expect(controller?.size).toEqual([0.055, 0.01, 0.028]);
+      expect(controller?.size).toEqual([0.055, 0.012, 0.028]);
       expect(controller?.electrical).toEqual({
         nominalVoltageV: 3.3,
       });
@@ -355,7 +355,9 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
         expect(battery.engineeringSpec.electrical?.nominalVoltageV).toBe(11.1);
         expect(battery.engineeringSpec.electrical?.capacityMah).toBe(2200);
         if (battery.engineeringSpec.generalProvenance?.method === "datasheet") {
-          expect(battery.engineeringSpec.generalProvenance.source).toBe("catalogue:battery:standard-lipo");
+          expect(battery.engineeringSpec.generalProvenance.source).toBe(
+            "3S 2200mAh 35C LiPo Pack Commercial Datasheet"
+          );
         }
       }
 
@@ -375,10 +377,12 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(placedMotor?.engineeringSpec?.category).toBe("motor");
       if (placedMotor?.engineeringSpec?.category === "motor") {
         expect(placedMotor.engineeringSpec.technology).toBe("brushed-dc");
-        expect(placedMotor.engineeringSpec.mechanical?.stallTorqueNm).toBe(0.8);
-        expect(placedMotor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(150);
+        expect(placedMotor.engineeringSpec.mechanical?.stallTorqueNm).toBe(0.45);
+        expect(placedMotor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(220);
         if (placedMotor.engineeringSpec.generalProvenance?.method === "datasheet") {
-          expect(placedMotor.engineeringSpec.generalProvenance.source).toBe("catalogue:motor:standard-dc");
+          expect(placedMotor.engineeringSpec.generalProvenance.source).toBe(
+            "JGA25-370 12V DC Gearmotor Datasheet"
+          );
         }
       }
 
@@ -388,7 +392,9 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       if (wheel?.engineeringSpec?.category === "wheel") {
         expect(wheel.engineeringSpec.treadType).toBe("rubber");
         if (wheel.engineeringSpec.generalProvenance?.method === "datasheet") {
-          expect(wheel.engineeringSpec.generalProvenance.source).toBe("catalogue:wheel:standard-rubber");
+          expect(wheel.engineeringSpec.generalProvenance.source).toBe(
+            "65mm x 25mm Robotics Rubber Drive Wheel Specification"
+          );
         }
       }
     });
@@ -572,10 +578,12 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(motor.motorCatalogueId).toBe("small-dc");
       expect(motor.engineeringSpec?.category).toBe("motor");
       if (motor.engineeringSpec?.category === "motor") {
-        expect(motor.engineeringSpec.mechanical?.stallTorqueNm).toBe(0.35);
-        expect(motor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(180);
+        expect(motor.engineeringSpec.mechanical?.stallTorqueNm).toBe(0.12);
+        expect(motor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(200);
         if (motor.engineeringSpec.generalProvenance?.method === "datasheet") {
-          expect(motor.engineeringSpec.generalProvenance.source).toBe("catalogue:motor:small-dc");
+          expect(motor.engineeringSpec.generalProvenance.source).toBe(
+            "N20 6V Micro Metal Gearmotor Datasheet"
+          );
         }
       }
 
@@ -587,10 +595,12 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(motor.motorCatalogueId).toBe("standard-dc");
       expect(motor.engineeringSpec?.category).toBe("motor");
       if (motor.engineeringSpec?.category === "motor") {
-        expect(motor.engineeringSpec.mechanical?.stallTorqueNm).toBe(0.8);
-        expect(motor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(150);
+        expect(motor.engineeringSpec.mechanical?.stallTorqueNm).toBe(0.45);
+        expect(motor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(220);
         if (motor.engineeringSpec.generalProvenance?.method === "datasheet") {
-          expect(motor.engineeringSpec.generalProvenance.source).toBe("catalogue:motor:standard-dc");
+          expect(motor.engineeringSpec.generalProvenance.source).toBe(
+            "JGA25-370 12V DC Gearmotor Datasheet"
+          );
         }
       }
     });
@@ -647,13 +657,13 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       // Verify engineering spec belongs to high-torque-dc
       expect(replacedMotor.engineeringSpec?.category).toBe("motor");
       if (replacedMotor.engineeringSpec?.category === "motor") {
-        expect(replacedMotor.engineeringSpec.mechanical?.stallTorqueNm).toBe(1.6);
-        expect(replacedMotor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(90);
-        // Ensure resolver does not pick up stale 48V
+        expect(replacedMotor.engineeringSpec.mechanical?.stallTorqueNm).toBe(1.4);
+        expect(replacedMotor.engineeringSpec.mechanical?.noLoadSpeedRpm).toBe(330);
+        // Ensure resolver does not pick up stale 48V, using high-torque-dc's verified 12V
         const resolved = resolveComponentEngineeringSpec(replacedMotor);
         expect(resolved?.category).toBe("motor");
         if (resolved?.category === "motor") {
-          expect(resolved.electrical?.nominalVoltageV).toBeUndefined();
+          expect(resolved.electrical?.nominalVoltageV).toBe(12.0);
         }
       }
 
@@ -662,7 +672,7 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       if (replacedMotor.engineeringSpec && "mechanical" in replacedMotor.engineeringSpec) {
         (replacedMotor.engineeringSpec.mechanical as { stallTorqueNm: number }).stallTorqueNm = 999;
       }
-      expect(highTorqueCat.engineeringSpec?.mechanical?.stallTorqueNm).toBe(1.6);
+      expect(highTorqueCat.engineeringSpec?.mechanical?.stallTorqueNm).toBe(1.4);
     });
 
     it("replaces wheel engineering spec cleanly when reassigning wheel on a motor", () => {

@@ -141,6 +141,11 @@ export default function RobotObject({
     part.id === "foundation-top-plate" ||
     part.id === "foundation-front-cover" ||
     Boolean(part.foundationMemberRole);
+  const isRotatableImportedFoundation =
+    part.id === "foundation-chassis" && Boolean(part.meshAssetId);
+  const allowFoundationClickInMode =
+    transformMode === "select" ||
+    (isRotatableImportedFoundation && transformMode === "rotate");
   const isLockedAttachedWheel = attached && part.type === "Wheel";
   const isMovableComponent = !isFoundationStructural && !isLockedAttachedWheel;
   const isDirectInteractable =
@@ -243,7 +248,7 @@ export default function RobotObject({
         event.stopPropagation();
         if (
           isFoundationStructural &&
-          (suppressChassisClick || transformMode !== "select")
+          (suppressChassisClick || !allowFoundationClickInMode)
         ) {
           return;
         }
@@ -259,6 +264,7 @@ export default function RobotObject({
         <CustomMeshModel
           assetId={part.meshAssetId}
           meshTransform={part.meshTransform}
+          applyOrientationRotation={part.id === "foundation-chassis"}
           color={part.color}
           selected={isSelectedOrHighlighted}
           collisionConfig={part.collisionConfig}

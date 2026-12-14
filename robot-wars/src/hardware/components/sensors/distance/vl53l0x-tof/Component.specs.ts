@@ -14,8 +14,8 @@ const electricalCatalogueItem = makeSensorItem({
   typCurrentA: 0.02,
   signals: ["i2c"],
   signalNames: ["SDA/SCL"],
-  dims: { length: 0.024, height: 0.005, width: 0.014 },
-  massKg: 0.003,
+  dims: { length: 0.025, height: 0.004, width: 0.011 },
+  massKg: 0.002,
   datasheetUrl: DATASHEET_URL,
   prov: datasheetProv(DATASHEET_URL),
 });

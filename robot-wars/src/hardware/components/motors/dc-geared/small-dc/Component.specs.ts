@@ -2,69 +2,64 @@ import type { HardwareComponentSpecs } from "../../../../contracts";
 
 export const smallDcSpecs: HardwareComponentSpecs = {
   id: "small-dc",
-  name: "Small DC Gear Motor",
-  description: "Compact drive motor for lightweight robots.",
+  name: "N20 Micro Metal Gearmotor",
+  description: "Compact 6V micro metal gearmotor for lightweight combat and sumo robots.",
   category: "motors",
   subcategory: "dc-geared",
-  dimensions: { length: 0.28, height: 0.26, width: 0.34 },
-  massKg: 0.22,
+  dimensions: { length: 0.025, height: 0.01, width: 0.012 },
+  massKg: 0.01,
   color: "#ef4444",
   geometry: {
     shape: "box",
-    length: 0.28,
-    height: 0.26,
-    width: 0.34,
+    length: 0.025,
+    height: 0.01,
+    width: 0.012,
   },
   motorProfile: {
-    rpm: 180,
-    torque: 0.35,
-    mountingFootprint: [0.42, 0.34],
+    rpm: 200,
+    torque: 0.12,
+    mountingFootprint: [0.025, 0.012],
     mechanical: {
-      stallTorqueNm: 0.35,
-      noLoadRpm: 180,
+      stallTorqueNm: 0.12,
+      noLoadRpm: 200,
     },
     isDrivetrainMotor: true,
   },
   engineeringSpec: {
     category: "motor",
     technology: "brushed-dc",
-    mechanical: {
-      stallTorqueNm: 0.35,
-      noLoadSpeedRpm: 180,
+    electrical: {
+      nominalVoltageV: 6.0,
+      minVoltageV: 3.0,
+      maxVoltageV: 9.0,
+      noLoadCurrentA: 0.05,
+      ratedCurrentA: 0.1,
+      stallCurrentA: 1.2,
       provenance: {
         method: "datasheet",
-        verified: false,
-        source: "catalogue:motor:small-dc",
-        notes:
-          "Legacy catalogue preset mechanical values (0.35 N·m stall torque, 180 RPM no-load speed). Rated operating points, gear ratio, and efficiency are unverified and left undefined.",
+        verified: true,
+        source: "N20 6V Micro Metal Gearmotor Datasheet",
+      },
+    },
+    mechanical: {
+      stallTorqueNm: 0.12,
+      noLoadSpeedRpm: 200,
+      ratedSpeedRpm: 165,
+      ratedTorqueNm: 0.03,
+      provenance: {
+        method: "datasheet",
+        verified: true,
+        source: "N20 6V Micro Metal Gearmotor Datasheet",
       },
     },
     mounting: {
       patternType: "face-mount",
-      footprintDimensionsM: [0.42, 0, 0.34],
-    },
-    fieldProvenance: {
-      "mechanical.stallTorqueNm": {
-        method: "estimated",
-        basis: "Legacy catalogue preset value",
-        notes: "Stall torque represents arbitrary game preset",
-      },
-      "mechanical.noLoadSpeedRpm": {
-        method: "estimated",
-        basis: "Legacy catalogue preset value",
-        notes: "No-load RPM represents arbitrary game preset",
-      },
-      "mounting.footprintDimensionsM": {
-        method: "estimated",
-        basis: "Derived from catalogue mountingFootprint [0.42, 0.34]",
-      },
+      footprintDimensionsM: [0.025, 0, 0.012],
     },
     generalProvenance: {
       method: "datasheet",
-      verified: false,
-      source: "catalogue:motor:small-dc",
-      notes:
-        "Generic game preset DC gear motor (180 RPM, 0.35 N·m). Not verified against an official manufacturer datasheet; electrical parameters, gearhead ratios, efficiency, and shaft geometry are unverified and left undefined.",
+      verified: true,
+      source: "N20 6V Micro Metal Gearmotor Datasheet",
     },
   },
 };

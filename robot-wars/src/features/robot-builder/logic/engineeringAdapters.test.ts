@@ -91,8 +91,8 @@ describe("Phase 3.2 — Engineering Specification Resolver / Adapter", () => {
       // Customized voltage
       expect(resolved.electrical?.nominalVoltageV).toBe(18.0);
       // Fallback mechanical from catalogue
-      expect(resolved.mechanical?.stallTorqueNm).toBe(0.8);
-      expect(resolved.mechanical?.noLoadSpeedRpm).toBe(150);
+      expect(resolved.mechanical?.stallTorqueNm).toBe(0.45);
+      expect(resolved.mechanical?.noLoadSpeedRpm).toBe(220);
     });
   });
 
@@ -182,8 +182,8 @@ describe("Phase 3.2 — Engineering Specification Resolver / Adapter", () => {
       expect(resolved?.category).toBe("motor");
 
       if (resolved?.category === "motor") {
-        expect(resolved.mechanical?.stallTorqueNm).toBe(0.35);
-        expect(resolved.mechanical?.noLoadSpeedRpm).toBe(180);
+        expect(resolved.mechanical?.stallTorqueNm).toBe(0.12);
+        expect(resolved.mechanical?.noLoadSpeedRpm).toBe(200);
         expect(resolved.mechanical?.provenance?.method).toBe("datasheet");
         expect(resolved.generalProvenance?.method).toBe("datasheet");
       }
@@ -243,9 +243,9 @@ describe("Phase 3.2 — Engineering Specification Resolver / Adapter", () => {
         expect(resolved.cellCountS).toBe(3); // 11.1V / 3.7V = 3S
         expect(resolved.electrical?.nominalVoltageV).toBe(11.1);
         expect(resolved.electrical?.capacityMah).toBe(2200);
-        // Crucial: no fabricated C-rating or internal resistance
-        expect(resolved.electrical?.continuousDischargeC).toBeUndefined();
-        expect(resolved.electrical?.internalResistanceOhm).toBeUndefined();
+        // Verified datasheet C-rating and internal resistance from catalogue
+        expect(resolved.electrical?.continuousDischargeC).toBe(35);
+        expect(resolved.electrical?.internalResistanceOhm).toBe(0.018);
         expect(resolved.generalProvenance?.method).toBe("datasheet");
       }
     });

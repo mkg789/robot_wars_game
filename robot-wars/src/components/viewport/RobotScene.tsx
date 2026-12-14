@@ -52,6 +52,7 @@ import {
   evaluateLiveComponentPlacement,
   projectCursorToComponentPosition,
   resolveComponentPlacementProfile,
+  resolveImportedFoundationSeatedPosition,
   type ComponentDragSession,
   type LivePlacementEvaluation,
 } from "../../features/robot-builder/logic/componentPlacement3D";
@@ -285,12 +286,15 @@ export default function RobotScene({
   );
   const selectWheelMotor = useRobotStore((state) => state.selectWheelMotor);
 
-  const selectedMovablePart = useMemo(() => {
+  const selectedManipulablePart = useMemo(() => {
     const candidate = parts.find((part) => part.id === selectedId);
     if (!candidate) return null;
     const profile = resolveComponentPlacementProfile(candidate, connections);
+    if (transformMode === "rotate") {
+      return profile.isRotatable ? candidate : null;
+    }
     return profile.isMovable ? candidate : null;
-  }, [parts, selectedId, connections]);
+  }, [parts, selectedId, connections, transformMode]);
 
   const chassisPart = useMemo(
     () => parts.find((part) => part.id === "foundation-chassis"),
@@ -299,9 +303,9 @@ export default function RobotScene({
 
   const livePlacementEvaluation = useMemo(() => {
     if (liveEvaluation !== undefined) return liveEvaluation;
-    return selectedMovablePart
+    return selectedManipulablePart
       ? evaluateLiveComponentPlacement({
-          part: selectedMovablePart,
+          part: selectedManipulablePart,
           parts,
           connections,
           foundation,
@@ -310,7 +314,7 @@ export default function RobotScene({
       : null;
   }, [
     liveEvaluation,
-    selectedMovablePart,
+    selectedManipulablePart,
     parts,
     connections,
     foundation,
@@ -467,7 +471,7 @@ export default function RobotScene({
       previewPartTransform(
         part.id,
         projected.position,
-        [...session.baselineRotation]
+        projected.rotation ?? [...session.baselineRotation]
       );
     };
 
@@ -483,7 +487,7 @@ export default function RobotScene({
       commitOrRevertTransform({
         part: latestPart,
         nextPos: [...latestPart.position],
-        nextRot: [...session.baselineRotation],
+        nextRot: [...(latestPart.rotation ?? session.baselineRotation)],
         baselinePos: session.baselinePosition,
         baselineRot: session.baselineRotation,
         surfaceId: lastSurfaceId,
@@ -512,13 +516,16 @@ export default function RobotScene({
     axis: "x" | "y" | "z",
     event: ThreeEvent<PointerEvent>
   ) => {
-    if (!selectedMovablePart) return;
+    if (!selectedManipulablePart) return;
     activeDragCleanupRef.current?.();
-    const targetPartId = selectedMovablePart.id;
-    const basePos: [number, number, number] = [...selectedMovablePart.position];
-    const baseRot: [number, number, number] = [
-      ...(selectedMovablePart.rotation ?? [0, 0, 0]),
-    ];
+    const targetPart = selectedManipulablePart;
+    const targetPartId = targetPart.id;
+    const isImportedFoundation =
+      targetPartId === "foundation-chassis" && Boolean(targetPart.meshAssetId);
+    const basePos: [number, number, number] = [...targetPart.position];
+    const baseRot: [number, number, number] = isImportedFoundation
+      ? [...(targetPart.meshTransform?.orientationRotation ?? [0, 0, 0])]
+      : [...(targetPart.rotation ?? [0, 0, 0])];
     const startAngle =
       computeRingRotationAngleRad({
         center: basePos,
@@ -533,6 +540,7 @@ export default function RobotScene({
           event.ray.direction.y,
           event.ray.direction.z,
         ],
+        ringOrientation: isImportedFoundation ? baseRot : undefined,
       }) ?? 0;
 
     setOrbitEnabled(false);
@@ -563,6 +571,7 @@ export default function RobotScene({
         axis,
         rayOrigin,
         rayDirection,
+        ringOrientation: isImportedFoundation ? baseRot : undefined,
       });
       if (nextAngle === null) return;
       const rawDelta = nextAngle - startAngle;
@@ -575,8 +584,18 @@ export default function RobotScene({
         axis,
         deltaAngleRad: shortestDelta,
         snapEnabled: storeState.placementSnapEnabled,
+        intrinsic: isImportedFoundation,
       });
-      previewPartTransform(targetPartId, basePos, nextRot);
+      const livePart = storeState.parts.find((p) => p.id === targetPartId) ?? targetPart;
+      const nextPos = isImportedFoundation
+        ? resolveImportedFoundationSeatedPosition(
+            livePart,
+            nextRot,
+            storeState.foundation,
+            basePos
+          )
+        : basePos;
+      previewPartTransform(targetPartId, nextPos, nextRot);
     };
 
     const onPointerUp = () => {
@@ -587,10 +606,13 @@ export default function RobotScene({
         .getState()
         .parts.find((p) => p.id === targetPartId);
       if (!latestPart) return;
+      const latestRot: [number, number, number] = isImportedFoundation
+        ? [...(latestPart.meshTransform?.orientationRotation ?? baseRot)]
+        : [...(latestPart.rotation ?? baseRot)];
       commitOrRevertTransform({
         part: latestPart,
-        nextPos: [...basePos],
-        nextRot: [...(latestPart.rotation ?? baseRot)],
+        nextPos: [...latestPart.position],
+        nextRot: latestRot,
         baselinePos: basePos,
         baselineRot: baseRot,
       });
@@ -838,14 +860,13 @@ export default function RobotScene({
               isDirectDragging ||
               activeRotationAxis !== null ||
               suppressChassisCooldown ||
-              (selectedMovablePart !== null &&
-                (transformMode === "translate" || transformMode === "rotate"))
+              (selectedManipulablePart !== null && transformMode === "translate")
             }
           />
         ))}
 
       <ComponentManipulationControls
-        selectedPart={selectedMovablePart}
+        selectedPart={selectedManipulablePart}
         parts={parts}
         connections={connections}
         chassisPart={chassisPart}

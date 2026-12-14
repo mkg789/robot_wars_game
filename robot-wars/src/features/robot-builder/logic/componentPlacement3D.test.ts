@@ -6,6 +6,7 @@ import {
   applyRingRotationDelta,
   beginComponentDragSession,
   canCommitComponentPlacement,
+  computeRotatedBoxHalfExtents,
   evaluateLiveComponentPlacement,
   getEffectiveContactHalfExtents,
   isScalableComponent,
@@ -13,6 +14,7 @@ import {
   resolveChassisMountingSurfaces,
   resolveComponentPlacementProfile,
   resolveComponentSnapTargets,
+  resolveImportedFoundationSeatedPosition,
   resolveResetPartTransform,
 } from "./componentPlacement3D";
 import {
@@ -23,6 +25,7 @@ import {
   DEFAULT_TOP_PLATE_THICKNESS_M,
   TOP_PLATE_STANDOFF_GAP_M,
   getFoundationTopSurfaceWorldY,
+  getPartBoxExtents,
 } from "./geometryAdapters";
 
 describe("Reusable 3D Component Placement & Camera Presets", () => {
@@ -584,5 +587,436 @@ describe("Reusable 3D Component Placement & Camera Presets", () => {
     expect(deepInteriorEval.status).toBe("error");
     expect(deepInteriorEval.hardBlocked).toBe(true);
     expect(canCommitComponentPlacement(deepInteriorEval)).toBe(false);
+  });
+
+  it("allows 3D rotation only on imported STL foundation-chassis while keeping translation locked and procedural chassis non-rotatable", () => {
+    const proceduralChassis = useRobotStore
+      .getState()
+      .parts.find((p) => p.id === "foundation-chassis")!;
+    const proceduralProfile = resolveComponentPlacementProfile(
+      proceduralChassis,
+      useRobotStore.getState().connections
+    );
+    expect(proceduralProfile.isMovable).toBe(false);
+    expect(proceduralProfile.isRotatable).toBe(false);
+
+    useRobotStore.getState().importFoundationStl({
+      assetId: "asset-zup-chassis",
+      fileName: "zup-chassis.stl",
+      inspection: {
+        fileName: "zup-chassis.stl",
+        format: "binary",
+        triangleCount: 12,
+        vertexCount: 36,
+        degenerateTriangleCount: 0,
+        openEdgeCount: 0,
+        nonManifoldEdgeCount: 0,
+        isClosedManifold: true,
+        isValidGeometry: true,
+        rawBoundsMin: [-200, -60, -150],
+        rawBoundsMax: [200, 60, 150],
+        rawDimensions: [400, 120, 300],
+        rawCentroid: [0, 0, 0],
+        rawSignedVolume: 14_400_000,
+        warnings: [],
+        errors: [],
+      },
+      transform: {
+        unit: "mm",
+        unitConfirmed: true,
+        scaleMode: "uniform",
+        uniformScale: 1,
+        nonUniformScale: [1, 1, 1],
+        orientationRotation: [0, 0, 0],
+        positionOffset: [0, 0, 0],
+      },
+      engineering: {
+        materialId: "aluminum-6061",
+        materialName: "6061-T6 Aluminum",
+        massMode: "user",
+        massKg: 1.5,
+        centerOfMassMode: "calculated",
+        inertiaMode: "calculated",
+        provenance: { method: "user-authored" },
+      },
+      collision: {
+        mode: "bounding-box",
+        boxes: [
+          {
+            id: "bbox-1",
+            center: [0, 0, 0],
+            size: [0.4, 0.12, 0.3],
+          },
+        ],
+        envelopeSize: [0.4, 0.12, 0.3],
+        envelopeCenter: [0, 0, 0],
+        planarFootprint: { lengthM: 0.4, widthM: 0.3 },
+        isEstimated: false,
+      },
+    });
+    useRobotStore.getState().confirmFoundation();
+
+    const importedState = useRobotStore.getState();
+    const importedChassis = importedState.parts.find(
+      (p) => p.id === "foundation-chassis"
+    )!;
+    expect(importedChassis.meshAssetId).toBe("asset-zup-chassis");
+    const importedProfile = resolveComponentPlacementProfile(
+      importedChassis,
+      importedState.connections
+    );
+    expect(importedProfile.isMovable).toBe(false);
+    expect(importedProfile.isRotatable).toBe(true);
+    expect(shouldAllowPartGizmo(importedChassis, importedState.connections)).toBe(
+      false
+    );
+  });
+
+  it("commits imported STL foundation-chassis rotation without parent-attachment rollback and seats rotated bounds on y = 0", () => {
+    useRobotStore.getState().importFoundationStl({
+      assetId: "asset-vertical-stl",
+      fileName: "vertical-stl.stl",
+      inspection: {
+        fileName: "vertical-stl.stl",
+        format: "binary",
+        triangleCount: 12,
+        vertexCount: 36,
+        degenerateTriangleCount: 0,
+        openEdgeCount: 0,
+        nonManifoldEdgeCount: 0,
+        isClosedManifold: true,
+        isValidGeometry: true,
+        // Tall Z-up STL standing upright along Y before rotation: X=0.40m, Y=0.30m, Z=0.10m
+        rawBoundsMin: [-200, -150, -50],
+        rawBoundsMax: [200, 150, 50],
+        rawDimensions: [400, 300, 100],
+        rawCentroid: [0, 0, 0],
+        rawSignedVolume: 12_000_000,
+        warnings: [],
+        errors: [],
+      },
+      transform: {
+        unit: "mm",
+        unitConfirmed: true,
+        scaleMode: "uniform",
+        uniformScale: 1,
+        nonUniformScale: [1, 1, 1],
+        orientationRotation: [0, 0, 0],
+        positionOffset: [0, 0, 0],
+      },
+      engineering: {
+        materialId: "aluminum-6061",
+        materialName: "6061-T6 Aluminum",
+        massMode: "user",
+        massKg: 1.5,
+        centerOfMassMode: "calculated",
+        inertiaMode: "calculated",
+        provenance: { method: "user-authored" },
+      },
+      collision: {
+        mode: "bounding-box",
+        boxes: [
+          {
+            id: "bbox-1",
+            center: [0, 0, 0],
+            size: [0.4, 0.3, 0.1],
+          },
+        ],
+        envelopeSize: [0.4, 0.3, 0.1],
+        envelopeCenter: [0, 0, 0],
+        planarFootprint: { lengthM: 0.4, widthM: 0.1 },
+        isEstimated: false,
+      },
+    });
+    useRobotStore.getState().confirmFoundation();
+
+    // Also attach a child motor to make sure rotating the chassis does not fail attachment validation
+    useRobotStore.getState().selectMotorCatalogueItem("standard-dc");
+    useRobotStore.getState().selectMountZone("front-left");
+    useRobotStore.getState().placeMotor();
+
+    const state = useRobotStore.getState();
+    const chassis = state.parts.find((p) => p.id === "foundation-chassis")!;
+    const flatRotation: [number, number, number] = [-Math.PI / 2, 0, 0];
+    const seatedPos = resolveImportedFoundationSeatedPosition(
+      chassis,
+      flatRotation,
+      state.foundation
+    );
+    const [, rotatedHalfY] = computeRotatedBoxHalfExtents(
+      [0.4, 0.3, 0.1],
+      flatRotation
+    );
+    expect(rotatedHalfY).toBeCloseTo(0.05, 4);
+    expect(seatedPos[1]).toBeCloseTo(0.05, 4);
+
+    // Live placement evaluation should allow committing the rotated imported foundation
+    const evalResult = evaluateLiveComponentPlacement({
+      part: {
+        ...chassis,
+        position: seatedPos,
+        rotation: flatRotation,
+      },
+      parts: state.parts,
+      connections: state.connections,
+      foundation: state.foundation,
+    });
+    expect(evalResult.status).toBe("valid");
+    expect(evalResult.hardBlocked).toBe(false);
+    expect(canCommitComponentPlacement(evalResult)).toBe(true);
+
+    // If pushed below y = 0, floor clearance must still block
+    const belowFloorEval = evaluateLiveComponentPlacement({
+      part: {
+        ...chassis,
+        position: [0, 0.01, 0],
+        rotation: flatRotation,
+      },
+      parts: state.parts,
+      connections: state.connections,
+      foundation: state.foundation,
+    });
+    expect(belowFloorEval.status).toBe("error");
+    expect(belowFloorEval.hardBlocked).toBe(true);
+    expect(canCommitComponentPlacement(belowFloorEval)).toBe(false);
+
+    // Updating rotation via store keeps chassis assembly rotation upright [0,0,0],
+    // re-seats bottom onto y = 0, and syncs orientationRotation & foundation height
+    useRobotStore.getState().updatePartRotation("foundation-chassis", flatRotation);
+    const afterRotate = useRobotStore.getState();
+    const rotatedChassis = afterRotate.parts.find(
+      (p) => p.id === "foundation-chassis"
+    )!;
+    expect(rotatedChassis.rotation).toEqual([0, 0, 0]);
+    expect(rotatedChassis.position[1]).toBeCloseTo(0.05, 4);
+    expect(rotatedChassis.meshTransform?.orientationRotation[0]).toBeCloseTo(
+      -Math.PI / 2,
+      4
+    );
+    expect(getPartBoxExtents(rotatedChassis)[1]).toBeCloseTo(0.1, 4);
+    expect(rotatedChassis.collisionConfig?.envelopeSize[1]).toBeCloseTo(0.1, 4);
+    expect(afterRotate.foundation?.height).toBeCloseTo(0.1, 4);
+
+    // Resetting transform restores 0,0,0 rotation and vertical half-Y seating (0.15m)
+    useRobotStore.getState().resetPartTransform("foundation-chassis");
+    const afterReset = useRobotStore.getState();
+    const resetChassis = afterReset.parts.find(
+      (p) => p.id === "foundation-chassis"
+    )!;
+    expect(resetChassis.rotation).toEqual([0, 0, 0]);
+    expect(resetChassis.position[1]).toBeCloseTo(0.15, 4);
+    expect(resetChassis.meshTransform?.orientationRotation).toEqual([0, 0, 0]);
+    expect(afterReset.foundation?.height).toBeCloseTo(0.3, 4);
+  });
+
+  it("keeps Batteries, Controllers, Sensors, and dragged electronics upright on top deck of X/Z-rotated imported STL foundations", () => {
+    for (const testCase of [
+      {
+        label: "90 deg around X",
+        rotation: [-Math.PI / 2, 0, 0] as [number, number, number],
+        rawDimensions: [400, 300, 100] as [number, number, number],
+        expectedOrientedExtents: [0.4, 0.1, 0.3] as [number, number, number],
+      },
+      {
+        label: "90 deg around Z",
+        rotation: [0, 0, Math.PI / 2] as [number, number, number],
+        rawDimensions: [300, 400, 200] as [number, number, number],
+        expectedOrientedExtents: [0.4, 0.3, 0.2] as [number, number, number],
+      },
+    ]) {
+      useRobotStore.getState().startNewBuild();
+      const [rx, ry, rz] = testCase.rawDimensions;
+      const localExt: [number, number, number] = [rx * 0.001, ry * 0.001, rz * 0.001];
+
+      useRobotStore.getState().importFoundationStl({
+        assetId: `asset-orient-${testCase.label}`,
+        fileName: "oriented-chassis.stl",
+        inspection: {
+          fileName: "oriented-chassis.stl",
+          format: "binary",
+          triangleCount: 12,
+          vertexCount: 36,
+          degenerateTriangleCount: 0,
+          openEdgeCount: 0,
+          nonManifoldEdgeCount: 0,
+          isClosedManifold: true,
+          isValidGeometry: true,
+          rawBoundsMin: [-rx / 2, -ry / 2, -rz / 2],
+          rawBoundsMax: [rx / 2, ry / 2, rz / 2],
+          rawDimensions: testCase.rawDimensions,
+          rawCentroid: [0, 0, 0],
+          rawSignedVolume: rx * ry * rz,
+          warnings: [],
+          errors: [],
+        },
+        transform: {
+          unit: "mm",
+          unitConfirmed: true,
+          scaleMode: "uniform",
+          uniformScale: 1,
+          nonUniformScale: [1, 1, 1],
+          orientationRotation: [0, 0, 0],
+          positionOffset: [0, 0, 0],
+        },
+        engineering: {
+          materialId: "aluminum-6061",
+          materialName: "6061-T6 Aluminum",
+          massMode: "user",
+          massKg: 2.0,
+          centerOfMassMode: "calculated",
+          inertiaMode: "calculated",
+          provenance: { method: "user-authored" },
+        },
+        collision: {
+          mode: "bounding-box",
+          boxes: [
+            {
+              id: "proxy-primary-box",
+              center: [0, 0, 0],
+              size: localExt,
+            },
+          ],
+          envelopeSize: localExt,
+          envelopeCenter: [0, 0, 0],
+          planarFootprint: { lengthM: localExt[0], widthM: localExt[2] },
+          isEstimated: false,
+        },
+      });
+      useRobotStore.getState().confirmFoundation();
+
+      // Rotate imported foundation-chassis by 90° around X or Z
+      useRobotStore
+        .getState()
+        .updatePartRotation("foundation-chassis", testCase.rotation);
+
+      const rotatedState = useRobotStore.getState();
+      const chassis = rotatedState.parts.find(
+        (p) => p.id === "foundation-chassis"
+      )!;
+      expect(chassis.rotation).toEqual([0, 0, 0]);
+      expect(chassis.meshTransform?.orientationRotation[0]).toBeCloseTo(
+        testCase.rotation[0],
+        5
+      );
+      expect(chassis.meshTransform?.orientationRotation[2]).toBeCloseTo(
+        testCase.rotation[2],
+        5
+      );
+      expect(getPartBoxExtents(chassis)[0]).toBeCloseTo(
+        testCase.expectedOrientedExtents[0],
+        4
+      );
+      expect(getPartBoxExtents(chassis)[1]).toBeCloseTo(
+        testCase.expectedOrientedExtents[1],
+        4
+      );
+      expect(getPartBoxExtents(chassis)[2]).toBeCloseTo(
+        testCase.expectedOrientedExtents[2],
+        4
+      );
+      expect(chassis.collisionConfig?.envelopeSize[1]).toBeCloseTo(
+        testCase.expectedOrientedExtents[1],
+        4
+      );
+      expect(rotatedState.foundation?.height).toBeCloseTo(
+        testCase.expectedOrientedExtents[1],
+        4
+      );
+
+      // resolveChassisMountingSurfaces exposes a horizontal top deck with normal [0, 1, 0]
+      const surfaces = resolveChassisMountingSurfaces(
+        rotatedState.foundation,
+        chassis
+      );
+      const topDeck = surfaces.find((s) => s.id === "surface-top")!;
+      expect(topDeck).toBeDefined();
+      expect(topDeck.normal[0]).toBeCloseTo(0, 5);
+      expect(topDeck.normal[1]).toBeCloseTo(1, 5);
+      expect(topDeck.normal[2]).toBeCloseTo(0, 5);
+      expect(topDeck.center[1]).toBeCloseTo(
+        testCase.expectedOrientedExtents[1],
+        4
+      );
+
+      // Install Battery, Controller, Sensor, and Electrical Catalogue item -> all remain upright [0, 0, 0] on top deck
+      useRobotStore.getState().installBattery("standard-lipo");
+      useRobotStore.getState().installController("arduino-uno");
+      useRobotStore.getState().installSensor("ultrasonic-hc-sr04");
+      const mountedElecId = useRobotStore
+        .getState()
+        .installElectricalCatalogueItem("elec-buck-5v", {
+          parentId: "foundation-chassis",
+          parentInterfaceId: "foundation-top-front",
+        })!;
+
+      const afterInstall = useRobotStore.getState();
+      const battery = afterInstall.parts.find((p) => p.type === "Battery")!;
+      const controller = afterInstall.parts.find(
+        (p) => p.type === "Controller"
+      )!;
+      const sensor = afterInstall.parts.find((p) => p.type === "Sensor")!;
+      const elecPart = afterInstall.parts.find((p) => p.id === mountedElecId)!;
+      const expectedTopY = testCase.expectedOrientedExtents[1];
+
+      for (const comp of [battery, controller, sensor, elecPart]) {
+        expect(comp.rotation?.[0] ?? 0).toBeCloseTo(0, 5);
+        expect(comp.rotation?.[2] ?? 0).toBeCloseTo(0, 5);
+        const halfH = getPartBoxExtents(comp)[1] * 0.5;
+        expect(comp.position[1]).toBeCloseTo(expectedTopY + halfH, 3);
+      }
+
+      // attachPart explicitly re-attaches electronics upright onto top deck
+      expect(
+        useRobotStore
+          .getState()
+          .attachPart(
+            battery.id,
+            "foundation-chassis",
+            "foundation-top-center",
+            "component-base"
+          )
+      ).toBe(true);
+      const reattachedBattery = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === battery.id)!;
+      expect(reattachedBattery.rotation).toEqual([0, 0, 0]);
+      expect(reattachedBattery.position[1]).toBeCloseTo(
+        expectedTopY + getPartBoxExtents(reattachedBattery)[1] * 0.5,
+        3
+      );
+
+      // Dragging on horizontal top deck preserves yaw while keeping world +Y up ([0, yaw, 0])
+      const yawOnlyBattery: typeof battery = {
+        ...reattachedBattery,
+        rotation: [-Math.PI / 2, 0.4, 0],
+      };
+      const session = beginComponentDragSession({
+        part: yawOnlyBattery,
+        rayOrigin: [0, 3, 0],
+        rayDirection: [0, -1, 0],
+        cameraDirection: [0, -1, 0],
+        moveAxis: "free",
+        foundation: afterInstall.foundation,
+        chassisPart: chassis,
+      });
+      const projected = projectCursorToComponentPosition({
+        session,
+        part: yawOnlyBattery,
+        rayOrigin: [0.05, 3, 0.04],
+        rayDirection: [0, -1, 0],
+        cameraDirection: [0, -1, 0],
+        foundation: afterInstall.foundation,
+        chassisPart: chassis,
+        snapEnabled: false,
+      });
+      expect(projected.activeSurfaceId).toBe("surface-top");
+      expect(projected.rotation?.[0] ?? 0).toBeCloseTo(0, 5);
+      expect(projected.rotation?.[1] ?? 0).toBeCloseTo(0.4, 5);
+      expect(projected.rotation?.[2] ?? 0).toBeCloseTo(0, 5);
+      expect(projected.position[1]).toBeCloseTo(
+        expectedTopY + getPartBoxExtents(yawOnlyBattery)[1] * 0.5,
+        3
+      );
+    }
   });
 });

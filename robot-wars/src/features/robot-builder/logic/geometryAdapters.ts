@@ -78,10 +78,84 @@ export function toBoundingTuple(
  * Compatible with RobotPart, catalogue definitions, and test fixtures.
  */
 export interface PartDimensionalSource {
+  readonly id?: string;
   readonly geometry?: ComponentGeometry;
   readonly size: readonly [number, number, number] | [number, number, number];
+  readonly rotation?: readonly [number, number, number];
+  readonly meshTransform?: {
+    readonly orientationRotation?: readonly [number, number, number];
+  };
   readonly wheelDiameter?: number;
   readonly wheelWidth?: number;
+}
+
+function hasNonZeroEuler(rot?: readonly [number, number, number]): boolean {
+  if (!rot) return false;
+  return (
+    Math.abs(rot[0]) > 1e-6 ||
+    Math.abs(rot[1]) > 1e-6 ||
+    Math.abs(rot[2]) > 1e-6
+  );
+}
+
+/**
+ * Computes axis-aligned bounding extents [length, height, width] in meters after
+ * rotating a local box of size `extents` by Euler XYZ `rotation` radians.
+ */
+export function computeOrientedBoxExtents(
+  extents: readonly [number, number, number],
+  rotation: readonly [number, number, number]
+): [number, number, number] {
+  if (!hasNonZeroEuler(rotation)) {
+    return [extents[0], extents[1], extents[2]];
+  }
+  const [lx, ly, lz] = extents;
+  const [rx, ry, rz] = rotation;
+
+  const cx = Math.cos(rx);
+  const sx = Math.sin(rx);
+  const cy = Math.cos(ry);
+  const sy = Math.sin(ry);
+  const cz = Math.cos(rz);
+  const sz = Math.sin(rz);
+
+  const ae = cx * cz;
+  const af = cx * sz;
+  const be = sx * cz;
+  const bf = sx * sz;
+
+  const r00 = cy * cz;
+  const r01 = -cy * sz;
+  const r02 = sy;
+  const r10 = af + be * sy;
+  const r11 = ae - bf * sy;
+  const r12 = -sx * cy;
+  const r20 = bf - ae * sy;
+  const r21 = be + af * sy;
+  const r22 = cx * cy;
+
+  return [
+    Math.abs(r00) * lx + Math.abs(r01) * ly + Math.abs(r02) * lz,
+    Math.abs(r10) * lx + Math.abs(r11) * ly + Math.abs(r12) * lz,
+    Math.abs(r20) * lx + Math.abs(r21) * ly + Math.abs(r22) * lz,
+  ];
+}
+
+/**
+ * Resolves unrotated local [length, height, width] box extents in meters before
+ * any imported STL CAD orientation offset is applied.
+ */
+export function getRawPartBoxExtents(
+  part: PartDimensionalSource
+): [number, number, number] {
+  if (part.geometry) {
+    if (part.geometry.shape === "box") {
+      return [part.geometry.length, part.geometry.height, part.geometry.width];
+    }
+    const extents = toBoundingBoxExtents(part.geometry);
+    return [extents[0], extents[1], extents[2]];
+  }
+  return [part.size[0], part.size[1], part.size[2]];
 }
 
 /**
@@ -101,18 +175,23 @@ export function getPartBoundingExtents(
  * Resolves [length, height, width] box extents in meters for box-modeled components.
  * Prefers canonical box geometry (length, height, width), converts cylinder geometry via
  * toBoundingBoxExtents if present, and falls back to legacy part.size.
+ * For upright imported STL parts whose CAD orientation is stored in
+ * `meshTransform.orientationRotation` (e.g., `foundation-chassis`), returns the oriented
+ * assembly-frame bounding extents.
  */
 export function getPartBoxExtents(
   part: PartDimensionalSource
 ): [number, number, number] {
-  if (part.geometry) {
-    if (part.geometry.shape === "box") {
-      return [part.geometry.length, part.geometry.height, part.geometry.width];
-    }
-    const extents = toBoundingBoxExtents(part.geometry);
-    return [extents[0], extents[1], extents[2]];
+  const rawExtents = getRawPartBoxExtents(part);
+  const meshOrientation = part.meshTransform?.orientationRotation;
+  if (
+    meshOrientation &&
+    hasNonZeroEuler(meshOrientation) &&
+    (part.id === "foundation-chassis" || !hasNonZeroEuler(part.rotation))
+  ) {
+    return computeOrientedBoxExtents(rawExtents, meshOrientation);
   }
-  return [part.size[0], part.size[1], part.size[2]];
+  return rawExtents;
 }
 
 /**

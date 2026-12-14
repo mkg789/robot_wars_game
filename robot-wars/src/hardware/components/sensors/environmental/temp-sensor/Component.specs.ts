@@ -43,6 +43,7 @@ export const tempSensorSpecs: HardwareComponentSpecs = {
       nominalVoltageV: 5.0,
       minVoltageV: 3.0,
       maxVoltageV: 5.5,
+      continuousCurrentA: 0.002,
     },
     simulationKind: "temperature",
   },

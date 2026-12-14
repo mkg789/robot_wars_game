@@ -22,8 +22,10 @@ export function generateMotorMountZones(
       : Math.max(0.03, halfLength * 0.62);
   const zInset =
     halfWidth >= 0.25
-      ? Math.max(0.18, Math.min(halfWidth - 0.08, halfWidth * 0.84))
-      : Math.max(0.03, halfWidth * 0.78);
+      ? Math.max(0.18, halfWidth - 0.02)
+      : halfWidth >= 0.06
+        ? Math.max(0.03, halfWidth - 0.015)
+        : Math.max(0.02, halfWidth * 0.78);
 
   const positions: Array<{
     id: string;

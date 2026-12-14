@@ -380,16 +380,16 @@ describe("Phase 9.7: Robotics Algorithms in Visual Programming & Telemetry", () 
           xMeters: 6.2,
           zMeters: 0,
           acceptanceRadiusMeters: 0.25,
-          maxLinearSpeedMps: 1.0,
-          timeoutSeconds: 25,
+          maxLinearSpeedMps: 0.7,
+          timeoutSeconds: 60,
         },
         {
           id: "nav-multi",
           kind: "navigate-waypoints",
           waypoints: [{ xMeters: 6.8, zMeters: 0.6, label: "End" }],
           acceptanceRadiusMeters: 0.25,
-          maxLinearSpeedMps: 0.9,
-          timeoutSeconds: 12,
+          maxLinearSpeedMps: 0.7,
+          timeoutSeconds: 30,
         },
         {
           id: "cancel-final",
@@ -402,7 +402,7 @@ describe("Phase 9.7: Robotics Algorithms in Visual Programming & Telemetry", () 
     expect(world.startProgram()).toBe(true);
 
     let sawAvoidance = false;
-    for (let i = 0; i < 1800; i++) {
+    for (let i = 0; i < 4800; i++) {
       world.stepFrame(1 / 60);
       if (world.getObstacleAvoidanceState().status === "avoiding") {
         sawAvoidance = true;

@@ -281,8 +281,8 @@ describe("Phase 4.5: Assembly Visualization Fidelity & Spawn Validation", () => 
       )!;
       expect(frontLeftWheel.kind).toBe("wheel");
       expect(frontLeftWheel.drivetrainSide).toBe("left");
-      expect(frontLeftWheel.cylinderDimensions.radius).toBeCloseTo(0.11, 6);
-      expect(frontLeftWheel.cylinderDimensions.width).toBeCloseTo(0.07, 6);
+      expect(frontLeftWheel.cylinderDimensions.radius).toBeCloseTo(0.0325, 6);
+      expect(frontLeftWheel.cylinderDimensions.width).toBeCloseTo(0.025, 6);
       expect(frontLeftWheel.axleSpinSign).toBe(-1);
       expect(frontLeftWheel.position[2]).toBeGreaterThan(0);
 
@@ -337,7 +337,7 @@ describe("Phase 4.5: Assembly Visualization Fidelity & Spawn Validation", () => 
         part.id === "wheel-front-left"
           ? {
               ...part,
-              position: [part.position[0], 0.05, part.position[2]] as [
+              position: [part.position[0], 0.01, part.position[2]] as [
                 number,
                 number,
                 number,
@@ -350,8 +350,8 @@ describe("Phase 4.5: Assembly Visualization Fidelity & Spawn Validation", () => 
         connections: fixture.connections,
         drivetrain: fixture.drivetrain,
       });
-      // bottom = 0.05 - 0.11 = -0.06 -> verticalOffsetY = +0.06
-      expect(lifted.verticalOffsetY).toBeCloseTo(0.06, 6);
+      // bottom = 0.01 - 0.0325 = -0.0225 -> verticalOffsetY = +0.0225
+      expect(lifted.verticalOffsetY).toBeCloseTo(0.0225, 6);
     });
 
     it("flips axle spin sign accurately if a motor is rotated 180 degrees", () => {
@@ -624,7 +624,7 @@ describe("Phase 4.5: Assembly Visualization Fidelity & Spawn Validation", () => 
       expect(leftWheelItem.categoryLabel).toBe("Wheel");
       expect(leftWheelItem.drivetrainSide).toBe("left");
       expect(leftWheelItem.detailTag).toBe("Left Drive");
-      expect(leftWheelItem.dimensionsLabel).toContain("0.22");
+      expect(leftWheelItem.dimensionsLabel).toContain("0.07");
     });
 
     it("mounts Workshop motors inside chassis side pockets clear of top plate deck", () => {

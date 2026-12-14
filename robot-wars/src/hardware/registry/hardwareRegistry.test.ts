@@ -105,18 +105,21 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
     expect(picoByWorkshop?.specs.controllerProfile?.processor).toBe("RP2040");
   });
 
-  it("preserves exact Workshop and Electrical catalogue projection counts across all 56 built-ins", () => {
+  it("preserves exact Workshop and Electrical catalogue projection counts across all 61 built-ins", () => {
     expect(getFoundationModels()).toHaveLength(3);
     expect(getBatteryCatalogue()).toHaveLength(5);
     expect(getPowerModuleCatalogue()).toHaveLength(6);
-    expect(getControllerCatalogue()).toHaveLength(4);
+    expect(getControllerCatalogue()).toHaveLength(5);
     expect(getControllerCatalogue().map((controller) => controller.id)).toContain(
       "rpi-pico"
     );
-    expect(getMotorCatalogue()).toHaveLength(3);
-    expect(getActuatorCatalogue()).toHaveLength(3);
-    expect(getAllMotorsAndActuatorsCatalogue()).toHaveLength(6);
-    expect(getMotorDriverCatalogue()).toHaveLength(4);
+    expect(getControllerCatalogue().map((controller) => controller.id)).toContain(
+      "arduino-nano"
+    );
+    expect(getMotorCatalogue()).toHaveLength(4);
+    expect(getActuatorCatalogue()).toHaveLength(4);
+    expect(getAllMotorsAndActuatorsCatalogue()).toHaveLength(8);
+    expect(getMotorDriverCatalogue()).toHaveLength(6);
     expect(getWheelCatalogue()).toHaveLength(4);
     expect(getSensorCatalogue()).toHaveLength(10);
     expect(getSensorCatalogue().map((sensor) => sensor.id)).toContain(
@@ -132,7 +135,7 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
     const groups = getHardwareCategoryGroups();
     expect(groups).toHaveLength(8);
     const totalGrouped = groups.reduce((sum, g) => sum + g.items.length, 0);
-    expect(totalGrouped).toBe(56);
+    expect(totalGrouped).toBe(61);
 
     function AllWorkshopHooksProbe() {
       const actuators = useActuatorCatalogue();
@@ -149,11 +152,125 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
       });
     }
     const probeMarkup = renderToStaticMarkup(createElement(AllWorkshopHooksProbe));
-    expect(probeMarkup).toContain('data-actuators="3"');
-    expect(probeMarkup).toContain('data-drivers="4"');
+    expect(probeMarkup).toContain('data-actuators="4"');
+    expect(probeMarkup).toContain('data-drivers="6"');
     expect(probeMarkup).toContain('data-power="6"');
     expect(probeMarkup).toContain('data-connectivity="4"');
     expect(probeMarkup).toContain('data-groups="8"');
+  });
+
+  it("standardizes commercial robotics dimensions, masses, and verified voltage/current ratings with zero unknown fields", () => {
+    const expectedCommercialFootprints: ReadonlyArray<{
+      readonly id: string;
+      readonly dims: { length: number; height: number; width: number };
+      readonly massKg: number;
+    }> = [
+      { id: "small-dc", dims: { length: 0.025, height: 0.01, width: 0.012 }, massKg: 0.01 },
+      { id: "standard-dc", dims: { length: 0.054, height: 0.025, width: 0.025 }, massKg: 0.095 },
+      { id: "high-torque-dc", dims: { length: 0.065, height: 0.037, width: 0.037 }, massKg: 0.2 },
+      { id: "rs-550-gearmotor", dims: { length: 0.078, height: 0.036, width: 0.036 }, massKg: 0.28 },
+      { id: "brushless-2212-outrunner", dims: { length: 0.03, height: 0.028, width: 0.028 }, massKg: 0.055 },
+      { id: "elec-tb6612-dual-dc", dims: { length: 0.02, height: 0.004, width: 0.02 }, massKg: 0.004 },
+      { id: "elec-l298n-hbridge", dims: { length: 0.043, height: 0.027, width: 0.043 }, massKg: 0.026 },
+      { id: "elec-bts7960-driver", dims: { length: 0.05, height: 0.043, width: 0.05 }, massKg: 0.066 },
+      { id: "elec-esc-brushless-30a", dims: { length: 0.045, height: 0.01, width: 0.024 }, massKg: 0.028 },
+      { id: "compact-lipo", dims: { length: 0.055, height: 0.016, width: 0.03 }, massKg: 0.055 },
+      { id: "standard-lipo", dims: { length: 0.105, height: 0.024, width: 0.034 }, massKg: 0.175 },
+      { id: "arduino-nano", dims: { length: 0.045, height: 0.008, width: 0.018 }, massKg: 0.007 },
+      { id: "esp32-devkit", dims: { length: 0.055, height: 0.012, width: 0.028 }, massKg: 0.01 },
+      { id: "rpi-pico", dims: { length: 0.051, height: 0.004, width: 0.021 }, massKg: 0.004 },
+      { id: "arduino-uno", dims: { length: 0.069, height: 0.014, width: 0.053 }, massKg: 0.025 },
+      { id: "ultrasonic-hc-sr04", dims: { length: 0.045, height: 0.02, width: 0.015 }, massKg: 0.009 },
+      { id: "elec-vl53l0x-tof", dims: { length: 0.025, height: 0.004, width: 0.011 }, massKg: 0.002 },
+      { id: "imu-mpu6050", dims: { length: 0.021, height: 0.003, width: 0.016 }, massKg: 0.002 },
+      { id: "lidar-rplidar-a1", dims: { length: 0.098, height: 0.055, width: 0.07 }, massKg: 0.17 },
+      { id: "small-omni", dims: { length: 0.012, height: 0.036, width: 0.036 }, massKg: 0.018 },
+      { id: "standard-rubber", dims: { length: 0.025, height: 0.065, width: 0.065 }, massKg: 0.04 },
+      { id: "grip", dims: { length: 0.03, height: 0.065, width: 0.065 }, massKg: 0.055 },
+      { id: "heavy-duty", dims: { length: 0.03, height: 0.08, width: 0.08 }, massKg: 0.09 },
+    ];
+
+    for (const item of expectedCommercialFootprints) {
+      const mod = hardwareRegistry.get(item.id)!;
+      expect(mod).toBeDefined();
+      expect(mod.specs.dimensions).toEqual(item.dims);
+      expect(mod.specs.massKg).toBeCloseTo(item.massKg, 4);
+    }
+
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+
+    const verifiedStandardIds = [
+      "small-dc",
+      "standard-dc",
+      "high-torque-dc",
+      "rs-550-gearmotor",
+      "brushless-2212-outrunner",
+      "elec-dc-motor-actuator",
+      "elec-servo-actuator",
+      "elec-tb6612-dual-dc",
+      "elec-l298n-hbridge",
+      "elec-bts7960-driver",
+      "elec-esc-brushed-30a",
+      "elec-esc-brushless-30a",
+      "compact-lipo",
+      "standard-lipo",
+      "heavy-duty-lipo",
+      "elec-buck-5v",
+      "elec-boost-12v",
+      "elec-reg-7805",
+      "arduino-nano",
+      "arduino-uno",
+      "esp32-devkit",
+      "rpi-pico",
+      "stm32-nucleo",
+      "ultrasonic-hc-sr04",
+      "elec-vl53l0x-tof",
+      "imu-mpu6050",
+      "lidar-rplidar-a1",
+    ];
+
+    for (const id of verifiedStandardIds) {
+      const mod = hardwareRegistry.get(id)!;
+      const spec = resolvePartElectricalSpec({
+        id: `test-${id}`,
+        name: mod.name,
+        type:
+          mod.category === "batteries"
+            ? "Battery"
+            : mod.category === "controllers"
+              ? "Controller"
+              : mod.category === "motors"
+                ? "Motor"
+                : mod.category === "sensors"
+                  ? "Sensor"
+                  : "Structural Block",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [
+          mod.specs.dimensions.length,
+          mod.specs.dimensions.height,
+          mod.specs.dimensions.width,
+        ],
+        color: mod.specs.color,
+        massKg: mod.specs.massKg,
+        motorCatalogueId: mod.category === "motors" ? mod.id : undefined,
+        batteryCatalogueId: mod.category === "batteries" ? mod.id : undefined,
+        controllerCatalogueId: mod.category === "controllers" ? mod.id : undefined,
+        sensorCatalogueId: mod.category === "sensors" ? mod.id : undefined,
+        electricalCatalogueId: mod.specs.electricalCatalogueProfile?.id,
+      })!;
+
+      expect(spec, `${id} should resolve ElectricalComponentSpec`).toBeDefined();
+      expect(spec.unknownFields, `${id} unknownFields`).toEqual([]);
+      for (const iface of spec.interfaces) {
+        if (iface.role === "power-input" || iface.role === "power-output") {
+          expect(iface.voltageSpec?.minV, `${id}:${iface.interfaceId} minV`).toBeDefined();
+          expect(iface.voltageSpec?.maxV, `${id}:${iface.interfaceId} maxV`).toBeDefined();
+        }
+      }
+    }
   });
 
   it("supports dynamic registration and unregistration for standalone Component Builder integration", () => {

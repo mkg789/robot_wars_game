@@ -1211,6 +1211,11 @@ export function buildControllerElectricalSpecFromSpecs(
       ? { nominalV: logicV, minV: 0, maxV: logicV, logicLevelV: logicV }
       : undefined;
 
+  const controllerPowerDraw =
+    el?.idleCurrentA !== undefined
+      ? { nominalA: el.idleCurrentA, maxContinuousA: el.idleCurrentA }
+      : undefined;
+
   const pins: ElectricalPinSpec[] = [
     {
       pinId: "pin-vin",
@@ -1222,6 +1227,7 @@ export function buildControllerElectricalSpecFromSpecs(
       supportedVoltage: vinRange
         ? { minV: vinRange.minV, maxV: vinRange.maxV }
         : undefined,
+      currentLimits: controllerPowerDraw,
       signalTypes: [],
       isPower: true,
       connectorId: "conn-ctrl-power",
@@ -1356,6 +1362,7 @@ export function buildControllerElectricalSpecFromSpecs(
       voltageSpec: vinRange
         ? { minV: vinRange.minV, maxV: vinRange.maxV }
         : undefined,
+      currentSpec: controllerPowerDraw,
       pinIds: ["pin-vin"],
       connectorId: "conn-ctrl-power",
       groundReferenceInterfaceId: "ctrl-gnd",
@@ -1398,21 +1405,33 @@ export function buildControllerElectricalSpecFromSpecs(
     },
   ];
 
+  const templatePowerConnector =
+    specs?.electricalCatalogueProfile?.electricalSpecTemplate.connectors.find(
+      (c) => c.connectorId.endsWith("-pwr-conn")
+    );
+  const hasKnownPowerConnector =
+    templatePowerConnector !== undefined &&
+    templatePowerConnector.connectorType !== "unknown";
+
   const headerPins = pins.filter((p) => p.connectorId === "conn-ctrl-header");
   const connectors: ElectricalConnectorSpec[] = [
     {
       connectorId: "conn-ctrl-power",
-      connectorType: "unknown",
+      connectorType: hasKnownPowerConnector
+        ? templatePowerConnector.connectorType
+        : "unknown",
       name: "Board Power Supply Input",
       pinCount: 2,
       pinDefinitions: [
         { pinNumber: 1, pinId: "pin-vin", label: "VIN" },
         { pinNumber: 2, pinId: "pin-gnd", label: "GND" },
       ],
-      provenance: {
-        method: "unknown",
-        notes: "Board power connector type unspecified in controller preset.",
-      },
+      provenance: hasKnownPowerConnector
+        ? prov
+        : {
+            method: "unknown",
+            notes: "Board power connector type unspecified in controller preset.",
+          },
     },
     {
       connectorId: "conn-ctrl-header",
@@ -1432,7 +1451,7 @@ export function buildControllerElectricalSpecFromSpecs(
   if (el?.idleCurrentA === undefined) unknownFields.push("idleCurrentA");
   if (!vinRange) unknownFields.push("inputVoltageRangeV");
   if (!logicV) unknownFields.push("logicLevelV");
-  unknownFields.push("powerConnector.type");
+  if (!hasKnownPowerConnector) unknownFields.push("powerConnector.type");
 
   return {
     specId: `elec-${part.id}`,

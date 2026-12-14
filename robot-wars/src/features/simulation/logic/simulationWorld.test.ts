@@ -412,7 +412,7 @@ describe("Phase 4.2: SimulationWorld Orchestration", () => {
       world.setDriveControls({ forward: true });
 
       let sawCollision = false;
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 80; i++) {
         world.stepFrame(0.05);
         const telemetry = world.getTelemetrySnapshot();
         if (telemetry.collision.hasCollision) {

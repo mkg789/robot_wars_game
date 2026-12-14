@@ -18,6 +18,7 @@ const electricalCatalogueItem = makeRegulatorItem({
   maxContA: 3.0,
   efficiency: 0.85,
   dropoutVoltageV: 2.0,
+  quiescentA: 0.005,
   datasheetUrl: DATASHEET_URL,
   prov: datasheetProv(DATASHEET_URL, "TI LM2596 step-down datasheet"),
   assumptions: [

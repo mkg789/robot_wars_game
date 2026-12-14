@@ -152,14 +152,17 @@ export default function ComponentManipulationControls({
   if (!selectedPart) return null;
 
   const profile = resolveComponentPlacementProfile(selectedPart, connections);
-  if (!profile.isMovable) return null;
+  const allowRotateOnly = transformMode === "rotate" && profile.isRotatable;
+  if (!profile.isMovable && !allowRotateOnly) return null;
 
-  const showSurfaceGuides = transformMode === "translate" || isDragging;
+  const isFoundationDatum = selectedPart.id === "foundation-chassis";
+  const showSurfaceGuides =
+    !isFoundationDatum && (transformMode === "translate" || isDragging);
   const surfaces = showSurfaceGuides
     ? resolveChassisMountingSurfaces(foundation, chassisPart)
     : [];
   const snapTargets =
-    transformMode === "translate" && snapEnabled
+    !isFoundationDatum && transformMode === "translate" && snapEnabled
       ? resolveComponentSnapTargets(selectedPart, foundation, chassisPart)
       : [];
 
@@ -316,7 +319,7 @@ export default function ComponentManipulationControls({
       </group>
 
       {/* Attachment point & supporting surface contact tether */}
-      {liveEvaluation?.mountPointWorld &&
+      {!isFoundationDatum && liveEvaluation?.mountPointWorld &&
         (() => {
           const partVec = new Vector3(...selectedPart.position);
           const mountVec = new Vector3(...liveEvaluation.mountPointWorld);
@@ -425,7 +428,18 @@ export default function ComponentManipulationControls({
 
       {/* Custom interactive X, Y, Z rotation rings around the selected component */}
       {transformMode === "rotate" && (
-        <group position={selectedPart.position}>
+        <group
+          position={selectedPart.position}
+          rotation={
+            isFoundationDatum && selectedPart.meshTransform?.orientationRotation
+              ? [
+                  selectedPart.meshTransform.orientationRotation[0],
+                  selectedPart.meshTransform.orientationRotation[1],
+                  selectedPart.meshTransform.orientationRotation[2],
+                ]
+              : [0, 0, 0]
+          }
+        >
           {ROTATION_RINGS.map((ring) => {
             const highlighted =
               activeRotationAxis === ring.axis || hoveredRing === ring.axis;

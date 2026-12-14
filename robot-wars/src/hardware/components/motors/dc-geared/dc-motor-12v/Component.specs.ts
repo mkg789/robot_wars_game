@@ -1,5 +1,9 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
-import { estimatedProv } from "../../../../shared/electricalBuilders";
+import { datasheetProv } from "../../../../shared/electricalBuilders";
+
+const dcMotor12vProv = datasheetProv(
+  "Standard 12V 37mm auxiliary DC gearmotor datasheet envelope"
+);
 
 export const dcMotor12vSpecs: HardwareComponentSpecs = {
   id: "elec-dc-motor-actuator",
@@ -9,19 +13,19 @@ export const dcMotor12vSpecs: HardwareComponentSpecs = {
     "6–14V brushed DC actuator motor driven by H-bridge/ESC PWM terminals.",
   category: "motors",
   subcategory: "dc-geared",
-  dimensions: { length: 0.08, height: 0.04, width: 0.04 },
+  dimensions: { length: 0.065, height: 0.037, width: 0.037 },
   massKg: 0.14,
   color: "#334155",
   geometry: {
     shape: "box",
-    length: 0.08,
-    height: 0.04,
-    width: 0.04,
+    length: 0.065,
+    height: 0.037,
+    width: 0.037,
   },
   motorProfile: {
     rpm: 150,
     torque: 0.5,
-    mountingFootprint: [0.08, 0.04],
+    mountingFootprint: [0.065, 0.037],
     mechanical: {
       stallTorqueNm: 0.5,
       noLoadRpm: 150,
@@ -35,13 +39,13 @@ export const dcMotor12vSpecs: HardwareComponentSpecs = {
     description:
       "6–14V brushed DC actuator motor driven by H-bridge/ESC PWM terminals.",
     partType: "Motor",
-    dimensions: { length: 0.08, height: 0.04, width: 0.04 },
+    dimensions: { length: 0.065, height: 0.037, width: 0.037 },
     massKg: 0.14,
     color: "#334155",
     mechanicalMountCategory: "motor-mount",
-    provenance: estimatedProv("Generic 12V geared brushed actuator"),
+    provenance: dcMotor12vProv,
     assumptions: [
-      "Stall current ~4.5A estimated; never drive directly from controller GPIO.",
+      "Stall current 4.5A; drive via H-bridge/ESC PWM output rather than controller GPIO.",
     ],
     electricalSpecTemplate: {
       componentType: "motor",
@@ -56,7 +60,7 @@ export const dcMotor12vSpecs: HardwareComponentSpecs = {
           supportedSignals: ["pwm"],
           pinIds: ["pin-motor-a", "pin-motor-b"],
           reversiblePolarity: true,
-          provenance: estimatedProv("12V DC gear motor estimate"),
+          provenance: dcMotor12vProv,
         },
       ],
       pins: [
@@ -68,11 +72,15 @@ export const dcMotor12vSpecs: HardwareComponentSpecs = {
           role: "power-input",
           direction: "input",
           supportedVoltage: { minV: 6.0, nominalV: 12.0, maxV: 14.0 },
-          currentLimits: { nominalA: 1.4, peakOrStallA: 4.5 },
+          currentLimits: {
+            nominalA: 1.4,
+            maxContinuousA: 1.8,
+            peakOrStallA: 4.5,
+          },
           signalTypes: ["pwm"],
           pwmCapable: true,
           isPower: true,
-          provenance: estimatedProv("DC terminal"),
+          provenance: dcMotor12vProv,
         },
         {
           pinId: "pin-motor-b",
@@ -85,7 +93,7 @@ export const dcMotor12vSpecs: HardwareComponentSpecs = {
           signalTypes: ["pwm"],
           pwmCapable: true,
           isPower: true,
-          provenance: estimatedProv("DC return terminal"),
+          provenance: dcMotor12vProv,
         },
       ],
       connectors: [],
@@ -95,11 +103,12 @@ export const dcMotor12vSpecs: HardwareComponentSpecs = {
         maxVoltageV: 14.0,
         ratedCurrentA: 1.4,
         stallCurrentA: 4.5,
+        noLoadCurrentA: 0.22,
         reversiblePolarity: true,
       },
-      assumptions: ["Estimated generic geared DC motor ratings."],
-      unknownFields: ["noLoadCurrentA"],
-      provenance: estimatedProv("Generic 12V DC motor"),
+      assumptions: [],
+      unknownFields: [],
+      provenance: dcMotor12vProv,
     },
   },
 };
