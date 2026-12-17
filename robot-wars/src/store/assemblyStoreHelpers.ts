@@ -1360,19 +1360,20 @@ export function mountPartOnAssemblyParent(params: {
     let relRot: [number, number, number];
 
     const isElectronicsDraft =
-      nextPart.type === "Battery" ||
-      nextPart.type === "Controller" ||
-      nextPart.type === "Sensor" ||
-      nextPart.type === "Motor Driver" ||
-      nextPart.type === "Power Module" ||
-      nextPart.type === "Communication Module" ||
-      Boolean(
-        nextPart.batteryCatalogueId ||
-          nextPart.controllerCatalogueId ||
-          nextPart.sensorCatalogueId ||
-          nextPart.electricalCatalogueId ||
-          nextPart.electricalSpec
-      );
+      nextPart.type !== "Motor" &&
+      (nextPart.type === "Battery" ||
+        nextPart.type === "Controller" ||
+        nextPart.type === "Sensor" ||
+        nextPart.type === "Motor Driver" ||
+        nextPart.type === "Power Module" ||
+        nextPart.type === "Communication Module" ||
+        Boolean(
+          nextPart.batteryCatalogueId ||
+            nextPart.controllerCatalogueId ||
+            nextPart.sensorCatalogueId ||
+            nextPart.electricalCatalogueId ||
+            nextPart.electricalSpec
+        ));
 
     if (
       chosenParentIface &&

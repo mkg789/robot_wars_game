@@ -43,6 +43,35 @@ function isSignalRole(role: ElectricalInterfaceRole): boolean {
   );
 }
 
+function isThreePhaseBrushlessMotor(
+  component: ElectricalComponentSpec,
+  iface: ElectricalInterfaceSpec
+): boolean {
+  if (component.componentType !== "motor") return false;
+  if (component.motorSpec?.phaseTopology === "brushless-3phase") return true;
+  if (iface.pinIds.some((id) => id.includes("bl-phase"))) return true;
+  if (iface.pinIds.length === 3 && iface.pinIds.every((id) => id.includes("phase"))) {
+    return true;
+  }
+  const model = component.model?.toLowerCase() ?? "";
+  const ifaceName = iface.name.toLowerCase();
+  return model.includes("brushless") || ifaceName.includes("3-phase");
+}
+
+function isThreePhaseBrushlessEsc(
+  component: ElectricalComponentSpec,
+  iface: ElectricalInterfaceSpec
+): boolean {
+  if (component.componentType !== "motor-driver") return false;
+  if (component.driverOrRegulatorSpec?.outputTopology === "brushless-3phase-esc") {
+    return true;
+  }
+  if (iface.pinIds.some((id) => id.includes("bl-esc-out"))) return true;
+  const model = component.model?.toLowerCase() ?? "";
+  const ifaceName = iface.name.toLowerCase();
+  return model.includes("brushless") || ifaceName.includes("3-phase");
+}
+
 function resolveEffectiveEndpointRole(
   iface: ElectricalInterfaceSpec,
   pin?: ElectricalPinSpec | null
@@ -691,11 +720,52 @@ export function evaluateElectricalCompatibility(params: {
     supplyComponent.componentType === "pdb" ||
     supplyComponent.componentType === "passive" ||
     (supplyComponent.componentType === "motor-driver" &&
-      !supplyComponent.driverOrRegulatorSpec?.outputVoltageRangeV) ||
+      !supplyInterface.interfaceId.includes("bec") &&
+      supplyPowerRole !== "buck" &&
+      supplyPowerRole !== "boost" &&
+      supplyPowerRole !== "linear") ||
     supplyPowerRole === "switch" ||
     supplyPowerRole === "fuse" ||
     supplyPowerRole === "pdb" ||
     supplyPowerRole === "pass-through";
+
+  // 1b. Motor driver topology check (3-phase brushless ESC vs brushed DC H-bridge)
+  if (roleValid && isPowerPair && loadComponent.componentType === "motor") {
+    const loadIs3Phase = isThreePhaseBrushlessMotor(loadComponent, loadInterface);
+    const supplyIs3PhaseEsc = isThreePhaseBrushlessEsc(
+      supplyComponent,
+      supplyInterface
+    );
+    if (
+      loadIs3Phase &&
+      supplyComponent.componentType === "motor-driver" &&
+      !supplyIs3PhaseEsc
+    ) {
+      conditionsEvaluated.push("driver-topology");
+      checks.push({
+        id: "driver-topology-mismatch",
+        aspect: "interface-role",
+        status: "error",
+        message: `Incompatible motor driver topology: "${supplyComponent.model ?? "DC motor driver"}" outputs brushed DC drive, which cannot commutate 3-phase brushless motor "${loadComponent.model ?? "brushless motor"}".`,
+        correctiveAction:
+          "Use a 3-phase brushless ESC (U/V/W phase outputs) sized for the motor's voltage and burst current.",
+      });
+    } else if (
+      !loadIs3Phase &&
+      supplyIs3PhaseEsc &&
+      !supplyInterface.interfaceId.includes("bec")
+    ) {
+      conditionsEvaluated.push("driver-topology");
+      checks.push({
+        id: "driver-topology-mismatch",
+        aspect: "interface-role",
+        status: "error",
+        message: `Incompatible motor driver topology: 3-phase brushless ESC "${supplyComponent.model ?? "Brushless ESC"}" cannot drive brushed DC motor "${loadComponent.model ?? "DC motor"}".`,
+        correctiveAction:
+          "Use a brushed DC ESC or H-bridge motor driver for brushed DC motors, or pair this ESC with a 3-phase brushless motor.",
+      });
+    }
+  }
 
   if (roleValid && sRole !== "ground" && tRole !== "ground") {
     conditionsEvaluated.push("voltage");

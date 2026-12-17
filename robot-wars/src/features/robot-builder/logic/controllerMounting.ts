@@ -20,7 +20,25 @@ export function getControllerMountingTransform(
   const centerY = foundationTop + controller.dimensions.height * 0.5;
   const chassisCenterY =
     resolveFoundationRideHeightM(foundation) + foundation.height * 0.5;
-  const offsetZ = Math.min(0.25, foundation.width * 0.2);
+  const controllerHalfW = controller.dimensions.width * 0.5;
+  const boltRadius = Math.min(
+    0.024,
+    foundation.length * 0.84 * 0.012,
+    foundation.width * 0.8 * 0.018
+  );
+  const maxSafeZ = foundation.includeTopPlate
+    ? Math.max(
+        0,
+        foundation.width * 0.8 * 0.39 - boltRadius - controllerHalfW - 0.002
+      )
+    : Math.max(
+        0,
+        foundation.width * 0.5 -
+          Math.min(0.055, foundation.width * 0.045) -
+          controllerHalfW -
+          0.002
+      );
+  const offsetZ = Math.min(0.25, foundation.width * 0.2, maxSafeZ);
 
   return {
     position: [0, centerY, offsetZ],

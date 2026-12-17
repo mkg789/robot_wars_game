@@ -922,4 +922,146 @@ describe("Phase 5.3: Power Distribution & Voltage Regulation", () => {
       nodeB.ports.find((p) => p.pinId === "pin-pwm-0")?.hasError
     ).toBe(false);
   });
+
+  it("validates 3-phase U/V/W brushless ESC -> 2212 wiring without triple-counting load and rejects brushed driver topologies", () => {
+    const store = useRobotStore.getState();
+    const batId = store.installElectricalCatalogueItem("elec-lipo-3s")!;
+    const escId = store.installElectricalCatalogueItem("elec-esc-brushless-30a")!;
+    const blMotorId = store.installElectricalCatalogueItem("elec-brushless-2212")!;
+
+    const add = (c: Parameters<typeof store.addElectricalConnection>[0]) =>
+      useRobotStore.getState().addElectricalConnection(c)!;
+
+    // Power & ground Battery -> 30A Brushless ESC
+    add({
+      sourcePartId: batId,
+      sourceInterfaceId: "bat-power-out",
+      targetPartId: escId,
+      targetInterfaceId: "bl-esc-bat-in",
+      targetPinId: "bl-esc-bat-pos",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    add({
+      sourcePartId: batId,
+      sourceInterfaceId: "bat-gnd",
+      targetPartId: escId,
+      targetInterfaceId: "bl-esc-gnd",
+      targetPinId: "bl-esc-gnd-pin",
+      connectionType: "ground",
+      provenance: { method: "user-supplied" },
+    });
+
+    // Connect all 3 phases: U -> U, V -> V, W -> W
+    const uConnId = add({
+      sourcePartId: escId,
+      sourceInterfaceId: "bl-esc-motor-out",
+      sourcePinId: "bl-esc-out-u",
+      targetPartId: blMotorId,
+      targetInterfaceId: "bl-motor-drive-input",
+      targetPinId: "pin-bl-phase-u",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    const vConnId = add({
+      sourcePartId: escId,
+      sourceInterfaceId: "bl-esc-motor-out",
+      sourcePinId: "bl-esc-out-v",
+      targetPartId: blMotorId,
+      targetInterfaceId: "bl-motor-drive-input",
+      targetPinId: "pin-bl-phase-v",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    const wConnId = add({
+      sourcePartId: escId,
+      sourceInterfaceId: "bl-esc-motor-out",
+      sourcePinId: "bl-esc-out-w",
+      targetPartId: blMotorId,
+      targetInterfaceId: "bl-motor-drive-input",
+      targetPinId: "pin-bl-phase-w",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+
+    const stValid = useRobotStore.getState();
+    const validReport = validateElectricalAssembly({
+      parts: stValid.parts,
+      electricalConnections: stValid.electricalConnections,
+    });
+    expect(validReport.connectionResults[uConnId]?.status).toBe("compatible");
+    expect(validReport.connectionResults[vConnId]?.status).toBe("compatible");
+    expect(validReport.connectionResults[wConnId]?.status).toBe("compatible");
+    expect(
+      validReport.diagnostics.some(
+        (d) => d.severity === "error" || d.code === "multi-driver-conflict"
+      )
+    ).toBe(false);
+
+    // Total load on ESC motor output must be 12.0A (NOT triple-counted 36.0A)
+    const powerRes = analyzePowerDistribution({
+      parts: stValid.parts,
+      electricalConnections: stValid.electricalConnections,
+    });
+    const escOutRail = powerRes.analysis.rails.find(
+      (r) => r.railId === `${escId}:bl-esc-motor-out`
+    )!;
+    const batOutRail = powerRes.analysis.rails.find(
+      (r) => r.railId === `${batId}:bat-power-out`
+    )!;
+    expect(escOutRail).toBeDefined();
+    expect(escOutRail.totalKnownLoadA).toBeCloseTo(12.0, 2);
+    expect(batOutRail.totalKnownLoadA).toBeCloseTo(12.0, 2);
+    expect(
+      powerRes.diagnostics.some((d) => d.code === "rail-current-exceeded")
+    ).toBe(false);
+    expect(
+      validReport.diagnostics.some((d) => d.code === "rail-current-exceeded")
+    ).toBe(false);
+
+    // Reject wiring a brushed DC driver (BTS7960 / L298N) directly to a 3-phase brushless motor
+    const btsId = useRobotStore
+      .getState()
+      .installElectricalCatalogueItem("elec-bts7960-driver")!;
+    const brushedToBlId = useRobotStore.getState().addElectricalConnection({
+      sourcePartId: btsId,
+      sourceInterfaceId: "bts7960-motor-out",
+      targetPartId: blMotorId,
+      targetInterfaceId: "bl-motor-drive-input",
+      targetPinId: "pin-bl-phase-u",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    })!;
+
+    // Also reject wiring 3-phase brushless ESC output directly to a brushed DC motor
+    const dcMotorId = useRobotStore
+      .getState()
+      .installElectricalCatalogueItem("elec-dc-motor-actuator")!;
+    const blEscToDcId = useRobotStore.getState().addElectricalConnection({
+      sourcePartId: escId,
+      sourceInterfaceId: "bl-esc-motor-out",
+      sourcePinId: "bl-esc-out-u",
+      targetPartId: dcMotorId,
+      targetInterfaceId: "motor-drive-input",
+      targetPinId: "pin-motor-a",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    })!;
+
+    const badReport = validateElectricalAssembly({
+      parts: useRobotStore.getState().parts,
+      electricalConnections: useRobotStore.getState().electricalConnections,
+    });
+    expect(badReport.connectionResults[brushedToBlId]?.status).toBe("incompatible");
+    expect(badReport.connectionResults[brushedToBlId]?.reason).toContain(
+      "3-phase brushless"
+    );
+    expect(badReport.connectionResults[brushedToBlId]?.correctiveAction).toContain(
+      "3-phase brushless ESC"
+    );
+    expect(badReport.connectionResults[blEscToDcId]?.status).toBe("incompatible");
+    expect(badReport.connectionResults[blEscToDcId]?.reason).toContain(
+      "brushed DC motor"
+    );
+  });
 });

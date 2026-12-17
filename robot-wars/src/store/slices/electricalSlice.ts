@@ -440,19 +440,57 @@ export function createElectricalSlice(
         item.dimensions.width,
       ];
 
+      const isAxialBrushlessMotor =
+        item.partType === "Motor" &&
+        (item.id === "elec-brushless-2212" ||
+          item.electricalSpecTemplate.motorSpec?.phaseTopology ===
+            "brushless-3phase");
+      const defaultRotation: [number, number, number] = isAxialBrushlessMotor
+        ? [0, 0, Math.PI / 2]
+        : [0, 0, 0];
+
       set((state) => {
         const elecIdx = state.parts.filter(
           (p) => Boolean(p.electricalCatalogueId || p.electricalSpec)
         ).length;
         const offsetCol = (elecIdx % 3) - 1;
         const offsetRow = Math.floor(elecIdx / 3) % 3 - 1;
+        const deckStandOffY = isAxialBrushlessMotor
+          ? dims[0] * 0.5
+          : dims[1] * 0.5 + 0.01;
         const deckBaseY = state.foundation
-          ? getFoundationTopSurfaceWorldY(state.foundation) + dims[1] * 0.5 + 0.01
-          : dims[1] * 0.5 + 0.08;
+          ? getFoundationTopSurfaceWorldY(state.foundation) + deckStandOffY
+          : deckStandOffY + 0.08;
+        const footHalfX = (isAxialBrushlessMotor ? dims[1] : dims[0]) * 0.5;
+        const footHalfZ = dims[2] * 0.5;
+        let stepX = 0.085;
+        let stepZ = 0.075;
+        if (state.foundation) {
+          const f = state.foundation;
+          const boltRadius = Math.min(
+            0.024,
+            f.length * 0.84 * 0.012,
+            f.width * 0.8 * 0.018
+          );
+          const maxSafeX = f.includeTopPlate
+            ? Math.max(0, f.length * 0.84 * 0.5 - footHalfX - 0.004)
+            : Math.max(0, f.length * 0.42 - boltRadius - footHalfX - 0.004);
+          const maxSafeZ = f.includeTopPlate
+            ? Math.max(0, f.width * 0.8 * 0.39 - boltRadius - footHalfZ - 0.002)
+            : Math.max(
+                0,
+                f.width * 0.5 -
+                  Math.min(0.055, f.width * 0.045) -
+                  footHalfZ -
+                  0.002
+              );
+          stepX = Math.min(0.085, maxSafeX);
+          stepZ = Math.min(0.075, maxSafeZ);
+        }
         const defaultPos: [number, number, number] = options?.position ?? [
-          Number((offsetCol * 0.085).toFixed(3)),
+          Number((offsetCol * stepX).toFixed(3)),
           Number(deckBaseY.toFixed(4)),
-          Number((offsetRow * 0.075).toFixed(3)),
+          Number((offsetRow * stepZ).toFixed(3)),
         ];
 
         const draftPart: RobotPart = snapshotRemotePartMetadata(item.id, {
@@ -461,7 +499,7 @@ export function createElectricalSlice(
           type: item.partType,
           electricalCatalogueId: item.id,
           position: [...defaultPos] as [number, number, number],
-          rotation: [0, 0, 0],
+          rotation: [...defaultRotation] as [number, number, number],
           size: dims,
           color: item.color,
           mass: item.massKg,

@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   builtInHardwareComponents,
+  computeBrushlessOperatingPoint,
+  createBrushlessOutrunnerLogic,
+  estimateLockedRotorCurrentA,
   getActuatorCatalogue,
   getAllMotorsAndActuatorsCatalogue,
   getBatteryCatalogue,
@@ -17,6 +20,7 @@ import {
   getPowerModuleCatalogue,
   getSensorCatalogue,
   getStructuralCatalogue,
+  getTorqueConstantNmPerA,
   getWheelCatalogue,
   HARDWARE_CATEGORY_LABELS,
   hardwareRegistry,
@@ -32,6 +36,13 @@ import {
   usePowerModuleCatalogue,
   useSensorCatalogue,
 } from "../index";
+import {
+  A2212_1000KV_PARAMS,
+  BRUSHLESS_2212_GEOMETRY,
+  BRUSHLESS_2212_OUTRUNNER_ASSET_MANIFEST,
+  Brushless2212OutrunnerGraphics,
+  brushless2212OutrunnerSpecs,
+} from "../components/motors/brushless/brushless-2212-outrunner";
 import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
 import { classifyPartSensorKind } from "../../features/programming/logic/sensorResolver";
 import type { RobotPart } from "../../features/robot-builder/types/robot.types";
@@ -584,5 +595,155 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
       hardwareRegistry.unregister(customSensorId);
       hardwareRegistry.unregister(customControllerId);
     }
+  });
+
+  it("models brushless-2212-outrunner with calibrated Kt/burst physics, 3-phase U/V/W pins, reusable logic, and procedural graphics", () => {
+    const mod = hardwareRegistry.get("brushless-2212-outrunner")!;
+    expect(mod).toBeDefined();
+    expect(hardwareRegistry.get("elec-brushless-2212")).toBe(mod);
+
+    // 1. Physics & Spec Accuracy (Kt, rated speed/torque, 2S-3S 12.6V ceiling, burst vs locked-rotor)
+    const kt = getTorqueConstantNmPerA(A2212_1000KV_PARAMS.kvRpmPerV);
+    expect(kt).toBeCloseTo(0.00955, 5);
+    const ratedOp = computeBrushlessOperatingPoint(11.1, 12.0, A2212_1000KV_PARAMS);
+    expect(ratedOp.rpm).toBeCloseTo(8820, 0);
+    expect(ratedOp.torqueNm).toBeCloseTo(0.108, 3);
+    expect(ratedOp.isBurstCurrent).toBe(false);
+
+    const burstOp = computeBrushlessOperatingPoint(11.1, 18.0, A2212_1000KV_PARAMS);
+    expect(burstOp.torqueNm).toBeCloseTo(0.165, 3);
+    expect(burstOp.isBurstCurrent).toBe(true);
+
+    const lockedRotorA = estimateLockedRotorCurrentA(11.1, A2212_1000KV_PARAMS);
+    expect(lockedRotorA).toBeGreaterThan(55);
+    expect(lockedRotorA).toBeGreaterThan(A2212_1000KV_PARAMS.peakBurstCurrentA * 3);
+
+    const eng = brushless2212OutrunnerSpecs.engineeringSpec!;
+    expect(eng.category).toBe("motor");
+    if (eng.category === "motor") {
+      expect(eng.electrical?.minVoltageV).toBe(7.4);
+      expect(eng.electrical?.nominalVoltageV).toBe(11.1);
+      expect(eng.electrical?.maxVoltageV).toBe(12.6);
+      expect(eng.electrical?.ratedCurrentA).toBe(12.0);
+      expect(eng.electrical?.stallCurrentA).toBe(18.0);
+      expect(eng.mechanical?.noLoadSpeedRpm).toBe(11100);
+      expect(eng.mechanical?.ratedSpeedRpm).toBe(8820);
+      expect(eng.mechanical?.ratedTorqueNm).toBeCloseTo(0.108, 3);
+      expect(eng.mechanical?.stallTorqueNm).toBeCloseTo(0.165, 3);
+      expect(eng.shaft?.diameterM).toBeCloseTo(0.00317, 5);
+      expect(eng.shaft?.lengthM).toBeCloseTo(0.012, 4);
+      expect(eng.mounting?.footprintDimensionsM).toEqual([0, 0.028, 0.028]);
+      expect(eng.mounting?.boltPattern?.rectangularSpacingM).toEqual([0.016, 0.019]);
+    }
+
+    // Geometry constants verification
+    expect(BRUSHLESS_2212_GEOMETRY.statorDiameterM).toBe(0.022);
+    expect(BRUSHLESS_2212_GEOMETRY.statorLengthM).toBe(0.012);
+    expect(BRUSHLESS_2212_GEOMETRY.bellDiameterM).toBe(0.0278);
+    expect(BRUSHLESS_2212_GEOMETRY.baseCollarLengthM).toBe(0.0085);
+    expect(BRUSHLESS_2212_GEOMETRY.bellSkirtGapM).toBe(0.0015);
+    expect(BRUSHLESS_2212_GEOMETRY.bodyWithoutShaftLengthM).toBe(0.027);
+    expect(BRUSHLESS_2212_GEOMETRY.bodyWithBaseCollarLengthM).toBe(0.03);
+    expect(
+      BRUSHLESS_2212_GEOMETRY.xMountArmThicknessM +
+        BRUSHLESS_2212_GEOMETRY.baseCollarLengthM +
+        BRUSHLESS_2212_GEOMETRY.bellSkirtGapM +
+        BRUSHLESS_2212_GEOMETRY.bellLengthM
+    ).toBeCloseTo(BRUSHLESS_2212_GEOMETRY.bodyWithBaseCollarLengthM - 0.002, 5);
+
+    // 2. 3-phase U/V/W electrical spec resolution (both catalogue and motorCatalogueId fallback)
+    const templateSpec = resolvePartElectricalSpec({
+      id: "motor-bl-cat",
+      name: mod.name,
+      type: "Motor",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      size: [0.03, 0.028, 0.028],
+      color: "#d97706",
+      massKg: 0.055,
+      motorCatalogueId: "brushless-2212-outrunner",
+      electricalCatalogueId: "elec-brushless-2212",
+    })!;
+    expect(templateSpec.pins.map((p) => p.pinId)).toEqual([
+      "pin-bl-phase-u",
+      "pin-bl-phase-v",
+      "pin-bl-phase-w",
+    ]);
+    expect(templateSpec.motorSpec?.reversiblePolarity).toBe(false);
+    expect(templateSpec.motorSpec?.phaseTopology).toBe("brushless-3phase");
+    expect(templateSpec.assumptions.length).toBeGreaterThan(0);
+
+    const motorOnlySpec = mod.logic.resolveElectricalSpec!(
+      {
+        id: "motor-bl-workshop",
+        name: mod.name,
+        type: "Motor",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        size: [0.03, 0.028, 0.028],
+        color: "#d97706",
+        massKg: 0.055,
+        motorCatalogueId: "brushless-2212-outrunner",
+      },
+      mod.specs
+    )!;
+    expect(motorOnlySpec.pins.map((p) => p.pinId)).toEqual([
+      "pin-bl-phase-u",
+      "pin-bl-phase-v",
+      "pin-bl-phase-w",
+    ]);
+    expect(motorOnlySpec.motorSpec?.reversiblePolarity).toBe(false);
+
+    // 3. Reusable createBrushlessOutrunnerLogic for other outrunner sizes (e.g. 2205 2300KV)
+    const custom2205Logic = createBrushlessOutrunnerLogic({
+      kvRpmPerV: 2300,
+      noLoadCurrentA: 1.1,
+      effectiveResistanceOhm: 0.09,
+      ratedCurrentA: 22.0,
+      peakBurstCurrentA: 30.0,
+    });
+    const stallSimCurrent = custom2205Logic.motorBehavior!.estimateCurrent!({
+      motor: {
+        motorId: "m-2205",
+        name: "Custom 2205",
+        side: "left",
+        slotIndex: 0,
+        stallTorqueNm: 0.12,
+        noLoadRpm: 34040,
+        noLoadAngularVelocityRadPerSec: 3565,
+        nominalVoltageV: 14.8,
+        stallCurrentA: 30.0,
+        provenance: { source: "2205-2300kv-test", verified: true },
+      },
+      throttle: 1.0,
+      currentShaftAngularVelocityRadPerSec: 0,
+      operatingVoltageV: 14.8,
+    });
+    expect(stallSimCurrent).toBe(30.0);
+
+    // 4. Graphics and asset manifest smoke checks (default, preview, selected)
+    expect(BRUSHLESS_2212_OUTRUNNER_ASSET_MANIFEST.modelKind).toBe("procedural");
+    const defaultHtml = renderToStaticMarkup(
+      createElement(Brushless2212OutrunnerGraphics, {
+        size: [0.03, 0.028, 0.028],
+        color: "#0284c7",
+        specs: mod.specs,
+        selected: false,
+        preview: false,
+      })
+    );
+    expect(defaultHtml).toContain("#0284c7");
+    expect(defaultHtml).toContain("#b87333");
+
+    const previewHtml = renderToStaticMarkup(
+      createElement(mod.Graphics, {
+        size: [0.03, 0.028, 0.028],
+        color: "#d97706",
+        specs: mod.specs,
+        selected: true,
+        preview: true,
+      })
+    );
+    expect(previewHtml.length).toBeGreaterThan(0);
   });
 });

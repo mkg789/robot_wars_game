@@ -499,16 +499,17 @@ export function generateProceduralFoundationAssembly(
   }
 
   // Base plate or hybrid deck / sheet-metal pan
-  if (
+  const plateH = Math.min(height, cfg.thickness);
+  const hasDeckPlate =
     cfg.architecture === "flat-plate" ||
     cfg.architecture === "sheet-metal-tray" ||
-    cfg.architecture === "hybrid"
-  ) {
-    const plateH = Math.min(height, cfg.thickness);
-    const plateRelY =
-      cfg.architecture === "hybrid"
-        ? railRelY + railH * 0.5 + plateH * 0.5
-        : -height * 0.5 + plateH * 0.5;
+    cfg.architecture === "hybrid";
+  // Place flat-plate / hybrid structural deck flush with chassis top (+height/2) so top-deck electronics sit flush
+  const plateRelY =
+    cfg.architecture === "flat-plate" || cfg.architecture === "hybrid"
+      ? height * 0.5 - plateH * 0.5
+      : -height * 0.5 + plateH * 0.5;
+  if (hasDeckPlate) {
     const plateCutoutFactor =
       cfg.cutoutStyle === "weight-relief"
         ? 0.78
@@ -652,7 +653,11 @@ export function generateProceduralFoundationAssembly(
       Math.min(0.018, Math.max(0.006, height * 0.15)),
       Math.min(0.18, Math.max(0.02, width * 0.22)),
     ];
-    const jY = railRelY + railH * 0.5 + jpSize[1] * 0.5;
+    // Keep joining plates flush within or below the top deck envelope (+height * 0.5)
+    const jY = Math.min(
+      railRelY + railH * 0.5 + jpSize[1] * 0.5,
+      height * 0.5 - jpSize[1] * 0.5
+    );
     pushMember({
       id: "foundation-member-join-front",
       name: "Front Joining Plate",
@@ -683,19 +688,20 @@ export function generateProceduralFoundationAssembly(
     });
   }
 
-  // Optional longitudinal reinforcement ribs (flat-plate & hybrid)
+  // Under-deck longitudinal reinforcement ribs (positioned cleanly underneath the deck plate)
   if (cfg.includeReinforcementRibs && (cfg.architecture === "flat-plate" || cfg.architecture === "hybrid")) {
+    const maxUnderDeckSpace = Math.max(0.006, height - plateH);
+    const ribHeight = Math.min(
+      maxUnderDeckSpace,
+      Math.min(0.045, Math.max(0.01, height * 0.45))
+    );
     const ribSize: [number, number, number] = [
       length * 0.78,
-      Math.min(0.045, Math.max(0.01, height * 0.45)),
+      ribHeight,
       Math.min(0.035, Math.max(0.01, width * 0.08)),
     ];
-    const plateH = Math.min(height, cfg.thickness);
-    const deckTopRelY =
-      cfg.architecture === "hybrid"
-        ? railRelY + railH * 0.5 + plateH
-        : -height * 0.5 + plateH;
-    const ribY = deckTopRelY + ribSize[1] * 0.5;
+    const deckBottomRelY = plateRelY - plateH * 0.5;
+    const ribY = deckBottomRelY - ribSize[1] * 0.5;
     [-1, 1].forEach((side) => {
       pushMember({
         id: `foundation-member-rib-${side > 0 ? "left" : "right"}`,

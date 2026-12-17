@@ -1078,6 +1078,101 @@ export function buildMotorElectricalSpecFromSpecs(
     };
   }
 
+  if (
+    eng.technology === "brushless-dc-sensorless" ||
+    eng.technology === "brushless-dc-sensored"
+  ) {
+    if (specs?.electricalCatalogueProfile?.electricalSpecTemplate) {
+      return buildElectricalSpecFromCatalogueTemplate(part, specs)!;
+    }
+
+    const blPins: ElectricalPinSpec[] = [
+      {
+        pinId: "pin-bl-phase-u",
+        pinName: "Phase U",
+        pinNumber: 1,
+        pinType: "power",
+        role: "power-input",
+        direction: "input",
+        supportedVoltage: voltageSpec,
+        currentLimits: currentSpec,
+        signalTypes: ["pwm"],
+        pwmCapable: true,
+        isPower: true,
+        provenance: prov,
+      },
+      {
+        pinId: "pin-bl-phase-v",
+        pinName: "Phase V",
+        pinNumber: 2,
+        pinType: "power",
+        role: "power-input",
+        direction: "input",
+        supportedVoltage: voltageSpec,
+        currentLimits: currentSpec,
+        signalTypes: ["pwm"],
+        pwmCapable: true,
+        isPower: true,
+        provenance: prov,
+      },
+      {
+        pinId: "pin-bl-phase-w",
+        pinName: "Phase W",
+        pinNumber: 3,
+        pinType: "power",
+        role: "power-input",
+        direction: "input",
+        supportedVoltage: voltageSpec,
+        currentLimits: currentSpec,
+        signalTypes: ["pwm"],
+        pwmCapable: true,
+        isPower: true,
+        provenance: prov,
+      },
+    ];
+
+    return {
+      specId: `elec-${part.id}`,
+      partId: part.id,
+      componentType: "motor",
+      model: part.name,
+      interfaces: [
+        {
+          interfaceId: "bl-motor-drive-input",
+          name: "3-Phase Brushless Drive Input (U/V/W)",
+          role: "power-input",
+          voltageSpec,
+          currentSpec,
+          supportedSignals: ["pwm"],
+          pinIds: blPins.map((p) => p.pinId),
+          reversiblePolarity: false,
+          constraints: [
+            "Requires a 3-phase brushless ESC; not compatible with brushed DC H-bridges.",
+          ],
+          provenance: prov,
+        },
+      ],
+      pins: blPins,
+      connectors: [],
+      motorSpec: {
+        phaseTopology: "brushless-3phase",
+        nominalVoltageV: el?.nominalVoltageV,
+        minVoltageV: el?.minVoltageV,
+        maxVoltageV: el?.maxVoltageV,
+        ratedCurrentA: el?.ratedCurrentA,
+        stallCurrentA: el?.stallCurrentA,
+        noLoadCurrentA: el?.noLoadCurrentA,
+        electricalPowerW,
+        reversiblePolarity: false,
+      },
+      assumptions: [
+        "3-phase brushless motor reversed by phase-lead swap or ESC configuration (`reversiblePolarity: false`).",
+      ],
+      unknownFields,
+      provenance: prov,
+    };
+  }
+
   const pins: ElectricalPinSpec[] = [
     {
       pinId: "pin-motor-a",
@@ -1927,6 +2022,122 @@ export function createControllerLogic(): HardwareComponentLogic {
   return {
     resolveElectricalSpec: buildControllerElectricalSpecFromSpecs,
     resolveEngineeringSpec: resolveControllerEngineeringSpecFromSpecs,
+  };
+}
+
+export interface BrushlessOutrunnerParams {
+  /** Velocity constant in RPM per volt (no-load ideal). */
+  readonly kvRpmPerV: number;
+  /** No-load idling current in amps. */
+  readonly noLoadCurrentA: number;
+  /** Effective phase-to-phase resistance including ESC/leads (ohms). */
+  readonly effectiveResistanceOhm: number;
+  /** Continuous rated current limit (amps). */
+  readonly ratedCurrentA: number;
+  /** ESC-safe short-duration burst current limit (amps). */
+  readonly peakBurstCurrentA: number;
+}
+
+export interface BrushlessOperatingPoint {
+  readonly supplyVoltageV: number;
+  readonly currentA: number;
+  readonly backEmfV: number;
+  readonly rpm: number;
+  readonly omegaRadPerSec: number;
+  readonly torqueNm: number;
+  readonly electricalPowerW: number;
+  readonly mechanicalPowerW: number;
+  readonly efficiency: number;
+  readonly isBurstCurrent: boolean;
+}
+
+export function getTorqueConstantNmPerA(kvRpmPerV: number): number {
+  if (!Number.isFinite(kvRpmPerV) || kvRpmPerV <= 0) return 0;
+  const kvRadPerSecPerV = (kvRpmPerV * 2 * Math.PI) / 60;
+  return 1 / kvRadPerSecPerV;
+}
+
+export function computeBrushlessOperatingPoint(
+  voltageV: number,
+  currentA: number,
+  params: BrushlessOutrunnerParams
+): BrushlessOperatingPoint {
+  const v = Math.max(0, Number.isFinite(voltageV) ? voltageV : 0);
+  const i = Math.max(0, Number.isFinite(currentA) ? currentA : 0);
+  const kt = getTorqueConstantNmPerA(params.kvRpmPerV);
+  const backEmfV = Math.max(0, v - i * Math.max(0, params.effectiveResistanceOhm));
+  const rpm = backEmfV * Math.max(0, params.kvRpmPerV);
+  const omegaRadPerSec = (rpm * 2 * Math.PI) / 60;
+  const torqueNm = Math.max(0, kt * (i - Math.max(0, params.noLoadCurrentA)));
+  const electricalPowerW = v * i;
+  const mechanicalPowerW = torqueNm * omegaRadPerSec;
+
+  return {
+    supplyVoltageV: v,
+    currentA: i,
+    backEmfV,
+    rpm,
+    omegaRadPerSec,
+    torqueNm,
+    electricalPowerW,
+    mechanicalPowerW,
+    efficiency: electricalPowerW > 1e-6 ? mechanicalPowerW / electricalPowerW : 0,
+    isBurstCurrent: i > params.ratedCurrentA,
+  };
+}
+
+/**
+ * Theoretical locked-rotor current at the given supply voltage (`V / R_eff`).
+ * Distinct from ESC-safe burst current limits — windings overheat well below this value.
+ */
+export function estimateLockedRotorCurrentA(
+  voltageV: number,
+  params: BrushlessOutrunnerParams
+): number {
+  if (!Number.isFinite(params.effectiveResistanceOhm) || params.effectiveResistanceOhm <= 0) {
+    return 0;
+  }
+  return Math.max(0, Number.isFinite(voltageV) ? voltageV : 0) / params.effectiveResistanceOhm;
+}
+
+export function createBrushlessOutrunnerLogic(
+  params: BrushlessOutrunnerParams
+): HardwareComponentLogic {
+  const kt = getTorqueConstantNmPerA(params.kvRpmPerV);
+  const resistanceOhm = Math.max(1e-4, params.effectiveResistanceOhm);
+
+  return {
+    resolveElectricalSpec: buildMotorElectricalSpecFromSpecs,
+    resolveEngineeringSpec: resolveMotorEngineeringSpecFromSpecs,
+    motorBehavior: {
+      calculateTorque: defaultDcMotorBehavior.calculateTorque,
+      estimateCurrent({
+        throttle,
+        currentShaftAngularVelocityRadPerSec,
+        operatingVoltageV,
+      }) {
+        if (!Number.isFinite(operatingVoltageV) || operatingVoltageV <= 0) {
+          return 0;
+        }
+        const u = Math.max(-1.0, Math.min(1.0, throttle));
+        if (Math.abs(u) < 1e-6) return 0;
+
+        const vApplied = Math.abs(u) * operatingVoltageV;
+        const movingInCommandDirection =
+          (u > 0 && currentShaftAngularVelocityRadPerSec > 0) ||
+          (u < 0 && currentShaftAngularVelocityRadPerSec < 0);
+        const speedMagnitude = Math.abs(currentShaftAngularVelocityRadPerSec);
+        const vBackEmf = movingInCommandDirection
+          ? Math.min(vApplied, kt * speedMagnitude)
+          : 0;
+        const rawCurrentA = (vApplied - vBackEmf) / resistanceOhm;
+        const noLoadFloorA = Math.max(0, params.noLoadCurrentA) * Math.abs(u);
+        return Math.max(
+          0,
+          Math.min(params.peakBurstCurrentA, Math.max(noLoadFloorA, rawCurrentA))
+        );
+      },
+    },
   };
 }
 

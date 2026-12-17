@@ -1031,4 +1031,164 @@ describe("Reusable 3D Component Placement & Camera Presets", () => {
       );
     }
   });
+
+  it("keeps procedural 25x20x6 cm top-deck Arduino Uno free of rail/rib/bolt clipping and flags overlapping drops", () => {
+    for (const arch of ["perimeter-frame", "hybrid", "flat-plate"] as const) {
+      const store = useRobotStore.getState();
+      store.startNewBuild();
+      store.configureProceduralFoundation({
+        architecture: arch,
+        length: 0.25,
+        width: 0.2,
+        height: 0.06,
+        includeReinforcementRibs: true,
+        includeJoiningPlates: true,
+      });
+      store.setFoundationOptions({
+        includeTopPlate: arch === "perimeter-frame" ? false : true,
+      });
+      store.confirmFoundation();
+      store.installController("arduino-uno");
+
+      const state = useRobotStore.getState();
+      const chassis = state.parts.find((p) => p.id === "foundation-chassis")!;
+      const uno = state.parts.find((p) => p.controllerCatalogueId === "arduino-uno")!;
+      const surfaces = resolveChassisMountingSurfaces(
+        state.foundation,
+        chassis,
+        state.parts
+      );
+      const topSurface = surfaces.find((s) => s.id === "surface-top")!;
+      const structuralMembers = state.parts.filter((p) =>
+        Boolean(p.foundationMemberRole)
+      );
+
+      // Every structural beam, plate, or rib stays below or at the resolved top deck surface
+      for (const member of structuralMembers) {
+        const [, memberHalfY] = computeRotatedBoxHalfExtents(
+          getPartBoxExtents(member),
+          member.rotation ?? [0, 0, 0]
+        );
+        expect(member.position[1] + memberHalfY).toBeLessThanOrEqual(
+          topSurface.center[1] + 0.0005
+        );
+      }
+
+      // Centered Arduino Uno evaluates valid without colliding with rails, ribs, or top-plate bolts
+      const centeredEval = evaluateLiveComponentPlacement({
+        part: uno,
+        parts: state.parts,
+        connections: state.connections,
+        foundation: state.foundation,
+        activeSurfaceId: "surface-top",
+      });
+      expect(centeredEval.issues).toEqual([]);
+      expect(centeredEval.status).toBe("valid");
+      expect(centeredEval.hardBlocked).toBe(false);
+      expect(centeredEval.collidingPartIds).toEqual([]);
+
+      // Moving Arduino Uno onto a deck fastener / rail / overlapping sibling flags collision
+      if (state.foundation?.includeTopPlate) {
+        const boltZ = state.foundation.width * 0.8 * 0.39;
+        const boltOverlapEval = evaluateLiveComponentPlacement({
+          part: { ...uno, position: [0, uno.position[1], boltZ] },
+          parts: state.parts,
+          connections: state.connections,
+          foundation: state.foundation,
+          activeSurfaceId: "surface-top",
+        });
+        expect(boltOverlapEval.status).toBe("error");
+        expect(boltOverlapEval.hardBlocked).toBe(true);
+      }
+    }
+  });
+
+  it("orients brushless-2212-outrunner shaft-up flush on top-deck and shaft-outward on side walls", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.updateFoundationDimensions({
+      length: 0.25,
+      width: 0.2,
+      height: 0.06,
+    });
+    store.confirmFoundation();
+    const motorId = store.installElectricalCatalogueItem("elec-brushless-2212");
+    expect(motorId).toBeTruthy();
+
+    const state = useRobotStore.getState();
+    const chassis = state.parts.find((p) => p.id === "foundation-chassis")!;
+    const motor = state.parts.find((p) => p.id === motorId)!;
+    const topDeckY = getFoundationTopSurfaceWorldY(state.foundation!);
+    const motorHalfLengthX = getPartBoxExtents(motor)[0] * 0.5;
+
+    // 1. Store-mounted brushless 2212 on top-deck orients shaft straight UP (+Y) with X-mount flush
+    expect(motor.rotation?.[2] ?? 0).toBeCloseTo(Math.PI / 2, 4);
+    expect(motor.position[1]).toBeCloseTo(topDeckY + motorHalfLengthX, 4);
+    expect(motor.position[1] - motorHalfLengthX).toBeGreaterThanOrEqual(
+      topDeckY - 0.0005
+    );
+
+    const topEval = evaluateLiveComponentPlacement({
+      part: motor,
+      parts: state.parts,
+      connections: state.connections,
+      foundation: state.foundation,
+      activeSurfaceId: "surface-top",
+    });
+    expect(topEval.issues).toEqual([]);
+    expect(topEval.hardBlocked).toBe(false);
+
+    // 2. Cursor drag onto top-deck preserves shaft-up flush seating
+    const topSession = beginComponentDragSession({
+      part: { ...motor, rotation: [0, 0, 0] },
+      rayOrigin: [0.02, 2, 0.01],
+      rayDirection: [0, -1, 0],
+      cameraDirection: [0, -1, 0],
+      moveAxis: "free",
+      foundation: state.foundation,
+      chassisPart: chassis,
+    });
+    const topDrag = projectCursorToComponentPosition({
+      session: topSession,
+      part: { ...motor, rotation: [0, 0, 0] },
+      rayOrigin: [0.02, 2, 0.01],
+      rayDirection: [0, -1, 0],
+      cameraDirection: [0, -1, 0],
+      foundation: state.foundation,
+      chassisPart: chassis,
+      parts: state.parts,
+      snapEnabled: false,
+    });
+    expect(topDrag.activeSurfaceId).toBe("surface-top");
+    expect(topDrag.rotation?.[2] ?? 0).toBeCloseTo(Math.PI / 2, 4);
+    expect(topDrag.position[1]).toBeCloseTo(topDeckY + motorHalfLengthX, 4);
+
+    // 3. Cursor drag onto left side wall (+Z) orients shaft horizontal outward along +Z
+    const sideSession = beginComponentDragSession({
+      part: motor,
+      rayOrigin: [0, 0.03, 1.0],
+      rayDirection: [0, 0, -1],
+      cameraDirection: [0, 0, -1],
+      moveAxis: "free",
+      foundation: state.foundation,
+      chassisPart: chassis,
+    });
+    const sideDrag = projectCursorToComponentPosition({
+      session: sideSession,
+      part: motor,
+      rayOrigin: [0, 0.03, 1.0],
+      rayDirection: [0, 0, -1],
+      cameraDirection: [0, 0, -1],
+      foundation: state.foundation,
+      chassisPart: chassis,
+      parts: state.parts,
+      snapEnabled: false,
+    });
+    expect(sideDrag.activeSurfaceId).toBe("surface-left");
+    expect(sideDrag.rotation?.[1] ?? 0).toBeCloseTo(-Math.PI / 2, 4);
+    expect(sideDrag.position[2]).toBeCloseTo(
+      state.foundation!.width * 0.5 + motorHalfLengthX,
+      4
+    );
+  });
 });

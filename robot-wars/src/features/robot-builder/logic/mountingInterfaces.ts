@@ -420,13 +420,22 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
   const hz = wz * 0.5;
 
   if (part.type === "Motor") {
+    const isAxialFaceMountBrushless =
+      part.motorCatalogueId === "brushless-2212-outrunner" ||
+      part.electricalCatalogueId === "elec-brushless-2212" ||
+      (part.engineeringSpec?.category === "motor" &&
+        part.engineeringSpec.technology?.startsWith("brushless-dc") &&
+        part.engineeringSpec.mounting?.patternType === "face-mount");
+
     return [
       {
         id: "motor-mount",
-        label: "Motor Housing Base",
+        label: isAxialFaceMountBrushless
+          ? "Rear X-Mount Base (-X)"
+          : "Motor Housing Base",
         kind: "motor-mount",
-        position: [0, -hhy, 0],
-        rotation: [0, 0, 0],
+        position: isAxialFaceMountBrushless ? [-hx, 0, 0] : [0, -hhy, 0],
+        rotation: isAxialFaceMountBrushless ? [0, 0, -Math.PI / 2] : [0, 0, 0],
         compatibleWith: [
           "foundation-deck",
           "foundation-rail",

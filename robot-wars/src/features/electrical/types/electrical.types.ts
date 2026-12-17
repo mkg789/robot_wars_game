@@ -220,6 +220,7 @@ export interface MotorElectricalDomainSpec {
   readonly noLoadCurrentA?: number;
   readonly electricalPowerW?: number;
   readonly reversiblePolarity?: boolean;
+  readonly phaseTopology?: "dc-brushed" | "brushless-3phase" | "stepper" | "servo";
 }
 
 export interface ControllerElectricalDomainSpec {
@@ -247,6 +248,11 @@ export type ElectricalPowerRegulationRole =
 
 export interface PowerDistributionOrDriverDomainSpec {
   readonly powerRole?: ElectricalPowerRegulationRole;
+  readonly outputTopology?:
+    | "dc-hbridge"
+    | "dc-unidirectional"
+    | "brushless-3phase-esc"
+    | "servo-pwm";
   readonly inputVoltageRangeV?: Required<Pick<VoltageWindow, "minV" | "maxV">>;
   readonly outputVoltageRangeV?: Required<Pick<VoltageWindow, "minV" | "maxV">>;
   readonly continuousCurrentPerChannelA?: number;

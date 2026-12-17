@@ -867,6 +867,7 @@ export function analyzePowerDistribution(params: {
     }
 
     let escMotorStallSumA = 0;
+    const seenMotorTargets = new Set<string>();
     for (const outIf of drvOutIfaces) {
       const outConns =
         outgoingPowerBySourceKey.get(`${drvPartId}:${outIf.interfaceId}`) ?? [];
@@ -874,6 +875,10 @@ export function analyzePowerDistribution(params: {
         const motorPart = partsById.get(conn.targetPartId);
         const motorSpec = specsByPartId.get(conn.targetPartId);
         if (!motorPart || !motorSpec || motorSpec.componentType !== "motor") continue;
+        // Deduplicate multi-phase bundles (e.g. U/V/W leads) targeting the same motor input
+        const motorTargetKey = `${motorPart.id}:${conn.targetInterfaceId}`;
+        if (seenMotorTargets.has(motorTargetKey)) continue;
+        seenMotorTargets.add(motorTargetKey);
 
         const mInIf = motorSpec.interfaces.find((i) => i.role === "power-input");
         const motorStallA =
@@ -1019,6 +1024,7 @@ export function analyzePowerDistribution(params: {
     let hasUnknownLoad = false;
     const consumerPartIds: string[] = [];
     let groundVerified = outConns.length > 0;
+    const seenTargetBundles = new Set<string>();
 
     for (const conn of outConns) {
       if (visitedEdges.has(conn.id)) continue;
@@ -1039,6 +1045,13 @@ export function analyzePowerDistribution(params: {
       if (dstHasGnd && !srcGroundSet.has(conn.targetPartId)) {
         groundVerified = false;
       }
+
+      // Aggregate multi-pin parallel/3-phase bundles (e.g. U/V/W) to the same interface once
+      const bundleKey = `${conn.targetPartId}:${conn.targetInterfaceId}`;
+      if (seenTargetBundles.has(bundleKey)) {
+        continue;
+      }
+      seenTargetBundles.add(bundleKey);
 
       if (isPassThroughComponent(dstSpec)) {
         const dstPart = partsById.get(conn.targetPartId);

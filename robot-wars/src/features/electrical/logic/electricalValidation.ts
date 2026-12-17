@@ -512,6 +512,7 @@ export function validateElectricalAssembly(params: {
       provenance: ElectricalDiagnostic["provenance"];
     }
   >();
+  const seenRailBundleKeys = new Set<string>();
 
   for (const conn of electricalConnections) {
     const srcPart = partsById.get(conn.sourcePartId);
@@ -546,6 +547,7 @@ export function validateElectricalAssembly(params: {
     const supplyPart = directedPower?.wasReversed ? dstPart : srcPart;
     const supplyIface = directedPower?.wasReversed ? dstIface : srcIface;
     const supplyPin = directedPower?.wasReversed ? dstPin : srcPin;
+    const loadPart = directedPower?.wasReversed ? srcPart : dstPart;
     const loadIface = directedPower?.wasReversed ? srcIface : dstIface;
     const loadPin = directedPower?.wasReversed ? srcPin : dstPin;
 
@@ -558,25 +560,29 @@ export function validateElectricalAssembly(params: {
       supplyIface.role === "power-output" &&
       supplyLimitA !== undefined
     ) {
-      const dstDraw = loadPin?.currentLimits ?? loadIface.currentSpec;
-      const drawA = dstDraw?.nominalA ?? dstDraw?.maxContinuousA;
-      if (drawA !== undefined) {
-        const railKey = `${supplyPart.id}:${supplyIface.interfaceId}`;
-        const existing = railLoadDrawMap.get(railKey);
-        if (existing) {
-          existing.totalLoadA += drawA;
-          existing.lastConnId = conn.id;
-        } else {
-          railLoadDrawMap.set(railKey, {
-            partName: supplyPart.name,
-            ifaceName: supplyIface.name,
-            partId: supplyPart.id,
-            ifaceId: supplyIface.interfaceId,
-            maxContA: supplyLimitA,
-            totalLoadA: drawA,
-            lastConnId: conn.id,
-            provenance: supplyIface.provenance,
-          });
+      const bundleKey = `${supplyPart.id}:${supplyIface.interfaceId}->${loadPart.id}:${loadIface.interfaceId}`;
+      if (!seenRailBundleKeys.has(bundleKey)) {
+        seenRailBundleKeys.add(bundleKey);
+        const dstDraw = loadPin?.currentLimits ?? loadIface.currentSpec;
+        const drawA = dstDraw?.nominalA ?? dstDraw?.maxContinuousA;
+        if (drawA !== undefined) {
+          const railKey = `${supplyPart.id}:${supplyIface.interfaceId}`;
+          const existing = railLoadDrawMap.get(railKey);
+          if (existing) {
+            existing.totalLoadA += drawA;
+            existing.lastConnId = conn.id;
+          } else {
+            railLoadDrawMap.set(railKey, {
+              partName: supplyPart.name,
+              ifaceName: supplyIface.name,
+              partId: supplyPart.id,
+              ifaceId: supplyIface.interfaceId,
+              maxContA: supplyLimitA,
+              totalLoadA: drawA,
+              lastConnId: conn.id,
+              provenance: supplyIface.provenance,
+            });
+          }
         }
       }
     }
