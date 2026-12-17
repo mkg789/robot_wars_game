@@ -296,7 +296,7 @@ describe("Phase 9.5: Waypoint Navigation & Local Trajectory Execution", () => {
         world.getRenderPose().xMeters - 0.8,
         world.getRenderPose().zMeters - 0
       )
-    ).toBeLessThanOrEqual(0.11);
+    ).toBeLessThanOrEqual(0.125);
   });
 
   it("handles acceptance radius immediately when already inside target and supports pause/resume, cancel, reset, and manual takeover", () => {

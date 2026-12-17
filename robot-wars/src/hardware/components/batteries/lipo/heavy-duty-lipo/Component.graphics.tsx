@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import type { HardwareGraphicsProps } from "../../../../contracts";
+import { useDeferredResourceCleanup } from "../../../../shared/pcbMaterials";
 
 /**
  * Flat orange NMC Li-ion pack (ProRange 5000mAh 6-cell style).
@@ -233,13 +234,12 @@ export function HeavyDutyLipoGraphics({
     []
   );
 
-  useEffect(
-    () => () => {
-      Object.values(materials).forEach((m) => m.dispose());
-      balanceMats.forEach((m) => m.dispose());
-    },
-    [materials, balanceMats]
-  );
+  useDeferredResourceCleanup(materials, (mats) => {
+    Object.values(mats).forEach((m) => m.dispose());
+  });
+  useDeferredResourceCleanup(balanceMats, (mats) => {
+    mats.forEach((m) => m.dispose());
+  });
 
   /* ----------------------------- Label ----------------------------- */
   const labelLength = L * 0.9;
@@ -261,13 +261,8 @@ export function HeavyDutyLipoGraphics({
       }),
     [labelTexture]
   );
-  useEffect(
-    () => () => {
-      labelTexture.dispose();
-      labelMaterial.dispose();
-    },
-    [labelTexture, labelMaterial]
-  );
+  useDeferredResourceCleanup(labelTexture, (t) => t.dispose());
+  useDeferredResourceCleanup(labelMaterial, (m) => m.dispose());
 
   /* -------------------- Leads + connectors (built once) -------------------- */
   const build = useMemo(() => {
@@ -360,12 +355,9 @@ export function HeavyDutyLipoGraphics({
     return { plugs, tPlug, roundPlug, jstPlug, rr, jstPitch, pinOffT, wires };
   }, [L, H, W, r, micro]);
 
-  useEffect(
-    () => () => {
-      build.wires.forEach((w) => w.geo.dispose());
-    },
-    [build]
-  );
+  useDeferredResourceCleanup(build, (b) => {
+    b.wires.forEach((w) => w.geo.dispose());
+  });
 
   const { tPlug, roundPlug, jstPlug, rr, jstPitch, pinOffT } = build;
   const matFor = (m: WireMat) =>

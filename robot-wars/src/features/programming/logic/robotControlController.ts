@@ -551,6 +551,9 @@ export class RobotControlController implements RobotControlApi {
       );
       return false;
     }
+    this.avoidanceController.cancel();
+    this.navigationController.cancel(undefined, this.motionController);
+    this.motionController.cancel();
     this.controlSource = "program";
     this.programStatus = "running";
     this.target = NEUTRAL_NORMALIZED_TARGET;
@@ -658,6 +661,11 @@ export class RobotControlController implements RobotControlApi {
 
     const wasIdle = this.programStatus === "idle";
     const wasRunning = this.programStatus === "running";
+    if (wasIdle) {
+      this.avoidanceController.cancel();
+      this.navigationController.cancel(undefined, this.motionController);
+      this.motionController.cancel();
+    }
     this.controlSource = "program";
     this.programStatus = "paused";
     this.lastError = null;
@@ -820,6 +828,39 @@ export class RobotControlController implements RobotControlApi {
 
   hasActiveNavigation(): boolean {
     return this.navigationController.isActive();
+  }
+
+  captureSeekSnapshot() {
+    return {
+      odometry: this.odometryTracker.captureSnapshot(),
+      localization: this.localizationTracker.captureSnapshot(),
+      latestTimeSeconds: this.latestTimeSeconds,
+      target: structuredClone(this.target),
+      pausedTarget: this.pausedTarget ? structuredClone(this.pausedTarget) : null,
+      lastDifferentialResolution: this.lastDifferentialResolution
+        ? structuredClone(this.lastDifferentialResolution)
+        : null,
+    };
+  }
+
+  restoreSeekSnapshot(snapshot: {
+    readonly odometry: ReturnType<DifferentialDriveOdometryTracker["captureSnapshot"]>;
+    readonly localization: ReturnType<SensorFusionLocalizationTracker["captureSnapshot"]>;
+    readonly latestTimeSeconds: number;
+    readonly target: NormalizedDriveTarget;
+    readonly pausedTarget: NormalizedDriveTarget | null;
+    readonly lastDifferentialResolution: DifferentialDriveResolution | null;
+  }): void {
+    this.odometryTracker.restoreSnapshot(snapshot.odometry);
+    this.localizationTracker.restoreSnapshot(snapshot.localization);
+    this.latestTimeSeconds = snapshot.latestTimeSeconds;
+    this.target = structuredClone(snapshot.target);
+    this.pausedTarget = snapshot.pausedTarget
+      ? structuredClone(snapshot.pausedTarget)
+      : null;
+    this.lastDifferentialResolution = snapshot.lastDifferentialResolution
+      ? structuredClone(snapshot.lastDifferentialResolution)
+      : null;
   }
 
   private readDistanceObservations(): readonly DistanceSensorObservation[] {

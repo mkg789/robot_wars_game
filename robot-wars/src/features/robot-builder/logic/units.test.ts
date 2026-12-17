@@ -4,9 +4,13 @@ import {
   cmToMeters,
   gramsToKg,
   kgToGrams,
+  lengthToMeters,
   metersToCm,
+  metersToLength,
   metersToMm,
   mmToMeters,
+  roundLengthForDisplay,
+  type DisplayLengthUnit,
 } from "./units";
 
 describe("unit conversion utilities", () => {
@@ -135,6 +139,27 @@ describe("unit conversion utilities", () => {
         expect(gramsToKg(kgToGrams(val))).toBeCloseTo(val, 10);
         expect(kgToGrams(gramsToKg(val))).toBeCloseTo(val, 10);
       }
+    });
+  });
+
+  describe("lengthToMeters and metersToLength", () => {
+    it("converts between cm, mm, m and canonical meters", () => {
+      const units: readonly DisplayLengthUnit[] = ["cm", "mm", "m"];
+      expect(units).toEqual(["cm", "mm", "m"]);
+      expect(lengthToMeters(25, "cm")).toBe(0.25);
+      expect(lengthToMeters(250, "mm")).toBe(0.25);
+      expect(lengthToMeters(0.25, "m")).toBe(0.25);
+
+      expect(metersToLength(0.25, "cm")).toBe(25);
+      expect(metersToLength(0.25, "mm")).toBe(250);
+      expect(metersToLength(0.25, "m")).toBe(0.25);
+    });
+
+    it("rounds display lengths cleanly without floating-point artifacts", () => {
+      expect(roundLengthForDisplay(0.25000000000000006 * 100, "cm")).toBe(25);
+      expect(roundLengthForDisplay(0.14 * 100, "cm")).toBe(14);
+      expect(roundLengthForDisplay(0.025 * 1000, "mm")).toBe(25);
+      expect(roundLengthForDisplay(0.25000004, "m")).toBe(0.25);
     });
   });
 });

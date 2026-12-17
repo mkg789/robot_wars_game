@@ -140,6 +140,7 @@ describe("F1: Foundation Data Preservation & Assembly Graph Integrity", () => {
 
   it("3. preserves components attached to foundation-top-plate and foundation-front-cover (and detaches safely without deleting when disabled)", () => {
     const store = useRobotStore.getState();
+    store.updateFoundationDimensions({ length: 2.0, width: 1.5, height: 0.35 });
     store.setFoundationOptions({ includeTopPlate: true, includeFrontCover: true });
     store.confirmFoundation();
 

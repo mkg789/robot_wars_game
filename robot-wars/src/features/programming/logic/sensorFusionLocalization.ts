@@ -985,6 +985,7 @@ export function stepSensorFusionLocalization(params: {
     nextImuBaseline = {
       ...baseline,
       initialized: true,
+      imuInitialized: false,
       odometryUpdateCount: Math.max(
         baseline.odometryUpdateCount,
         input.odometry.updateCount
@@ -1107,6 +1108,24 @@ export class SensorFusionLocalizationTracker {
 
   getState(): SensorFusionLocalizationState {
     return this.state;
+  }
+
+  captureSnapshot(): {
+    readonly state: SensorFusionLocalizationState;
+    readonly baseline: LocalizationBaseline;
+  } {
+    return {
+      state: structuredClone(this.state),
+      baseline: structuredClone(this.baseline),
+    };
+  }
+
+  restoreSnapshot(snapshot: {
+    readonly state: SensorFusionLocalizationState;
+    readonly baseline: LocalizationBaseline;
+  }): void {
+    this.state = structuredClone(snapshot.state);
+    this.baseline = structuredClone(snapshot.baseline);
   }
 
   getOptions(): LocalizationFusionOptions | undefined {

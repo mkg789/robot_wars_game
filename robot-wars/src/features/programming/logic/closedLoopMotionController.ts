@@ -23,8 +23,8 @@ const DEFAULT_BOUNDED_TIMEOUT_SECONDS = 15.0;
 
 const DEFAULT_LINEAR_VELOCITY_PID: PidConfig = {
   kp: 0.45,
-  ki: 0.8,
-  kd: 0.01,
+  ki: 0.25,
+  kd: 0,
   outputLimits: { min: -2.0, max: 2.0 },
   integralLimits: { min: -1.0, max: 1.0 },
   derivativeFilterTimeConstantSeconds: 0.02,
@@ -32,9 +32,9 @@ const DEFAULT_LINEAR_VELOCITY_PID: PidConfig = {
 };
 
 const DEFAULT_ANGULAR_VELOCITY_PID: PidConfig = {
-  kp: 0.35,
-  ki: 0.8,
-  kd: 0.01,
+  kp: 0.22,
+  ki: 0.12,
+  kd: 0,
   outputLimits: { min: -4.0, max: 4.0 },
   integralLimits: { min: -2.0, max: 2.0 },
   derivativeFilterTimeConstantSeconds: 0.02,
@@ -43,17 +43,17 @@ const DEFAULT_ANGULAR_VELOCITY_PID: PidConfig = {
 
 const DEFAULT_DISTANCE_PID: PidConfig = {
   kp: 2.2,
-  ki: 0.15,
-  kd: 0.12,
+  ki: 0,
+  kd: 0.08,
   integralLimits: { min: -0.4, max: 0.4 },
   derivativeFilterTimeConstantSeconds: 0.02,
   derivativeMode: "measurement",
 };
 
 const DEFAULT_HEADING_PID: PidConfig = {
-  kp: 3.5,
-  ki: 0.25,
-  kd: 0.15,
+  kp: 2.2,
+  ki: 0,
+  kd: 0.08,
   integralLimits: { min: -0.6, max: 0.6 },
   derivativeFilterTimeConstantSeconds: 0.02,
   derivativeMode: "measurement",
@@ -897,6 +897,7 @@ export class ClosedLoopMotionController {
         elapsedSeconds,
         stepCount,
         commandedTwist: { linearVelocityMps: 0, angularVelocityRadPerSec: 0 },
+        failureReason: timeoutMsg,
         warnings: [...this.state.warnings, timeoutMsg],
       };
       return { state: this.state, leftThrottle: 0, rightThrottle: 0 };
@@ -954,7 +955,34 @@ export class ClosedLoopMotionController {
         distanceTraveledMeters,
         dtSeconds
       );
-      targetLinearVel = clampSigned(distOut.output, config.maxLinearSpeedMps);
+      const distAbs = Math.abs(remainingDistanceMeters);
+      if (distAbs <= config.distanceToleranceMeters) {
+        targetLinearVel = 0;
+      } else {
+        const maxLinRef =
+          model.maxLinearVelocityMps > 0
+            ? Math.min(config.maxLinearSpeedMps, model.maxLinearVelocityMps)
+            : config.maxLinearSpeedMps;
+        const linearDecelMps2 = Math.max(0.8, Math.min(2.4, maxLinRef * 2.5));
+        const stoppingSpeed = Math.sqrt(
+          2 *
+            linearDecelMps2 *
+            Math.max(0, distAbs - config.distanceToleranceMeters * 0.5)
+        );
+        // Approach speed cap ensures coast/plug transition initiates before overshoot
+        const approachCap = Math.min(config.maxLinearSpeedMps, stoppingSpeed, distAbs * 2.4);
+        const signedPosVel = clampSigned(
+          distOut.output,
+          Math.max(0.05, approachCap)
+        );
+        targetLinearVel =
+          signedPosVel * remainingDistanceMeters >= 0
+            ? signedPosVel
+            : clampSigned(
+                Math.sign(remainingDistanceMeters) * Math.min(approachCap, distAbs * 2.0),
+                config.maxLinearSpeedMps
+              );
+      }
 
       if (config.holdHeading) {
         const headingOut = this.headingPid.update(
@@ -998,38 +1026,144 @@ export class ClosedLoopMotionController {
         this.continuousHeadingRad,
         dtSeconds
       );
-      targetAngularVel = clampSigned(
-        headingOut.output,
-        config.maxAngularSpeedRadPerSec
-      );
+      const errAbs = Math.abs(headingErrorRadians);
+      if (errAbs <= config.headingToleranceRadians) {
+        targetAngularVel = 0;
+      } else {
+        const maxAngRef =
+          model.maxAngularVelocityRadPerSec > 0
+            ? Math.min(
+                config.maxAngularSpeedRadPerSec,
+                model.maxAngularVelocityRadPerSec
+              )
+            : config.maxAngularSpeedRadPerSec;
+        const angDecelRadPerSec2 = Math.max(4.0, Math.min(12.0, maxAngRef * 1.6));
+        const stoppingAngSpeed = Math.sqrt(
+          2 *
+            angDecelRadPerSec2 *
+            Math.max(0, errAbs - config.headingToleranceRadians * 0.5)
+        );
+        const approachAngCap = Math.min(
+          config.maxAngularSpeedRadPerSec,
+          stoppingAngSpeed,
+          errAbs * 2.6
+        );
+        const signedHeadingVel = clampSigned(
+          headingOut.output,
+          Math.max(0.15, approachAngCap)
+        );
+        targetAngularVel =
+          signedHeadingVel * headingErrorRadians >= 0
+            ? signedHeadingVel
+            : clampSigned(
+                Math.sign(headingErrorRadians) * Math.min(approachAngCap, errAbs * 2.2),
+                config.maxAngularSpeedRadPerSec
+              );
+      }
     }
 
     // Inner closed-loop velocity PIDs: feedforward twist target + velocity feedback trim
-    const linearVelOut = this.linearVelocityPid.update(
-      targetLinearVel,
-      odometry.velocity.linearVelocityMps,
-      dtSeconds
-    );
-    const angularVelOut = this.angularVelocityPid.update(
-      targetAngularVel,
-      odometry.velocity.angularVelocityRadPerSec,
-      dtSeconds
-    );
+    // Skip/freeze inner integrators during braking/reversal overrides to prevent integral windup.
+    const actualLinearVel = odometry.velocity.linearVelocityMps;
+    const actualAngularVel = odometry.velocity.angularVelocityRadPerSec;
+    const maxLinRef =
+      model.maxLinearVelocityMps > 0
+        ? model.maxLinearVelocityMps
+        : config.maxLinearSpeedMps > 0
+          ? config.maxLinearSpeedMps
+          : 1.0;
+    const maxAngRef =
+      model.maxAngularVelocityRadPerSec > 0
+        ? model.maxAngularVelocityRadPerSec
+        : config.maxAngularSpeedRadPerSec > 0
+          ? config.maxAngularSpeedRadPerSec
+          : 4.0;
 
-    const cmdLinear =
+    const isTurnMode = kind === "turn-to-heading" || kind === "relative-turn";
+    const brakingLinearMomentumBeforeTurn =
+      isTurnMode && Math.abs(actualLinearVel) > 0.06;
+    const linearBrakingOverride =
+      kind === "drive-distance" &&
+      Math.abs(actualLinearVel) >
+        Math.max(0.08, Math.abs(targetLinearVel) + 0.03) &&
+      (targetLinearVel * actualLinearVel < -1e-6 ||
+        Math.abs(targetLinearVel) < Math.abs(actualLinearVel) - 0.03);
+    const linearStopping =
+      isTurnMode &&
       Math.abs(targetLinearVel) < 1e-6 &&
-      (kind === "turn-to-heading" || kind === "relative-turn")
-        ? 0
-        : clampSigned(
-            targetLinearVel + linearVelOut.output,
-            config.maxLinearSpeedMps > 0 ? config.maxLinearSpeedMps * 1.25 : 10
-          );
-    const cmdAngular = clampSigned(
-      targetAngularVel + angularVelOut.output,
-      config.maxAngularSpeedRadPerSec > 0
-        ? config.maxAngularSpeedRadPerSec * 1.25
-        : 20
-    );
+      brakingLinearMomentumBeforeTurn;
+
+    const computeGentlePlugCommand = (
+      actualVel: number,
+      targetVel: number,
+      maxRef: number,
+      gain: number
+    ): number => {
+      const overspeed = Math.abs(actualVel - targetVel);
+      return (
+        -Math.sign(actualVel) *
+        Math.min(maxRef * 0.12, Math.max(maxRef * 0.025, overspeed * gain))
+      );
+    };
+
+    let cmdLinear: number;
+    if (isTurnMode && Math.abs(targetLinearVel) < 1e-6) {
+      this.linearVelocityPid.reset();
+      cmdLinear = linearStopping
+        ? computeGentlePlugCommand(actualLinearVel, 0, maxLinRef, 0.12)
+        : 0;
+    } else if (linearBrakingOverride) {
+      this.linearVelocityPid.reset();
+      cmdLinear = computeGentlePlugCommand(
+        actualLinearVel,
+        targetLinearVel,
+        maxLinRef,
+        0.12
+      );
+    } else {
+      const linearVelOut = this.linearVelocityPid.update(
+        targetLinearVel,
+        actualLinearVel,
+        dtSeconds
+      );
+      cmdLinear = clampSigned(
+        targetLinearVel + linearVelOut.output,
+        config.maxLinearSpeedMps > 0 ? config.maxLinearSpeedMps * 1.25 : 10
+      );
+    }
+
+    const angularBrakingOverride =
+      isTurnMode &&
+      Math.abs(actualAngularVel) >
+        Math.max(0.18, Math.abs(targetAngularVel) + 0.12) &&
+      (targetAngularVel * actualAngularVel < -1e-6 ||
+        Math.abs(targetAngularVel) < Math.abs(actualAngularVel) - 0.12);
+
+    let cmdAngular: number;
+    if (brakingLinearMomentumBeforeTurn) {
+      this.angularVelocityPid.reset();
+      cmdAngular = 0;
+    } else if (angularBrakingOverride) {
+      this.angularVelocityPid.reset();
+      cmdAngular = computeGentlePlugCommand(
+        actualAngularVel,
+        targetAngularVel,
+        maxAngRef,
+        0.08
+      );
+    } else {
+      const angularVelOut = this.angularVelocityPid.update(
+        targetAngularVel,
+        actualAngularVel,
+        dtSeconds
+      );
+      cmdAngular = clampSigned(
+        targetAngularVel + angularVelOut.output,
+        config.maxAngularSpeedRadPerSec > 0
+          ? config.maxAngularSpeedRadPerSec * 1.25
+          : 20
+      );
+    }
 
     const resolution: DifferentialDriveResolution =
       computeDifferentialDriveTargetsFromTwist({

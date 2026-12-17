@@ -223,10 +223,17 @@ export function validateElectricalAssembly(params: {
       Boolean(srcPin?.isGround || srcPin?.pinType === "ground") ||
       Boolean(dstPin?.isGround || dstPin?.pinType === "ground");
 
-    const isSharedBusWire =
-      Boolean(conn.signalProtocol && SHARED_BUS_PROTOCOLS.has(conn.signalProtocol)) ||
-      Boolean(srcPin?.signalTypes.some((s) => SHARED_BUS_PROTOCOLS.has(s))) ||
-      Boolean(dstPin?.signalTypes.some((s) => SHARED_BUS_PROTOCOLS.has(s)));
+    const srcSigs = srcPin ? srcPin.signalTypes : (srcIface.supportedSignals ?? []);
+    const dstSigs = dstPin ? dstPin.signalTypes : (dstIface.supportedSignals ?? []);
+    const commonSigs = srcSigs.filter((s) => dstSigs.includes(s));
+    const isSharedBusWire = conn.signalProtocol
+      ? SHARED_BUS_PROTOCOLS.has(conn.signalProtocol)
+      : commonSigs.length > 0
+        ? commonSigs.some((s) => SHARED_BUS_PROTOCOLS.has(s))
+        : Boolean(
+            srcSigs.some((s) => SHARED_BUS_PROTOCOLS.has(s)) ||
+            dstSigs.some((s) => SHARED_BUS_PROTOCOLS.has(s))
+          );
 
     const directedPowerForDriver = resolveDirectedPowerEndpoints({
       connection: conn,
@@ -408,15 +415,24 @@ export function validateElectricalAssembly(params: {
       const isConnector = compat.checks.some(
         (c) => c.aspect === "connector-physical" && c.status === "warning"
       );
-      const warnUseReversed = Boolean(
-        isCurrent && directedPowerForDriver?.wasReversed
+      const isVoltageWarn = compat.checks.some(
+        (c) => c.aspect === "voltage" && c.status === "warning"
       );
-      const warnPart = warnUseReversed ? dstPart : srcPart;
-      const warnRelatedPart = warnUseReversed ? srcPart : dstPart;
-      const warnIface = warnUseReversed ? dstIface : srcIface;
-      const warnPin = warnUseReversed ? dstPin : srcPin;
-      const warnRelatedIface = warnUseReversed ? srcIface : dstIface;
-      const warnRelatedPin = warnUseReversed ? srcPin : dstPin;
+      let warnUseDst = false;
+      if (directedPowerForDriver) {
+        if (isCurrent) {
+          // Current limits are attributed to the undersized supply side (`sourcePartId` in directedPowerForDriver)
+          warnUseDst = directedPowerForDriver.wasReversed;
+        } else if (isVoltageWarn || isConnector) {
+          warnUseDst = !directedPowerForDriver.wasReversed;
+        }
+      }
+      const warnPart = warnUseDst ? dstPart : srcPart;
+      const warnRelatedPart = warnUseDst ? srcPart : dstPart;
+      const warnIface = warnUseDst ? dstIface : srcIface;
+      const warnPin = warnUseDst ? dstPin : srcPin;
+      const warnRelatedIface = warnUseDst ? srcIface : dstIface;
+      const warnRelatedPin = warnUseDst ? srcPin : dstPin;
       diagnostics.push({
         id: `elec-warn-${conn.id}`,
         severity: "warning",
@@ -439,18 +455,27 @@ export function validateElectricalAssembly(params: {
         provenance: compat.provenance,
       });
     } else if (compat.status === "unknown") {
+      const srcUnknown = srcSpec.provenance?.method === "unknown";
+      const dstUnknown = dstSpec.provenance?.method === "unknown";
+      const attrToDst = !srcUnknown && dstUnknown;
+      const uPart = attrToDst ? dstPart : srcPart;
+      const uRelatedPart = attrToDst ? srcPart : dstPart;
+      const uIface = attrToDst ? dstIface : srcIface;
+      const uPin = attrToDst ? dstPin : srcPin;
+      const uRelatedIface = attrToDst ? srcIface : dstIface;
+      const uRelatedPin = attrToDst ? srcPin : dstPin;
       diagnostics.push({
         id: `elec-unknown-${conn.id}`,
         severity: "unknown",
         code: "missing-electrical-spec",
         title: `Unverified electrical compatibility (${srcPart.name} → ${dstPart.name})`,
         reason: compat.reason,
-        partId: srcPart.id,
-        relatedPartId: dstPart.id,
-        interfaceId: srcIface.interfaceId,
-        pinId: srcPin?.pinId,
-        relatedInterfaceId: dstIface.interfaceId,
-        relatedPinId: dstPin?.pinId,
+        partId: uPart.id,
+        relatedPartId: uRelatedPart.id,
+        interfaceId: uIface.interfaceId,
+        pinId: uPin?.pinId,
+        relatedInterfaceId: uRelatedIface.interfaceId,
+        relatedPinId: uRelatedPin?.pinId,
         connectionId: conn.id,
         conditionEvaluated: `evaluateElectricalCompatibility(${compat.conditionsEvaluated.join(", ")})`,
         correctiveAction:
@@ -575,9 +600,9 @@ export function validateElectricalAssembly(params: {
       }
       const pin = spec.pins.find((p) => p.pinId === pinId);
       if (!pin || pin.isGround || pin.pinType === "ground") return;
-      const isSharedBus = pin.signalTypes.some((s) =>
-        SHARED_BUS_PROTOCOLS.has(s)
-      );
+      const isSharedBus = conn.signalProtocol
+        ? SHARED_BUS_PROTOCOLS.has(conn.signalProtocol)
+        : pin.signalTypes.some((s) => SHARED_BUS_PROTOCOLS.has(s));
       const isPowerOutputPin =
         pin.role === "power-output" ||
         (Boolean(pin.isPower || pin.pinType === "power") &&
@@ -673,6 +698,12 @@ export function validateElectricalAssembly(params: {
     }
   }
 
+  const edgeCurrentLimitConnIds = new Set(
+    diagnostics
+      .filter((d) => d.code === "current-limit-exceeded" && d.connectionId)
+      .map((d) => d.connectionId!)
+  );
+
   for (const pDiag of powerResult.diagnostics) {
     if (
       (pDiag.code === "rail-current-exceeded" ||
@@ -680,6 +711,15 @@ export function validateElectricalAssembly(params: {
       singleConsumerCurrentLimitRails.has(
         `${pDiag.partId ?? ""}:${pDiag.interfaceId ?? ""}`
       )
+    ) {
+      continue;
+    }
+    if (
+      pDiag.code === "current-limit-exceeded" &&
+      (pDiag.id.startsWith("pwr-chain-esc-stall-") ||
+        pDiag.id.startsWith("pwr-chain-esc-cont-")) &&
+      pDiag.connectionId &&
+      edgeCurrentLimitConnIds.has(pDiag.connectionId)
     ) {
       continue;
     }
@@ -707,22 +747,89 @@ export function validateElectricalAssembly(params: {
     }
   }
 
-  // Check if wired power connections exist without a ground return between the components
+  // Check if wired power connections exist without a connected ground return to the power source
   if (electricalConnections.length > 0) {
-    const groundLinkedParts = new Set<string>();
+    const groundAdj = new Map<string, Set<string>>();
     const powerParts = new Set<string>();
+    const addGroundEdge = (a: string, b: string) => {
+      if (!partsById.has(a) || !partsById.has(b)) return;
+      let setA = groundAdj.get(a);
+      if (!setA) {
+        setA = new Set();
+        groundAdj.set(a, setA);
+      }
+      setA.add(b);
+      let setB = groundAdj.get(b);
+      if (!setB) {
+        setB = new Set();
+        groundAdj.set(b, setB);
+      }
+      setB.add(a);
+    };
+
     for (const c of electricalConnections) {
-      if (c.connectionType === "ground") {
-        groundLinkedParts.add(c.sourcePartId);
-        groundLinkedParts.add(c.targetPartId);
+      const srcSpec = specsByPartId.get(c.sourcePartId);
+      const dstSpec = specsByPartId.get(c.targetPartId);
+      const srcIface = srcSpec?.interfaces.find(
+        (i) => i.interfaceId === c.sourceInterfaceId
+      );
+      const dstIface = dstSpec?.interfaces.find(
+        (i) => i.interfaceId === c.targetInterfaceId
+      );
+      const srcPin = c.sourcePinId
+        ? srcSpec?.pins.find((p) => p.pinId === c.sourcePinId)
+        : undefined;
+      const dstPin = c.targetPinId
+        ? dstSpec?.pins.find((p) => p.pinId === c.targetPinId)
+        : undefined;
+      const isGroundEdge =
+        c.connectionType === "ground" ||
+        srcIface?.role === "ground" ||
+        dstIface?.role === "ground" ||
+        Boolean(srcPin?.isGround || srcPin?.pinType === "ground") ||
+        Boolean(dstPin?.isGround || dstPin?.pinType === "ground");
+
+      if (isGroundEdge) {
+        addGroundEdge(c.sourcePartId, c.targetPartId);
       } else if (c.connectionType === "power") {
-        powerParts.add(c.sourcePartId);
-        powerParts.add(c.targetPartId);
+        if (partsById.has(c.sourcePartId)) powerParts.add(c.sourcePartId);
+        if (partsById.has(c.targetPartId)) powerParts.add(c.targetPartId);
       }
     }
+
+    const batteryPowerIds = [...powerParts].filter(
+      (id) => specsByPartId.get(id)?.componentType === "battery"
+    );
+    const groundedParts = new Set<string>();
+    if (batteryPowerIds.length > 0) {
+      const queue: string[] = [];
+      for (const batId of batteryPowerIds) {
+        if ((groundAdj.get(batId)?.size ?? 0) > 0) {
+          groundedParts.add(batId);
+          queue.push(batId);
+        }
+      }
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const next of groundAdj.get(cur) ?? []) {
+          if (!groundedParts.has(next)) {
+            groundedParts.add(next);
+            queue.push(next);
+          }
+        }
+      }
+    } else {
+      for (const partId of powerParts) {
+        if ((groundAdj.get(partId)?.size ?? 0) > 0) {
+          groundedParts.add(partId);
+        }
+      }
+    }
+
     for (const partId of powerParts) {
-      if (!groundLinkedParts.has(partId)) {
+      if (!groundedParts.has(partId)) {
         const part = partsById.get(partId);
+        if (!part) continue;
         const spec = specsByPartId.get(partId);
         const gndIface = spec?.interfaces.find((i) => i.role === "ground");
         // Switches and series inline fuses don't always carry a ground reference terminal
@@ -731,8 +838,8 @@ export function validateElectricalAssembly(params: {
           id: `elec-nognd-${partId}`,
           severity: "warning",
           code: "missing-ground-reference",
-          title: `No common ground reference on ${part?.name ?? partId}`,
-          reason: `${part?.name ?? partId} participates in power wiring without an explicit ground return connection.`,
+          title: `No common ground reference on ${part.name}`,
+          reason: `${part.name} participates in power wiring without an explicit ground return connection.`,
           partId,
           interfaceId: gndIface?.interfaceId,
           conditionEvaluated: "Verified presence of ground connection on electrically powered components.",

@@ -17,6 +17,12 @@ import {
   formatLength,
   formatMass,
 } from "../../features/robot-builder/logic/formatters";
+import {
+  lengthToMeters,
+  metersToLength,
+  roundLengthForDisplay,
+  type DisplayLengthUnit,
+} from "../../features/robot-builder/logic/units";
 import { resolvePartMountingInterfaces } from "../../features/robot-builder/logic/mountingInterfaces";
 import {
   resolveFoundationRideHeightM,
@@ -240,6 +246,24 @@ export function WorkshopStageRightPanel({
     useState<DrivetrainType | null>(null);
   const [structuralMotorParentId, setStructuralMotorParentId] = useState("");
   const [structuralMotorIfaceId, setStructuralMotorIfaceId] = useState("");
+  const [foundationLengthUnit, setFoundationLengthUnit] =
+    useState<DisplayLengthUnit>("cm");
+
+  const toFoundationDisplay = (meters: number) =>
+    roundLengthForDisplay(
+      metersToLength(meters, foundationLengthUnit),
+      foundationLengthUnit
+    );
+  const fromFoundationDisplay = (displayVal: number) =>
+    Math.round(lengthToMeters(displayVal, foundationLengthUnit) * 1e5) / 1e5;
+  const foundationStep =
+    foundationLengthUnit === "cm" ? 1 : foundationLengthUnit === "mm" ? 5 : 0.01;
+  const fineStep =
+    foundationLengthUnit === "cm"
+      ? 0.2
+      : foundationLengthUnit === "mm"
+        ? 1
+        : 0.005;
 
   const activeMotorCarrier =
     structuralMotorCarriers.find((p) => p.id === structuralMotorParentId) ??
@@ -591,7 +615,22 @@ export function WorkshopStageRightPanel({
   if (stage === "foundation" && foundation) {
     return (
       <>
-        <div className="section-label">FOUNDATION CONFIGURATION</div>
+        <div className="sim-inspector-header-row">
+          <div className="section-label">FOUNDATION CONFIGURATION ({foundationLengthUnit.toUpperCase()})</div>
+          <div className="workshop-filter-chips" role="group" aria-label="Foundation length unit">
+            {(["cm", "mm", "m"] as const).map((u) => (
+              <button
+                key={u}
+                type="button"
+                aria-pressed={foundationLengthUnit === u}
+                className={`workshop-chip ${foundationLengthUnit === u ? "active" : ""}`}
+                onClick={() => setFoundationLengthUnit(u)}
+              >
+                {u}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="object-card">
           <div className="object-icon">▣</div>
@@ -622,8 +661,9 @@ export function WorkshopStageRightPanel({
             <div className="property-row">
               <span>Dimensions (L × W × H)</span>
               <span>
-                {foundation.length.toFixed(2)} × {foundation.width.toFixed(2)} ×{" "}
-                {foundation.height.toFixed(2)} m
+                {toFoundationDisplay(foundation.length)} ×{" "}
+                {toFoundationDisplay(foundation.width)} ×{" "}
+                {toFoundationDisplay(foundation.height)} {foundationLengthUnit}
               </span>
             </div>
             <div className="property-row">
@@ -653,39 +693,55 @@ export function WorkshopStageRightPanel({
         ) : (
           <>
             <div className="property-row">
-              <span>Length</span>
+              <span>Length ({foundationLengthUnit})</span>
               <NumericInput
-                value={foundation.length}
-                min={foundation.mode === "procedural" ? 0.35 : 0.8}
-                step={0.1}
-                onValidChange={(length) => onUpdateFoundationDimensions({ length })}
+                value={toFoundationDisplay(foundation.length)}
+                min={toFoundationDisplay(0.08)}
+                step={foundationStep}
+                onValidChange={(val) =>
+                  onUpdateFoundationDimensions({
+                    length: fromFoundationDisplay(val),
+                  })
+                }
               />
             </div>
             <div className="property-row">
-              <span>Width</span>
+              <span>Width ({foundationLengthUnit})</span>
               <NumericInput
-                value={foundation.width}
-                min={foundation.mode === "procedural" ? 0.35 : 0.8}
-                step={0.1}
-                onValidChange={(width) => onUpdateFoundationDimensions({ width })}
+                value={toFoundationDisplay(foundation.width)}
+                min={toFoundationDisplay(0.08)}
+                step={foundationStep}
+                onValidChange={(val) =>
+                  onUpdateFoundationDimensions({
+                    width: fromFoundationDisplay(val),
+                  })
+                }
               />
             </div>
             <div className="property-row">
-              <span>Height / Envelope</span>
+              <span>Height / Envelope ({foundationLengthUnit})</span>
               <NumericInput
-                value={foundation.height}
-                min={foundation.mode === "procedural" ? 0.04 : 0.12}
-                step={0.05}
-                onValidChange={(height) => onUpdateFoundationDimensions({ height })}
+                value={toFoundationDisplay(foundation.height)}
+                min={toFoundationDisplay(0.02)}
+                step={foundationStep}
+                onValidChange={(val) =>
+                  onUpdateFoundationDimensions({
+                    height: fromFoundationDisplay(val),
+                  })
+                }
               />
             </div>
             <div className="property-row">
-              <span>Ride Height (m)</span>
+              <span>Ride Height ({foundationLengthUnit})</span>
               <NumericInput
-                value={resolveFoundationRideHeightM(foundation)}
+                value={toFoundationDisplay(resolveFoundationRideHeightM(foundation))}
                 min={0}
-                step={0.01}
-                onValidChange={(rideHeightM) => onSetFoundationOptions({ rideHeightM })}
+                step={fineStep}
+                onValidChange={(val) =>
+                  onSetFoundationOptions({
+                    rideHeightM: fromFoundationDisplay(val),
+                  })
+                }
               />
             </div>
 
@@ -693,13 +749,15 @@ export function WorkshopStageRightPanel({
               <div className="workshop-mount-target">
                 <div className="section-label">MEMBER OPTIONS</div>
                 <div className="property-row">
-                  <span>Base Thickness</span>
+                  <span>Base Thickness ({foundationLengthUnit})</span>
                   <NumericInput
-                    value={foundation.procedural.thickness}
-                    min={0.008}
-                    step={0.005}
-                    onValidChange={(thickness) =>
-                      onConfigureProceduralFoundation({ thickness })
+                    value={toFoundationDisplay(foundation.procedural.thickness)}
+                    min={toFoundationDisplay(0.004)}
+                    step={fineStep}
+                    onValidChange={(val) =>
+                      onConfigureProceduralFoundation({
+                        thickness: fromFoundationDisplay(val),
+                      })
                     }
                   />
                 </div>
@@ -709,38 +767,44 @@ export function WorkshopStageRightPanel({
                   foundation.procedural.architecture === "hybrid") && (
                   <>
                     <div className="property-row">
-                      <span>Rail Width</span>
+                      <span>Rail Width ({foundationLengthUnit})</span>
                       <NumericInput
-                        value={foundation.procedural.railWidth}
-                        min={0.02}
-                        step={0.01}
-                        onValidChange={(railWidth) =>
-                          onConfigureProceduralFoundation({ railWidth })
+                        value={toFoundationDisplay(foundation.procedural.railWidth)}
+                        min={toFoundationDisplay(0.01)}
+                        step={fineStep}
+                        onValidChange={(val) =>
+                          onConfigureProceduralFoundation({
+                            railWidth: fromFoundationDisplay(val),
+                          })
                         }
                       />
                     </div>
                     <div className="property-row">
-                      <span>Rail Height</span>
+                      <span>Rail Height ({foundationLengthUnit})</span>
                       <NumericInput
-                        value={foundation.procedural.railHeight}
-                        min={0.02}
-                        step={0.01}
-                        onValidChange={(railHeight) =>
-                          onConfigureProceduralFoundation({ railHeight })
+                        value={toFoundationDisplay(foundation.procedural.railHeight)}
+                        min={toFoundationDisplay(0.01)}
+                        step={fineStep}
+                        onValidChange={(val) =>
+                          onConfigureProceduralFoundation({
+                            railHeight: fromFoundationDisplay(val),
+                          })
                         }
                       />
                     </div>
                     {profileUsesWallThickness(foundation.procedural.railProfile) && (
                       <div className="property-row">
-                        <span>Wall Thickness (m)</span>
+                        <span>Wall Thickness ({foundationLengthUnit})</span>
                         <NumericInput
-                          value={clampWallThicknessM(
-                            foundation.procedural.wallThicknessM
+                          value={toFoundationDisplay(
+                            clampWallThicknessM(foundation.procedural.wallThicknessM)
                           )}
-                          min={0.001}
-                          step={0.001}
-                          onValidChange={(wallThicknessM) =>
-                            onConfigureProceduralFoundation({ wallThicknessM })
+                          min={toFoundationDisplay(0.001)}
+                          step={foundationLengthUnit === "m" ? 0.001 : 0.1}
+                          onValidChange={(val) =>
+                            onConfigureProceduralFoundation({
+                              wallThicknessM: fromFoundationDisplay(val),
+                            })
                           }
                         />
                       </div>
@@ -761,16 +825,16 @@ export function WorkshopStageRightPanel({
                 )}
                 {foundation.procedural.architecture === "sheet-metal-tray" && (
                   <div className="property-row">
-                    <span>Flange Height</span>
+                    <span>Flange Height ({foundationLengthUnit})</span>
                     <NumericInput
-                      value={foundation.procedural.flanges.heightM}
-                      min={0.03}
-                      step={0.02}
-                      onValidChange={(heightM) =>
+                      value={toFoundationDisplay(foundation.procedural.flanges.heightM)}
+                      min={toFoundationDisplay(0.02)}
+                      step={foundationStep}
+                      onValidChange={(val) =>
                         onConfigureProceduralFoundation({
                           flanges: {
                             ...foundation.procedural!.flanges,
-                            heightM,
+                            heightM: fromFoundationDisplay(val),
                           },
                         })
                       }
@@ -795,13 +859,15 @@ export function WorkshopStageRightPanel({
             </label>
             {foundation.includeTopPlate && (
               <div className="property-row">
-                <span>Top Plate Thickness</span>
+                <span>Top Plate Thickness ({foundationLengthUnit})</span>
                 <NumericInput
-                  value={resolveTopPlateThicknessM(foundation)}
-                  min={0.004}
-                  step={0.005}
-                  onValidChange={(topPlateThickness) =>
-                    onSetFoundationOptions({ topPlateThickness })
+                  value={toFoundationDisplay(resolveTopPlateThicknessM(foundation))}
+                  min={toFoundationDisplay(0.001)}
+                  step={fineStep}
+                  onValidChange={(val) =>
+                    onSetFoundationOptions({
+                      topPlateThickness: fromFoundationDisplay(val),
+                    })
                   }
                 />
               </div>

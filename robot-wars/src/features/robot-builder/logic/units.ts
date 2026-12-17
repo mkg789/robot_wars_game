@@ -8,6 +8,8 @@
  * All functions are pure, preserve raw precision, and do not round internally.
  */
 
+export type DisplayLengthUnit = "cm" | "mm" | "m";
+
 export function metersToCm(meters: number): number {
   return meters * 100;
 }
@@ -22,6 +24,38 @@ export function metersToMm(meters: number): number {
 
 export function mmToMeters(mm: number): number {
   return mm / 1000;
+}
+
+export function lengthToMeters(value: number, unit: DisplayLengthUnit): number {
+  switch (unit) {
+    case "cm":
+      return cmToMeters(value);
+    case "mm":
+      return mmToMeters(value);
+    case "m":
+      return value;
+  }
+}
+
+export function metersToLength(meters: number, unit: DisplayLengthUnit): number {
+  switch (unit) {
+    case "cm":
+      return metersToCm(meters);
+    case "mm":
+      return metersToMm(meters);
+    case "m":
+      return meters;
+  }
+}
+
+export function roundLengthForDisplay(
+  value: number,
+  unit: DisplayLengthUnit
+): number {
+  if (!Number.isFinite(value)) return 0;
+  const decimals = unit === "mm" ? 2 : unit === "cm" ? 3 : 4;
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
 }
 
 export function kgToGrams(kg: number): number {

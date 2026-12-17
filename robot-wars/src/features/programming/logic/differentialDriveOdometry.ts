@@ -640,6 +640,24 @@ export class DifferentialDriveOdometryTracker {
     return this.state;
   }
 
+  captureSnapshot(): {
+    readonly state: DifferentialDriveOdometryState;
+    readonly baseline: OdometryBaseline;
+  } {
+    return {
+      state: structuredClone(this.state),
+      baseline: structuredClone(this.baseline),
+    };
+  }
+
+  restoreSnapshot(snapshot: {
+    readonly state: DifferentialDriveOdometryState;
+    readonly baseline: OdometryBaseline;
+  }): void {
+    this.state = structuredClone(snapshot.state);
+    this.baseline = structuredClone(snapshot.baseline);
+  }
+
   reset(options?: {
     readonly initialPose?: Partial<Pick<OdometryPose, "xMeters" | "zMeters" | "headingRadians">>;
     readonly model?: DifferentialDriveModel | null;

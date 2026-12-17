@@ -223,6 +223,7 @@ export default function SimulationView({
   }));
   const pressedKeysRef = useRef<Set<KeyAction>>(new Set());
   const runtimeSessionRef = useRef<SimulationRuntimeSession | null>(null);
+  const runtimeMonitorRef = useRef<ReturnType<typeof createSimulationRuntimeMonitor> | null>(null);
   const runtimeSequenceRef = useRef(0);
   const missionSessionRef = useRef<MissionSession | null>(null);
   const isMountedRef = useRef(false);
@@ -378,7 +379,11 @@ export default function SimulationView({
         }
       },
     });
+    runtimeMonitorRef.current = runtimeMonitor;
     return () => {
+      if (runtimeMonitorRef.current === runtimeMonitor) {
+        runtimeMonitorRef.current = null;
+      }
       runtimeMonitor.dispose();
       unsubscribe();
       pressedKeys.clear();
@@ -577,6 +582,7 @@ export default function SimulationView({
       if (world) {
         setControlState(world.getControlState());
         setSensorsSnapshot(world.getSensorsSnapshot());
+        runtimeMonitorRef.current?.notifyStep();
       }
     },
     [world]
@@ -992,6 +998,7 @@ export default function SimulationView({
   const handleResetSimulation = useCallback(async () => {
     await handleStopProgram();
     world?.reset();
+    runtimeMonitorRef.current?.resetSession();
     setVisualTrace(EMPTY_VISUAL_TRACE);
   }, [world, handleStopProgram]);
 

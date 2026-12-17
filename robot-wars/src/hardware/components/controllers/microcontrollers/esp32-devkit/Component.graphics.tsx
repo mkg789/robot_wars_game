@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { HardwareGraphicsProps } from "../../../../contracts";
+import { useDeferredResourceCleanup } from "../../../../shared/pcbMaterials";
 import {
   createEsp32SilkscreenTexture,
   createEspShieldTexture,
@@ -173,13 +174,9 @@ export function Esp32DevkitGraphics({
     };
   }, [boardTexture, espShieldTexture]);
 
-  useEffect(() => {
-    return () => {
-      pcbGeometry.dispose();
-      shieldCanGeometry.dispose();
-      usbShellGeometry.dispose();
-    };
-  }, [pcbGeometry, shieldCanGeometry, usbShellGeometry]);
+  useDeferredResourceCleanup(pcbGeometry, (g) => g.dispose());
+  useDeferredResourceCleanup(shieldCanGeometry, (g) => g.dispose());
+  useDeferredResourceCleanup(usbShellGeometry, (g) => g.dispose());
 
   // Mounting hole positions for gold annular rings
   const cornerRadius = Math.min(boardLength, boardWidth) * 0.075;

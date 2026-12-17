@@ -338,13 +338,10 @@ describe("EG-2 Mechanical Engineering Advisor", () => {
       )
     ).toBe(true);
 
-    const fixtureIds = assembleConfiguredRobotFixture({
+    assembleConfiguredRobotFixture({
       wireEscAndMotors: false,
-      addStructuralPart: true,
     });
-    if (fixtureIds.structuralPartId) {
-      useRobotStore.getState().updatePartMass(fixtureIds.structuralPartId, 2.5);
-    }
+    useRobotStore.getState().updatePartMass("foundation-top-plate", 4.0);
     const storeState = useRobotStore.getState();
     const fixtureFindings = mechanicalGuideAdapter.analyze({
       parts: storeState.parts,

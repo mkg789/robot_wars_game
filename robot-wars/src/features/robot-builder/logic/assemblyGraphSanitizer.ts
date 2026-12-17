@@ -261,8 +261,9 @@ export function sanitizeAssemblyGraph(
     }
   }
 
-  // 4. Filter electrical connections against surviving parts AND their current resolved electrical interfaces
+  // 4. Filter electrical connections against surviving parts AND their current resolved electrical interfaces & pins
   const validInterfaceIdsByPart = new Map<string, Set<string>>();
+  const validPinIdsByPart = new Map<string, Set<string>>();
   for (const part of cleanParts) {
     const spec = resolvePartElectricalSpec(part);
     if (spec) {
@@ -270,21 +271,50 @@ export function sanitizeAssemblyGraph(
         part.id,
         new Set(spec.interfaces.map((iface) => iface.interfaceId))
       );
+      validPinIdsByPart.set(
+        part.id,
+        new Set(spec.pins.map((pin) => pin.pinId))
+      );
     }
   }
 
-  const cleanElectricalConnections = input.electricalConnections.filter((conn) => {
+  const cleanElectricalConnections: ElectricalConnection[] = [];
+  for (const conn of input.electricalConnections) {
     const srcPart = partsById.get(conn.sourcePartId);
     const dstPart = partsById.get(conn.targetPartId);
-    if (!srcPart || !dstPart) return false;
+    if (!srcPart || !dstPart) continue;
     const srcIfaces = validInterfaceIdsByPart.get(conn.sourcePartId);
     const dstIfaces = validInterfaceIdsByPart.get(conn.targetPartId);
-    if (!srcIfaces || !dstIfaces) return false;
-    return (
-      srcIfaces.has(conn.sourceInterfaceId) &&
-      dstIfaces.has(conn.targetInterfaceId)
-    );
-  });
+    if (!srcIfaces || !dstIfaces) continue;
+    if (
+      !srcIfaces.has(conn.sourceInterfaceId) ||
+      !dstIfaces.has(conn.targetInterfaceId)
+    ) {
+      continue;
+    }
+    const srcPins = validPinIdsByPart.get(conn.sourcePartId);
+    const dstPins = validPinIdsByPart.get(conn.targetPartId);
+    const nextSourcePinId =
+      conn.sourcePinId && (!srcPins || !srcPins.has(conn.sourcePinId))
+        ? undefined
+        : conn.sourcePinId;
+    const nextTargetPinId =
+      conn.targetPinId && (!dstPins || !dstPins.has(conn.targetPinId))
+        ? undefined
+        : conn.targetPinId;
+    if (
+      nextSourcePinId !== conn.sourcePinId ||
+      nextTargetPinId !== conn.targetPinId
+    ) {
+      cleanElectricalConnections.push({
+        ...conn,
+        sourcePinId: nextSourcePinId,
+        targetPinId: nextTargetPinId,
+      });
+    } else {
+      cleanElectricalConnections.push(conn);
+    }
+  }
 
   // 5. Revalidate drivetrain, visibility, and active selections
   const nextDrivetrain = hasFoundationRoot
@@ -398,11 +428,16 @@ export function reanchorMountedChildrenOnParentResize(params: {
     const prevIfaces = resolvePartMountingInterfaces(prevParent, foundation);
     const nextIfaces = resolvePartMountingInterfaces(nextParent, foundation);
     const childIfaces = resolvePartMountingInterfaces(child, foundation);
+    const resolvedParentMountPointId =
+      conn.parentMountPointId === "foundation-chassis" &&
+      prevParent.id === "foundation-chassis"
+        ? "foundation-top-center"
+        : conn.parentMountPointId;
     const prevParentIface = prevIfaces.find(
-      (i) => i.id === conn.parentMountPointId
+      (i) => i.id === resolvedParentMountPointId
     );
     const nextParentIface = nextIfaces.find(
-      (i) => i.id === conn.parentMountPointId
+      (i) => i.id === resolvedParentMountPointId
     );
     const childIface =
       childIfaces.find((i) => i.id === conn.childMountPointId) ??
@@ -1073,6 +1108,7 @@ export function buildReplacementMotorPart(
     ],
     color: definition.color,
     geometry: structuredClone(definition.geometry),
+    mass: definition.massKg,
     massKg: definition.massKg,
     mechanical: definition.mechanical
       ? structuredClone(definition.mechanical)

@@ -417,7 +417,19 @@ export function validateVisualProgram(
           }
           break;
         case "set-motors":
-          if (Math.abs(instr.leftPower) > 1 || Math.abs(instr.rightPower) > 1) {
+          if (
+            !Number.isFinite(instr.leftPower) ||
+            !Number.isFinite(instr.rightPower)
+          ) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Set Motors power values must be finite numbers.",
+            });
+          } else if (
+            Math.abs(instr.leftPower) > 1 ||
+            Math.abs(instr.rightPower) > 1
+          ) {
             issues.push({
               severity: "warning",
               instructionId: instr.id,
@@ -427,18 +439,39 @@ export function validateVisualProgram(
           break;
         case "read-ultrasonic":
         case "if-ultrasonic":
-          if (installedSensors && !anyUltrasonicInstalled) {
-            issues.push({
-              severity: "warning",
-              instructionId: instr.id,
-              message: "No ultrasonic distance sensor installed on robot.",
-            });
-          } else if (installedSensors && !readyUltrasonic) {
-            issues.push({
-              severity: "warning",
-              instructionId: instr.id,
-              message: "Ultrasonic sensor is currently unpowered or faulted.",
-            });
+          if (installedSensors) {
+            const boundSensor = instr.sensorId
+              ? installedSensors.find((s) => s.sensorId === instr.sensorId)
+              : undefined;
+            if (instr.sensorId && !boundSensor) {
+              issues.push({
+                severity: "warning",
+                instructionId: instr.id,
+                message: `Selected distance sensor "${instr.sensorId}" is no longer installed.`,
+              });
+            } else if (
+              instr.sensorId &&
+              boundSensor &&
+              boundSensor.availability !== "ready"
+            ) {
+              issues.push({
+                severity: "warning",
+                instructionId: instr.id,
+                message: `Selected distance sensor "${boundSensor.name}" is unpowered or faulted.`,
+              });
+            } else if (!anyUltrasonicInstalled) {
+              issues.push({
+                severity: "warning",
+                instructionId: instr.id,
+                message: "No ultrasonic distance sensor installed on robot.",
+              });
+            } else if (!readyUltrasonic) {
+              issues.push({
+                severity: "warning",
+                instructionId: instr.id,
+                message: "Ultrasonic sensor is currently unpowered or faulted.",
+              });
+            }
           }
           if (instr.kind === "if-ultrasonic") {
             if (!Number.isFinite(instr.thresholdMeters) || instr.thresholdMeters <= 0) {
@@ -463,11 +496,16 @@ export function validateVisualProgram(
           }
           break;
         case "repeat":
-          if (!Number.isFinite(instr.count) || instr.count < 1 || instr.count > 50) {
+          if (
+            !Number.isFinite(instr.count) ||
+            !Number.isInteger(instr.count) ||
+            instr.count < 1 ||
+            instr.count > 50
+          ) {
             issues.push({
-              severity: "warning",
+              severity: "error",
               instructionId: instr.id,
-              message: "Repeat count should be between 1 and 50.",
+              message: "Repeat count must be a whole number between 1 and 50.",
             });
           }
           if (instr.bodyInstructions.length === 0) {
@@ -617,6 +655,18 @@ export function validateVisualProgram(
           checkOptionalPositive(instr.slowdownDistanceMeters, instr.id, "Slowdown distance");
           checkOptionalPositive(instr.detectionDistanceMeters, instr.id, "Detection distance");
           if (
+            instr.maxAvoidanceAttempts !== undefined &&
+            (!Number.isFinite(instr.maxAvoidanceAttempts) ||
+              !Number.isInteger(instr.maxAvoidanceAttempts) ||
+              instr.maxAvoidanceAttempts <= 0)
+          ) {
+            issues.push({
+              severity: "error",
+              instructionId: instr.id,
+              message: "Max avoidance attempts must be a positive whole number.",
+            });
+          }
+          if (
             instr.safetyDistanceMeters !== undefined &&
             instr.slowdownDistanceMeters !== undefined &&
             instr.slowdownDistanceMeters <= instr.safetyDistanceMeters
@@ -650,6 +700,18 @@ export function validateVisualProgram(
         case "cancel-motion":
           break;
         case "if-robotics-condition":
+          if (
+            (instr.condition === "obstacle-detected" ||
+              instr.condition === "obstacle-blocked") &&
+            installedSensors &&
+            (!anyUltrasonicInstalled || !readyUltrasonic)
+          ) {
+            issues.push({
+              severity: "warning",
+              instructionId: instr.id,
+              message: `Condition "${instr.condition}" requires a ready Ultrasonic or ToF sensor.`,
+            });
+          }
           if (
             instr.thenInstructions.length === 0 &&
             instr.elseInstructions.length === 0
@@ -1800,7 +1862,14 @@ export function compileVisualProgramToRoutine(
               motorPower: { left: 0, right: 0 },
             });
             emitTrace(api, asyncInstr.id, msg);
-            if (ctx.isSingleStep) return;
+            if (ctx.isSingleStep) {
+              const frameState = advanceCompletedFrames();
+              if (frameState === "done") {
+                api.completeProgram();
+                emitTrace(api, null, "Routine completed");
+              }
+              return;
+            }
           } else {
             emitTrace(api, asyncInstr.id, msg);
             throw new Error(msg);

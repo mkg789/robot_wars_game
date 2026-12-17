@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 export interface PcbMaterials {
@@ -104,12 +104,35 @@ export function createPcbMaterials(): PcbMaterials {
   };
 }
 
+/**
+ * Defers Three.js resource disposal by one microtask and skips disposal if React 18
+ * StrictMode immediately re-mounts the component with the same memoized resource.
+ */
+export function useDeferredResourceCleanup<T>(
+  resource: T,
+  dispose: (item: T) => void
+): void {
+  const activeRef = useRef<T | null>(null);
+  const disposeRef = useRef(dispose);
+  disposeRef.current = dispose;
+
+  useEffect(() => {
+    activeRef.current = resource;
+    return () => {
+      activeRef.current = null;
+      Promise.resolve().then(() => {
+        if (activeRef.current !== resource) {
+          disposeRef.current(resource);
+        }
+      });
+    };
+  }, [resource]);
+}
+
 export function usePcbMaterials(): PcbMaterials {
   const materials = useMemo(() => createPcbMaterials(), []);
-  useEffect(() => {
-    return () => {
-      Object.values(materials).forEach((m) => m.dispose());
-    };
-  }, [materials]);
+  useDeferredResourceCleanup(materials, (mats) => {
+    Object.values(mats).forEach((m) => m.dispose());
+  });
   return materials;
 }

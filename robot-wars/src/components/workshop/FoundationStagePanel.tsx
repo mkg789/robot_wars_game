@@ -20,11 +20,24 @@ import type {
   RailProfileKind,
   StructuralMaterialId,
 } from "../../features/robot-builder/types/robot.types";
+import {
+  lengthToMeters,
+  metersToLength,
+  roundLengthForDisplay,
+  type DisplayLengthUnit,
+} from "../../features/robot-builder/logic/units";
 import StlImportPanel from "./StlImportPanel";
+
+const DISPLAY_UNITS: readonly DisplayLengthUnit[] = ["cm", "mm", "m"];
 
 interface FoundationStagePanelProps {
   readonly foundation: FoundationConfig | null;
   readonly onSelectFoundationModel: (modelId: FoundationModelId) => void;
+  readonly onUpdateFoundationDimensions?: (dimensions: {
+    length?: number;
+    width?: number;
+    height?: number;
+  }) => void;
   readonly onConfigureProcedural: (
     patch: Partial<ProceduralFoundationConfig> & {
       architecture?: ProceduralFoundationArchitectureId;
@@ -39,6 +52,7 @@ const WORKFLOW_TABS: readonly FoundationWorkflowMode[] = ["procedural", "importe
 export default function FoundationStagePanel({
   foundation,
   onSelectFoundationModel,
+  onUpdateFoundationDimensions,
   onConfigureProcedural,
   onResetProcedural,
   onImportFoundationStl,
@@ -47,6 +61,11 @@ export default function FoundationStagePanel({
   const [workflowTab, setWorkflowTab] = useState<FoundationWorkflowMode>(
     foundation?.mode === "imported" ? "imported" : "procedural"
   );
+  const [displayUnit, setDisplayUnit] = useState<DisplayLengthUnit>("cm");
+
+  const unitStep = displayUnit === "cm" ? 1 : displayUnit === "mm" ? 5 : 0.01;
+  const formatUnitDims = (lM: number, wM: number, hM: number) =>
+    `${roundLengthForDisplay(metersToLength(lM, displayUnit), displayUnit)} × ${roundLengthForDisplay(metersToLength(wM, displayUnit), displayUnit)} × ${roundLengthForDisplay(metersToLength(hM, displayUnit), displayUnit)} ${displayUnit}`;
 
   const activeArch = foundation?.procedural?.architecture;
 
@@ -246,8 +265,56 @@ export default function FoundationStagePanel({
             </div>
           )}
 
+          <div className="sim-inspector-header-row" style={{ marginTop: 10 }}>
+            <div className="section-label">FOUNDATION DIMENSIONS ({displayUnit.toUpperCase()})</div>
+            <div className="workshop-filter-chips" role="group" aria-label="Foundation setup length unit">
+              {DISPLAY_UNITS.map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  aria-pressed={displayUnit === u}
+                  className={`workshop-chip ${displayUnit === u ? "active" : ""}`}
+                  onClick={() => setDisplayUnit(u)}
+                >
+                  {u}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {foundation && foundation.mode !== "imported" && onUpdateFoundationDimensions && (
+            <div className="workshop-mount-target">
+              {(
+                [
+                  { key: "length", label: "Length (X)", val: foundation.length, minM: 0.08 },
+                  { key: "width", label: "Width (Z)", val: foundation.width, minM: 0.08 },
+                  { key: "height", label: "Height (Y)", val: foundation.height, minM: 0.02 },
+                ] as const
+              ).map(({ key, label, val, minM }) => (
+                <div className="property-row" key={key}>
+                  <span>{label} ({displayUnit})</span>
+                  <input
+                    type="number"
+                    aria-label={`Foundation setup ${label}`}
+                    min={roundLengthForDisplay(metersToLength(minM, displayUnit), displayUnit)}
+                    step={unitStep}
+                    value={roundLengthForDisplay(metersToLength(val, displayUnit), displayUnit)}
+                    onChange={(e) => {
+                      const nextDisplay = Number(e.target.value);
+                      if (!Number.isFinite(nextDisplay)) return;
+                      const nextMeters = lengthToMeters(nextDisplay, displayUnit);
+                      if (nextMeters >= minM) {
+                        onUpdateFoundationDimensions({ [key]: nextMeters });
+                      }
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="section-label" style={{ marginTop: 10 }}>
-            QUICK PRESET ENVELOPES
+            QUICK PRESET ENVELOPES ({displayUnit.toUpperCase()})
           </div>
           <div className="foundation-list">
             {foundationModels.map((model) => (
@@ -261,7 +328,9 @@ export default function FoundationStagePanel({
               >
                 <span className="foundation-card-icon">{model.icon}</span>
                 <span>
-                  <strong>{model.name}</strong>
+                  <strong>
+                    {model.name} ({formatUnitDims(model.length, model.width, model.height)})
+                  </strong>
                   <small>{model.description}</small>
                 </span>
               </button>

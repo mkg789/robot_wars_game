@@ -375,7 +375,7 @@ describe("Phase 9.8: Sensor-Aided Localization (IMU + Encoder Fusion)", () => {
     world.resetLocalization({ xMeters: 0, zMeters: 0, headingRadians: -3.0 });
     world.start();
     world.getControlApi().setDifferentialPower(0.6, -0.6); // CW -> decreases heading past -pi
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 15; i++) {
       world.stepFrame(1 / 60);
     }
     const afterCw = world.getLocalizationState();
@@ -474,7 +474,44 @@ describe("Phase 9.8: Sensor-Aided Localization (IMU + Encoder Fusion)", () => {
       .installElectricalCatalogueItem("elec-buck-5v")!;
     const reg33Id = useRobotStore
       .getState()
-      .installElectricalCatalogueItem("elec-reg-3v3")!;
+      .installElectricalCatalogueItem("elec-buck-5v", {
+        name: "3.3V Step-Down Regulator",
+      })!;
+    useRobotStore.getState().updatePartElectricalProperties(reg33Id, {
+      driverOrRegulatorSpec: {
+        powerRole: "buck",
+        inputVoltageRangeV: { minV: 7, maxV: 35 },
+        outputVoltageRangeV: { minV: 3.2, maxV: 3.4 },
+        continuousCurrentPerChannelA: 3.0,
+        efficiency: 0.85,
+        dropoutVoltageV: 2.0,
+        quiescentCurrentA: 0.005,
+      },
+      interfaces: useRobotStore
+        .getState()
+        .parts.find((p) => p.id === reg33Id)!
+        .electricalSpec!.interfaces.map((iface) =>
+          iface.interfaceId === "elec-buck-5v-pwr-out"
+            ? {
+                ...iface,
+                name: "Regulated 3.3V Output",
+                voltageSpec: { minV: 3.2, nominalV: 3.3, maxV: 3.4 },
+              }
+            : iface
+        ),
+      pins: useRobotStore
+        .getState()
+        .parts.find((p) => p.id === reg33Id)!
+        .electricalSpec!.pins.map((pin) =>
+          pin.pinId === "elec-buck-5v-vout-pin"
+            ? {
+                ...pin,
+                pinName: "VOUT (3.3V)",
+                supportedVoltage: { minV: 3.2, nominalV: 3.3, maxV: 3.4 },
+              }
+            : pin
+        ),
+    });
     const switchId = useRobotStore
       .getState()
       .installElectricalCatalogueItem("elec-power-switch")!;
@@ -516,21 +553,21 @@ describe("Phase 9.8: Sensor-Aided Localization (IMU + Encoder Fusion)", () => {
       sourcePartId: idsSw.batteryId,
       sourceInterfaceId: "bat-power-out",
       targetPartId: switchId,
-      targetInterfaceId: "elec-power-switch-in",
+      targetInterfaceId: "sw-in",
       connectionType: "power",
       provenance: { method: "user-supplied" },
     });
     addConn({
       sourcePartId: switchId,
-      sourceInterfaceId: "elec-power-switch-out",
+      sourceInterfaceId: "sw-out",
       targetPartId: reg33Id,
-      targetInterfaceId: "elec-reg-3v3-pwr-in",
+      targetInterfaceId: "elec-buck-5v-pwr-in",
       connectionType: "power",
       provenance: { method: "user-supplied" },
     });
     addConn({
       sourcePartId: reg33Id,
-      sourceInterfaceId: "elec-reg-3v3-pwr-out",
+      sourceInterfaceId: "elec-buck-5v-pwr-out",
       targetPartId: imuSwId,
       targetInterfaceId: "elec-mpu6050-imu-pwr-in",
       connectionType: "power",
@@ -546,8 +583,8 @@ describe("Phase 9.8: Sensor-Aided Localization (IMU + Encoder Fusion)", () => {
       electricalConnections: swState.electricalConnections,
     }).world!;
 
-    expect(swWorld.getLocalizationState().status).toBe("fused");
     expect(swWorld.getLocalizationState().imuStatus).toBe("ready");
+    expect(swWorld.getLocalizationState().status).toBe("fused");
 
     // Open switch -> IMU becomes unpowered immediately, localization degrades safely
     swWorld.setSwitchState(switchId, false);

@@ -31,6 +31,11 @@ import {
 describe("Reusable 3D Component Placement & Camera Presets", () => {
   beforeEach(() => {
     useRobotStore.getState().startNewBuild();
+    useRobotStore.getState().updateFoundationDimensions({
+      length: 2.0,
+      width: 1.5,
+      height: 0.35,
+    });
     useRobotStore.getState().confirmFoundation();
   });
 
@@ -667,9 +672,16 @@ describe("Reusable 3D Component Placement & Camera Presets", () => {
     );
     expect(importedProfile.isMovable).toBe(false);
     expect(importedProfile.isRotatable).toBe(true);
-    expect(shouldAllowPartGizmo(importedChassis, importedState.connections)).toBe(
-      false
-    );
+    expect(
+      shouldAllowPartGizmo({
+        partId: importedChassis.id,
+        partType: importedChassis.type,
+        part: importedChassis,
+        selected: true,
+        transformMode: "rotate",
+        attached: false,
+      })
+    ).toBe(false);
   });
 
   it("commits imported STL foundation-chassis rotation without parent-attachment rollback and seats rotated bounds on y = 0", () => {

@@ -560,11 +560,6 @@ export function evaluateMotorAndDriverCompatibilityAdvice(params: {
   const findings: EngineeringFinding[] = [];
   const { partsById, specsByPartId } = buildSpecLookup(parts);
 
-  const connectionsWithCurrentWarn = new Set(
-    report.diagnostics
-      .filter((d) => d.code === "current-limit-exceeded" && d.connectionId)
-      .map((d) => d.connectionId!)
-  );
   const connectionsWithMissingSpec = new Set(
     report.diagnostics
       .filter((d) => d.code === "missing-electrical-spec" && d.connectionId)
@@ -666,8 +661,7 @@ export function evaluateMotorAndDriverCompatibilityAdvice(params: {
       if (
         driverPeakA !== undefined &&
         motorStallA !== undefined &&
-        motorStallA > driverPeakA &&
-        !connectionsWithCurrentWarn.has(conn.id)
+        motorStallA > driverPeakA
       ) {
         findings.push({
           id: `elec:advisor:driver-peak:${conn.id}`,

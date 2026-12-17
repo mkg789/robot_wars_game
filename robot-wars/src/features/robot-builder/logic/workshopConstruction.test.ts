@@ -460,9 +460,9 @@ describe("Phase 4.7: Workshop Construction & Mechanical Assembly Expansion", () 
         arena: STANDARD_ROBOT_WARS_ARENA,
       });
       expect(worldInit.success).toBe(true);
-      // Footprint must enclose front bumper extending past foundation length (2.0 + 2*0.14 = 2.28m)
+      // Footprint must enclose front bumper extending past foundation length (0.25 + 2*0.14 = 0.53m)
       expect(worldInit.world!.getRobotFootprint().lengthM).toBeGreaterThanOrEqual(
-        2.27
+        0.52
       );
     });
   });

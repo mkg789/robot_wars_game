@@ -17,6 +17,7 @@ import {
   computeTransformedStlExtents,
   buildCustomCollisionConfig,
   resolveImportedEngineeringProperties,
+  resolveImportedFoundationSeatedPosition,
 } from "../../features/robot-builder/mechanicalApi";
 import {
   getMeshAssetRecord,
@@ -141,8 +142,8 @@ export function createFoundationSlice(
                   model.height * 0.5,
                   pattern.origin[2],
                 ] as [number, number, number],
-                boundsLengthM: Math.max(0.1, model.length * 0.85),
-                boundsWidthM: Math.max(0.1, model.width * 0.85),
+                boundsLengthM: Math.max(0.04, model.length * 0.85),
+                boundsWidthM: Math.max(0.04, model.width * 0.85),
               })),
             }
           : createDefaultProceduralFoundationConfig("perimeter-frame", {
@@ -181,14 +182,14 @@ export function createFoundationSlice(
 
     updateFoundationDimensions: (dimensions) => {
       set((state) => {
-        if (!state.foundation) return state;
+        if (!state.foundation || state.foundation.mode === "imported") return state;
 
         const nextLength = Math.max(
-          0.15,
+          0.08,
           Math.min(6, dimensions.length ?? state.foundation.length)
         );
         const nextWidth = Math.max(
-          0.14,
+          0.08,
           Math.min(5, dimensions.width ?? state.foundation.width)
         );
         const nextHeight = Math.max(
@@ -198,15 +199,15 @@ export function createFoundationSlice(
         const clampedLength =
           state.foundation.mode === "procedural"
             ? nextLength
-            : Math.max(0.8, Math.min(4, nextLength));
+            : Math.max(0.08, Math.min(4, nextLength));
         const clampedWidth =
           state.foundation.mode === "procedural"
             ? nextWidth
-            : Math.max(0.8, Math.min(3, nextWidth));
+            : Math.max(0.08, Math.min(3, nextWidth));
         const clampedHeight =
           state.foundation.mode === "procedural"
             ? nextHeight
-            : Math.max(0.12, Math.min(1, nextHeight));
+            : Math.max(0.02, Math.min(1, nextHeight));
 
         const foundation: FoundationConfig = {
           ...state.foundation,
@@ -228,8 +229,8 @@ export function createFoundationSlice(
                         clampedHeight * 0.5,
                         pattern.origin[2],
                       ] as [number, number, number],
-                      boundsLengthM: Math.max(0.1, clampedLength * 0.85),
-                      boundsWidthM: Math.max(0.1, clampedWidth * 0.85),
+                      boundsLengthM: Math.max(0.04, clampedLength * 0.85),
+                      boundsWidthM: Math.max(0.04, clampedWidth * 0.85),
                     })
                   ),
                 },
@@ -294,14 +295,29 @@ export function createFoundationSlice(
           current?.procedural && current.procedural.architecture === baseArch
             ? current.procedural
             : createDefaultProceduralFoundationConfig(baseArch, {
-                length: patch.length ?? current?.length,
-                width: patch.width ?? current?.width,
-                height: patch.height ?? current?.height,
+                length:
+                  patch.length ??
+                  (current?.mode === "procedural" ? current.length : undefined),
+                width:
+                  patch.width ??
+                  (current?.mode === "procedural" ? current.width : undefined),
+                height:
+                  patch.height ??
+                  (current?.mode === "procedural" ? current.height : undefined),
               });
 
-        const nextLength = patch.length ?? baseProc.length;
-        const nextWidth = patch.width ?? baseProc.width;
-        const nextHeight = patch.height ?? baseProc.height;
+        const nextLength = Math.max(
+          0.08,
+          Math.min(6, patch.length ?? baseProc.length)
+        );
+        const nextWidth = Math.max(
+          0.08,
+          Math.min(5, patch.width ?? baseProc.width)
+        );
+        const nextHeight = Math.max(
+          0.02,
+          Math.min(1.5, patch.height ?? baseProc.height)
+        );
 
         const nextProcedural: ProceduralFoundationConfig = {
           ...baseProc,
@@ -331,8 +347,8 @@ export function createFoundationSlice(
                   nextHeight * 0.5,
                   pattern.origin[2],
                 ] as [number, number, number],
-                boundsLengthM: Math.max(0.1, nextLength * 0.85),
-                boundsWidthM: Math.max(0.1, nextWidth * 0.85),
+                boundsLengthM: Math.max(0.04, nextLength * 0.85),
+                boundsWidthM: Math.max(0.04, nextWidth * 0.85),
               })),
         };
 
@@ -819,23 +835,13 @@ export function createFoundationSlice(
           nextOffset[1] - prevOffset[1],
           nextOffset[2] - prevOffset[2],
         ];
-        const nextPosition: [number, number, number] =
-          partId === "foundation-chassis" &&
-          state.foundation?.mode === "imported"
-            ? [
-                nextOffset[0],
-                nextWorldExtents[1] * 0.5 + nextOffset[1],
-                nextOffset[2],
-              ]
-            : [
-                target.position[0] + offsetDelta[0],
-                target.position[1] + offsetDelta[1],
-                target.position[2] + offsetDelta[2],
-              ];
-
-        const updatedPart: RobotPart = {
+        const draftUpdatedPart: RobotPart = {
           ...target,
-          position: nextPosition,
+          position: [
+            target.position[0] + offsetDelta[0],
+            target.position[1] + offsetDelta[1],
+            target.position[2] + offsetDelta[2],
+          ],
           size: nextLocalSize,
           rotation: nextRotation,
           mass: resolvedMass,
@@ -870,6 +876,19 @@ export function createFoundationSlice(
                     generalProvenance: nextEngineering?.provenance,
                   },
         };
+        const updatedPart: RobotPart =
+          partId === "foundation-chassis" &&
+          state.foundation?.mode === "imported"
+            ? {
+                ...draftUpdatedPart,
+                position: resolveImportedFoundationSeatedPosition(
+                  draftUpdatedPart,
+                  nextOrientationRotation,
+                  state.foundation,
+                  [nextOffset[0], 0, nextOffset[2]]
+                ),
+              }
+            : draftUpdatedPart;
 
         const nextFoundation =
           partId === "foundation-chassis" &&

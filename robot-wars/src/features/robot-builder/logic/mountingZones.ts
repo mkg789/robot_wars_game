@@ -11,21 +11,23 @@ export function generateMotorMountZones(
   const halfLength = foundation.length / 2;
   const halfWidth = foundation.width / 2;
   const rideHeightM = resolveFoundationRideHeightM(foundation);
-  // Mount motors along the lower-mid side chassis frame so motor gearboxes sit flush
-  // at side-rail axle height without intersecting the top deck plate or floating high above ground.
+  // Mount motors along the lower side chassis rail so gearmotors sit flush
+  // with positive wheel ground clearance across both small (cm) and large (m) frames.
   const y =
     rideHeightM +
-    Math.min(foundation.height * 0.56, Math.max(0.14, foundation.height * 0.54));
+    (foundation.height <= 0.12
+      ? Math.max(0.008, foundation.height * 0.25)
+      : Math.min(foundation.height * 0.56, Math.max(0.14, foundation.height * 0.54)));
   const xInset =
     halfLength >= 0.55
       ? Math.min(halfLength - 0.28, halfLength * 0.55)
-      : Math.max(0.03, halfLength * 0.62);
+      : Math.max(0.02, halfLength * 0.62);
   const zInset =
     halfWidth >= 0.25
       ? Math.max(0.18, halfWidth - 0.02)
       : halfWidth >= 0.06
-        ? Math.max(0.03, halfWidth - 0.015)
-        : Math.max(0.02, halfWidth * 0.78);
+        ? Math.max(0.025, halfWidth - 0.015)
+        : Math.max(0.02, halfWidth * 0.75);
 
   const positions: Array<{
     id: string;

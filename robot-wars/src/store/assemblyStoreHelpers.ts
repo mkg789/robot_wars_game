@@ -19,6 +19,7 @@ import {
   getBatteryCatalogue,
   getControllerCatalogue,
   getFoundationModels,
+  getSensorCatalogue,
   hardwareRegistry,
 } from "../hardware";
 import { generateMotorMountZones } from "../features/robot-builder/logic/mountingZones";
@@ -30,6 +31,7 @@ import {
   computeRelativeTransformBetweenParts,
   resolvePartMountingInterfaces,
 } from "../features/robot-builder/logic/mountingInterfaces";
+import { resolveImportedFoundationSeatedPosition } from "../features/robot-builder/logic/componentPlacement3D";
 import {
   getDrivetrainSlotCount,
 } from "../features/robot-builder/logic/drivetrain";
@@ -293,7 +295,7 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
       imp.engineering.massKg !== undefined && imp.engineering.massKg > 0
         ? imp.engineering.massKg
         : 0;
-    const chassis: RobotPart = {
+    const draftChassis: RobotPart = {
       id: "foundation-chassis",
       name: imp.fileName.replace(/\.stl$/i, "") || "Imported Foundation",
       type: "Structural Block",
@@ -326,6 +328,15 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
         role: "chassis-frame",
         generalProvenance: imp.engineering.provenance,
       },
+    };
+    const chassis: RobotPart = {
+      ...draftChassis,
+      position: resolveImportedFoundationSeatedPosition(
+        draftChassis,
+        imp.transform.orientationRotation,
+        config,
+        [imp.transform.positionOffset[0], 0, imp.transform.positionOffset[2]]
+      ),
     };
     return { parts: [chassis], connections: [] };
   }
@@ -736,6 +747,19 @@ function isParametricElectronicDefaultMount(
       0.002
     );
   }
+  if (part.type === "Sensor" && part.sensorCatalogueId) {
+    const def = getSensorCatalogue().find((s) => s.id === part.sensorCatalogueId);
+    if (!def) return false;
+    const prevTopPlate = foundation.includeTopPlate
+      ? (foundation.topPlateThickness ?? 0.006)
+      : 0;
+    const expectedY =
+      resolveFoundationRideHeightM(foundation) +
+      foundation.height +
+      prevTopPlate +
+      def.dimensions.height * 0.5;
+    return Math.abs(part.position[1] - expectedY) <= 0.002;
+  }
   return false;
 }
 
@@ -886,6 +910,49 @@ export function preserveMountedComponents(
       return part;
     });
 
+  const preservedSensors = existingParts
+    .filter((part) => part.type === "Sensor")
+    .map((part) => {
+      const definition = getSensorCatalogue().find(
+        (item) => item.id === part.sensorCatalogueId
+      );
+      const connection = incomingConnectionByChildId.get(part.id);
+      if (
+        definition &&
+        connection &&
+        isParametricElectronicDefaultMount(part, connection, prevFoundation)
+      ) {
+        const freshPart = createSensorPart(
+          definition,
+          part.id,
+          foundation,
+          connection.id
+        );
+        return {
+          ...freshPart,
+          name: part.name,
+          position: [part.position[0], freshPart.position[1], part.position[2]] as [
+            number,
+            number,
+            number,
+          ],
+          mass: part.mass,
+          massKg: part.massKg ?? freshPart.massKg,
+          color: part.color,
+          customMountingInterfaces: part.customMountingInterfaces
+            ? structuredClone(part.customMountingInterfaces)
+            : undefined,
+          electrical: part.electrical
+            ? structuredClone(part.electrical)
+            : freshPart.electrical,
+          engineeringSpec: part.engineeringSpec
+            ? structuredClone(part.engineeringSpec)
+            : freshPart.engineeringSpec,
+        };
+      }
+      return part;
+    });
+
   const existingCustomStructural = existingParts.filter(
     (part) =>
       part.id !== "foundation-chassis" &&
@@ -895,7 +962,8 @@ export function preserveMountedComponents(
       part.type !== "Motor" &&
       part.type !== "Wheel" &&
       part.type !== "Battery" &&
-      part.type !== "Controller"
+      part.type !== "Controller" &&
+      part.type !== "Sensor"
   );
 
   return [
@@ -905,6 +973,7 @@ export function preserveMountedComponents(
     ...wheels,
     ...preservedBatteries,
     ...preservedControllers,
+    ...preservedSensors,
     ...existingCustomStructural,
   ];
 }
@@ -969,6 +1038,33 @@ export function remapFoundationConnections(
         relativePosition: mount.relativePosition,
         relativeRotation: [0, 0, 0],
         childMountPointId: `controller-mount:${childId}`,
+      };
+    }
+
+    if (childPart.type === "Sensor") {
+      const prevChild = prevById.get(childId) ?? childPart;
+      const definition = getSensorCatalogue().find(
+        (sensor) => sensor.id === childPart.sensorCatalogueId
+      );
+      if (
+        !definition ||
+        !isParametricElectronicDefaultMount(prevChild, connection, prevFoundation)
+      ) {
+        return connection;
+      }
+      const nextTopPlate = foundation.includeTopPlate
+        ? (foundation.topPlateThickness ?? 0.006)
+        : 0;
+      const relY =
+        foundation.height * 0.5 +
+        nextTopPlate +
+        definition.dimensions.height * 0.5;
+      const curRel = connection.relativePosition ?? [0, relY, 0];
+      return {
+        ...connection,
+        relativePosition: [curRel[0], relY, curRel[2]],
+        relativeRotation: [0, 0, 0],
+        childMountPointId: `sensor-mount:${childId}`,
       };
     }
 

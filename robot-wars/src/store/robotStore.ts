@@ -321,7 +321,12 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
       return restored;
     },
 
-    setSelectedId: (id) => set({ selectedId: id }),
+    setSelectedId: (id) =>
+      set((state) =>
+        state.selectedId === id
+          ? state
+          : { selectedId: id, selectedElectricalPinId: null }
+      ),
 
     togglePartVisibility: (id) =>
       set((state) => {

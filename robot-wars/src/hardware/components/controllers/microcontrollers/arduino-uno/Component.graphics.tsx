@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { HardwareGraphicsProps } from "../../../../contracts";
+import { useDeferredResourceCleanup } from "../../../../shared/pcbMaterials";
 import { createArduinoUnoSilkscreenTexture } from "./assets/textures";
 
 export function ArduinoUnoGraphics({
@@ -73,9 +74,7 @@ export function ArduinoUnoGraphics({
     return extrude;
   }, [length, width, boardThickness]);
 
-  useEffect(() => {
-    return () => pcbGeometry.dispose();
-  }, [pcbGeometry]);
+  useDeferredResourceCleanup(pcbGeometry, (g) => g.dispose());
 
   // Shared materials for realism and performance
   const materials = useMemo(
@@ -131,11 +130,9 @@ export function ArduinoUnoGraphics({
     []
   );
 
-  useEffect(() => {
-    return () => {
-      Object.values(materials).forEach((m) => m.dispose());
-    };
-  }, [materials]);
+  useDeferredResourceCleanup(materials, (mats) => {
+    Object.values(mats).forEach((m) => m.dispose());
+  });
 
   // Helper to render a female header bank with individual pin sockets
   const renderFemaleHeader = (

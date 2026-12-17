@@ -859,7 +859,10 @@ export function createDrivetrainSlice(
           .filter((part) => !incompatibleWheelIds.has(part.id))
           .map((part) =>
             part.mountingZoneId === zoneId
-              ? buildReplacementMotorPart(part, definition)
+              ? snapshotRemotePartMetadata(
+                  definition.id,
+                  buildReplacementMotorPart(part, definition)
+                )
               : part
           );
         const filteredConnections = state.connections.filter(
@@ -946,7 +949,10 @@ export function createDrivetrainSlice(
 
         const nextParts = state.parts.map((part) =>
           targetIds.has(part.id) && part.type === "Motor"
-            ? buildReplacementMotorPart(part, definition)
+            ? snapshotRemotePartMetadata(
+                definition.id,
+                buildReplacementMotorPart(part, definition)
+              )
             : part
         );
 

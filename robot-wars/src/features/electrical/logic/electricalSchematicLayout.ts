@@ -134,25 +134,31 @@ function appendDiagnostic(
 
 function matchesPortDiagnostic(
   diag: ElectricalDiagnostic,
+  partId: string,
   interfaceId: string,
   pinId?: string
 ): boolean {
+  const matchesPrimary = diag.partId === partId;
+  const matchesRelated = diag.relatedPartId === partId;
+  if (!matchesPrimary && !matchesRelated) return false;
+
   if (pinId) {
-    if (diag.pinId === pinId || diag.relatedPinId === pinId) {
-      return true;
+    if (matchesPrimary) {
+      if (diag.pinId === pinId) return true;
+      if (!diag.pinId && diag.interfaceId === interfaceId) return true;
     }
-    // Only match interface-level diagnostics that do not target a specific pin
-    if (!diag.pinId && diag.interfaceId === interfaceId) {
-      return true;
-    }
-    if (!diag.relatedPinId && diag.relatedInterfaceId === interfaceId) {
-      return true;
+    if (matchesRelated) {
+      if (diag.relatedPinId === pinId) return true;
+      if (!diag.relatedPinId && diag.relatedInterfaceId === interfaceId) {
+        return true;
+      }
     }
     return false;
   }
 
   return (
-    diag.interfaceId === interfaceId || diag.relatedInterfaceId === interfaceId
+    (matchesPrimary && diag.interfaceId === interfaceId) ||
+    (matchesRelated && diag.relatedInterfaceId === interfaceId)
   );
 }
 
@@ -264,12 +270,12 @@ export function computeElectricalSchematicLayout(params: {
           const hasErr = partDiags.some(
             (d) =>
               d.severity === "error" &&
-              matchesPortDiagnostic(d, iface.interfaceId)
+              matchesPortDiagnostic(d, part.id, iface.interfaceId)
           );
           const hasWarn = partDiags.some(
             (d) =>
               d.severity === "warning" &&
-              matchesPortDiagnostic(d, iface.interfaceId)
+              matchesPortDiagnostic(d, part.id, iface.interfaceId)
           );
           targetBucket.push({
             partId: part.id,
@@ -311,12 +317,12 @@ export function computeElectricalSchematicLayout(params: {
             const hasErr = partDiags.some(
               (d) =>
                 d.severity === "error" &&
-                matchesPortDiagnostic(d, iface.interfaceId, pinId)
+                matchesPortDiagnostic(d, part.id, iface.interfaceId, pinId)
             );
             const hasWarn = partDiags.some(
               (d) =>
                 d.severity === "warning" &&
-                matchesPortDiagnostic(d, iface.interfaceId, pinId)
+                matchesPortDiagnostic(d, part.id, iface.interfaceId, pinId)
             );
 
             targetBucket.push({
@@ -464,10 +470,14 @@ export function computeElectricalSchematicLayout(params: {
 
     const srcPort =
       portByExactKey.get(srcExactKey) ??
-      portByInterfaceKey.get(`${conn.sourcePartId}:${conn.sourceInterfaceId}`);
+      (!conn.sourcePinId
+        ? portByInterfaceKey.get(`${conn.sourcePartId}:${conn.sourceInterfaceId}`)
+        : undefined);
     const dstPort =
       portByExactKey.get(dstExactKey) ??
-      portByInterfaceKey.get(`${conn.targetPartId}:${conn.targetInterfaceId}`);
+      (!conn.targetPinId
+        ? portByInterfaceKey.get(`${conn.targetPartId}:${conn.targetInterfaceId}`)
+        : undefined);
 
     if (!srcPort || !dstPort) continue;
 

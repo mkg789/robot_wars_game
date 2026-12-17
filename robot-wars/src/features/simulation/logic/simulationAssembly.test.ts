@@ -41,7 +41,12 @@ import {
 } from "./simulationWorld";
 
 function buildWorkshopAssemblyFixture(mode: "2wd" | "4wd", includeFrontCover = true) {
-  const foundationDef = foundationModels[1]; // standard-rectangular: 2.0 x 1.6 x 0.35
+  const foundationDef = {
+    ...foundationModels[1],
+    length: 2.0,
+    width: 1.5,
+    height: 0.35,
+  }; // explicit 2.0 x 1.5 x 0.35 m heavy chassis fixture
   const motorDef = motorCatalogue[1];
   const wheelDef = wheelCatalogue[0];
   const batteryDef = batteryCatalogue[1];

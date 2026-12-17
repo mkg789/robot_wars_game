@@ -3,17 +3,17 @@ import type { HardwareComponentSpecs } from "../../../../contracts";
 export const standardRectangularSpecs: HardwareComponentSpecs = {
   id: "standard-rectangular",
   name: "Standard Rectangle",
-  description: "Versatile four-wheel base with ample mounting room.",
+  description: "Standard JGA25-class chassis (25 × 20 × 6 cm) with balanced mounting room.",
   category: "structural-components",
   subcategory: "chassis",
-  dimensions: { length: 2, height: 0.35, width: 1.5 },
-  massKg: 2.5,
+  dimensions: { length: 0.25, height: 0.06, width: 0.20 },
+  massKg: 0.45,
   color: "#475569",
   geometry: {
     shape: "box",
-    length: 2,
-    height: 0.35,
-    width: 1.5,
+    length: 0.25,
+    height: 0.06,
+    width: 0.20,
   },
   foundationProfile: {
     icon: "▬",
@@ -31,7 +31,7 @@ export const standardRectangularSpecs: HardwareComponentSpecs = {
         verified: false,
         source: "catalogue:foundation:standard-rectangular",
         notes:
-          "Generic game preset chassis frame (2.0m × 1.5m × 0.35m). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
+          "Generic game preset chassis frame (0.25m × 0.20m × 0.06m / 25 × 20 × 6 cm). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
       },
     },
   },
@@ -49,7 +49,7 @@ export const standardRectangularSpecs: HardwareComponentSpecs = {
       verified: false,
       source: "catalogue:foundation:standard-rectangular",
       notes:
-        "Generic game preset chassis frame (2.0m × 1.5m × 0.35m). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
+        "Generic game preset chassis frame (0.25m × 0.20m × 0.06m / 25 × 20 × 6 cm). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
     },
   },
 };

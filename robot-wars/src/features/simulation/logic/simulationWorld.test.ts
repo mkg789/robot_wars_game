@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { assembleConfiguredRobotFixture } from "../../../../tests/fixtures/robotFixtures";
+import { useRobotStore } from "../../../store/robotStore";
 import {
   batteryCatalogue,
   foundationModels,
@@ -16,7 +18,10 @@ import {
   createRectangularArena,
   STANDARD_ROBOT_WARS_ARENA,
 } from "./arenaModel";
-import { DEFAULT_FIXED_TIMESTEP_SECONDS } from "./simulationRunner";
+import {
+  DEFAULT_FIXED_TIMESTEP_SECONDS,
+  stepSimulationFixed,
+} from "./simulationRunner";
 import { buildCompiledCatalogueRobot } from "./simulationScenarioTestHelpers";
 import {
   mapDriveControlsToDrivetrainInput,
@@ -549,6 +554,94 @@ describe("Phase 4.2: SimulationWorld Orchestration", () => {
       const stripped = clearSpawnedScenarioProps(arena);
       expect(stripped.barriers.every((b) => !b.id.startsWith("prop-"))).toBe(true);
       expect(stripped.surfaceZones.every((z) => !z.id.startsWith("zone-prop-"))).toBe(true);
+    });
+
+    it("clamps frameHistory accumulatorSeconds cleanly, restores odometry on rewind, and prevents thin-barrier tunneling", () => {
+      assembleConfiguredRobotFixture({ drivetrainType: "differential-4" });
+      useRobotStore.getState().installElectricalCatalogueItem(
+        "elec-quadrature-encoder",
+        { position: [0, 0.1, 0.25] }
+      );
+      useRobotStore.getState().installElectricalCatalogueItem(
+        "elec-quadrature-encoder",
+        { position: [0, 0.1, -0.25] }
+      );
+      const st = useRobotStore.getState();
+      const world = SimulationWorld.fromAssembly({
+        parts: st.parts,
+        connections: st.connections,
+        drivetrain: st.drivetrain,
+        foundation: st.foundation,
+      }).world!;
+      world.start();
+
+      // Run a program with near-timestep delta to ensure accumulatorSeconds is never negative in history
+      world.setProgramRoutine({
+        id: "probe-acc",
+        name: "Probe",
+        description: "Drive forward",
+        onStart: (api) => api.setDifferentialPower(0.8, 0.8),
+        onTick: () => {},
+      });
+      expect(world.startProgram()).toBe(true);
+      for (let i = 0; i < 60; i++) {
+        world.stepFrame(1 / 60);
+      }
+      const beforeRewindOdo = world.getOdometryState().traveledDistanceMeters;
+      expect(beforeRewindOdo).toBeGreaterThan(0.1);
+
+      // Rewind to frame 0 and switch to manual drive -> must not throw on accumulatorSeconds or corrupt odometry
+      const rewound = world.rewindSeconds(10);
+      expect(rewound).not.toBeNull();
+      expect(world.getRunnerState().accumulatorSeconds).toBeGreaterThanOrEqual(0);
+      expect(world.getOdometryState().traveledDistanceMeters).toBeCloseTo(0, 4);
+
+      world.setManualControlMode();
+      world.resume();
+      world.setDriveControls({ forward: true });
+      expect(() => world.stepFrame(1 / 60)).not.toThrow();
+      expect(world.getLifecycleStatus()).toBe("running");
+
+      const robotConfig = buildCompiledCatalogueRobot({
+        drivetrainType: "differential-4",
+      });
+
+      // Swept thin-barrier check prevents high-speed tunneling past a 2cm barrier
+      const thinBarrierArena = createRectangularArena({
+        id: "thin-barrier-arena",
+        name: "Thin Barrier Arena",
+        description: "Swept collision probe",
+        lengthM: 12,
+        widthM: 12,
+        barriers: [
+          {
+            id: "thin-wall",
+            name: "Thin Wall",
+            isPerimeter: false,
+            geometryType: "rectangle",
+            position: { x: 1.0, z: 0 },
+            sizeX: 0.02,
+            sizeZ: 2.0,
+            heightM: 0.5,
+          },
+        ],
+      });
+      const initialRunner = world.getRunnerState();
+      const fastState = {
+        ...initialRunner.simulationState,
+        xMeters: 0.65,
+        zMeters: 0,
+        headingRadians: 0,
+        longitudinalVelocityMps: 6.0,
+      };
+      const sweptRes = stepSimulationFixed(
+        robotConfig,
+        fastState,
+        { leftThrottle: 1, rightThrottle: 1 },
+        0.1,
+        { arena: thinBarrierArena }
+      );
+      expect(sweptRes.state.xMeters).toBeLessThan(1.0);
     });
   });
 });

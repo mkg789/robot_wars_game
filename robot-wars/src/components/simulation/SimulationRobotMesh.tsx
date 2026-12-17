@@ -55,6 +55,7 @@ function renderNonWheelAssemblyPart(
       <CustomMeshModel
         assetId={part.meshAssetId}
         meshTransform={part.meshTransform}
+        applyOrientationRotation={part.kind === "chassis"}
         color={part.color}
         selected={isSelected}
         mountingPatterns={part.mountingPatterns}

@@ -653,6 +653,20 @@ export default function InstructionBlockCard({
                 }
               />
             </label>
+            <label className="inspector-inline-field">
+              <span>Continue on failure</span>
+              <input
+                type="checkbox"
+                checked={Boolean(instruction.continueOnFailure)}
+                onChange={(e) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "drive-distance"
+                      ? { ...cur, continueOnFailure: e.target.checked }
+                      : cur
+                  )
+                }
+              />
+            </label>
           </>
         )}
 
@@ -713,6 +727,20 @@ export default function InstructionBlockCard({
                 }
               />
             </label>
+            <label className="inspector-inline-field">
+              <span>Continue on failure</span>
+              <input
+                type="checkbox"
+                checked={Boolean(instruction.continueOnFailure)}
+                onChange={(e) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "turn-to-heading" || cur.kind === "turn-by-angle"
+                      ? { ...cur, continueOnFailure: e.target.checked }
+                      : cur
+                  )
+                }
+              />
+            </label>
           </>
         )}
 
@@ -756,6 +784,20 @@ export default function InstructionBlockCard({
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "navigate-waypoint"
                       ? { ...cur, acceptanceRadiusMeters: val }
+                      : cur
+                  )
+                }
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Continue on failure</span>
+              <input
+                type="checkbox"
+                checked={Boolean(instruction.continueOnFailure)}
+                onChange={(e) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "navigate-waypoint"
+                      ? { ...cur, continueOnFailure: e.target.checked }
                       : cur
                   )
                 }
@@ -854,6 +896,20 @@ export default function InstructionBlockCard({
             >
               + Add Waypoint
             </button>
+            <label className="inspector-inline-field">
+              <span>Continue on failure</span>
+              <input
+                type="checkbox"
+                checked={Boolean(instruction.continueOnFailure)}
+                onChange={(e) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "navigate-waypoints"
+                      ? { ...cur, continueOnFailure: e.target.checked }
+                      : cur
+                  )
+                }
+              />
+            </label>
           </div>
         )}
 
@@ -900,6 +956,36 @@ export default function InstructionBlockCard({
                   onUpdate(instruction.id, (cur) =>
                     cur.kind === "configure-obstacle-avoidance"
                       ? { ...cur, slowdownDistanceMeters: val }
+                      : cur
+                  )
+                }
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Detection (m)</span>
+              <NumericParamInput
+                min={0.2}
+                step={0.05}
+                value={instruction.detectionDistanceMeters ?? 1.6}
+                onCommit={(val) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "configure-obstacle-avoidance"
+                      ? { ...cur, detectionDistanceMeters: val }
+                      : cur
+                  )
+                }
+              />
+            </label>
+            <label className="inspector-inline-field">
+              <span>Max Attempts</span>
+              <NumericParamInput
+                min={1}
+                step={1}
+                value={instruction.maxAvoidanceAttempts ?? 3}
+                onCommit={(val) =>
+                  onUpdate(instruction.id, (cur) =>
+                    cur.kind === "configure-obstacle-avoidance"
+                      ? { ...cur, maxAvoidanceAttempts: Math.max(1, Math.round(val)) }
                       : cur
                   )
                 }

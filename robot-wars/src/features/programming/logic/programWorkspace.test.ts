@@ -241,4 +241,77 @@ describe("Phase 6.2: Visual Robot Programming Workspace", () => {
     expect(remaining).toHaveLength(0);
     expect(loadSavedVisualPrograms()).toHaveLength(0);
   });
+
+  it("validates NaN set-motors power, fractional repeat counts, invalid maxAvoidanceAttempts, and timeout failureReason", () => {
+    const prog: VisualRobotProgram = {
+      version: 1,
+      id: "prog-validation-audit",
+      name: "Audit Validation",
+      updatedAtIso: new Date().toISOString(),
+      instructions: [
+        { id: "m-nan", kind: "set-motors", leftPower: Number.NaN, rightPower: 0.5 },
+        {
+          id: "rep-frac",
+          kind: "repeat",
+          count: 0.5,
+          bodyInstructions: [createDefaultInstruction("wait")],
+        },
+        {
+          id: "av-zero",
+          kind: "configure-obstacle-avoidance",
+          enabled: true,
+          maxAvoidanceAttempts: 0,
+        },
+        {
+          id: "obs-cond",
+          kind: "if-robotics-condition",
+          condition: "obstacle-detected",
+          thenInstructions: [createDefaultInstruction("stop")],
+          elseInstructions: [],
+        },
+      ],
+    };
+
+    const issues = validateVisualProgram(prog, []);
+    expect(
+      issues.some((i) => i.instructionId === "m-nan" && i.severity === "error")
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.instructionId === "rep-frac" && i.severity === "error")
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.instructionId === "av-zero" && i.severity === "error")
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.instructionId === "obs-cond" && i.severity === "warning")
+    ).toBe(true);
+
+    useRobotStore.getState().installElectricalCatalogueItem(
+      "elec-quadrature-encoder",
+      { position: [0, 0.1, 0.25] }
+    );
+    useRobotStore.getState().installElectricalCatalogueItem(
+      "elec-quadrature-encoder",
+      { position: [0, 0.1, -0.25] }
+    );
+
+    const st = useRobotStore.getState();
+    const world = SimulationWorld.fromAssembly({
+      parts: st.parts,
+      connections: st.connections,
+      drivetrain: st.drivetrain,
+      foundation: st.foundation,
+    }).world!;
+    world.start();
+
+    const startState = world.driveDistance(2.0, { timeoutSeconds: 0.05 });
+    expect(startState.isActive).toBe(true);
+
+    for (let i = 0; i < 6; i++) {
+      world.stepFrame(1 / 60);
+    }
+    const motionState = world.getMotionState();
+    expect(motionState.status).toBe("timed-out");
+    expect(motionState.failureReason).toContain("timed out");
+  });
 });

@@ -46,7 +46,7 @@ interface VisualProgrammingWorkspaceProps {
   readonly onRunProgram: () => void;
   readonly onPauseProgram: () => void;
   readonly onResumeProgram: () => void;
-  readonly onStopProgram: () => void;
+  readonly onStopProgram: () => void | Promise<void>;
 }
 
 const MAX_RENDERED_TRACE_ROWS = 100;
@@ -289,27 +289,31 @@ export default function VisualProgrammingWorkspace({
     const didStructureOrIdChange =
       nextProgram.id !== program.id ||
       nextProgram.instructions !== program.instructions;
+    onProgramChange(nextProgram);
     if (
       didStructureOrIdChange &&
       isCompiledVisualProgramRoutine(activeRoutine) &&
       !doesRoutineMatchVisualProgram(activeRoutine, nextProgram)
     ) {
       if (isRunning || isPaused) {
-        void onStopProgram();
+        void Promise.resolve(onStopProgram()).then(() => {
+          world.setProgramRoutine(null);
+          onTraceChange(EMPTY_VISUAL_TRACE);
+        });
+      } else {
+        world.setProgramRoutine(null);
+        onTraceChange(EMPTY_VISUAL_TRACE);
       }
-      world.setProgramRoutine(null);
-      onTraceChange(EMPTY_VISUAL_TRACE);
     }
-    onProgramChange(nextProgram);
   };
 
   const handleStepRoutine = () => {
     stepOrResumeVisualProgram(world, program, onTraceChange);
   };
 
-  const handleResetSimulation = () => {
+  const handleResetSimulation = async () => {
     if (isRunning || isPaused) {
-      void onStopProgram();
+      await Promise.resolve(onStopProgram());
     }
     resetVisualProgramSession(world, onTraceChange);
   };

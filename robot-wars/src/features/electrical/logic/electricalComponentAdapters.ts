@@ -15,17 +15,6 @@ interface CachedSpecEntry {
 
 const resolvedSpecCache = new WeakMap<RobotPart, CachedSpecEntry>();
 
-function materializeTemplate(
-  partId: string,
-  template: Omit<ElectricalComponentSpec, "specId" | "partId">
-): ElectricalComponentSpec {
-  return {
-    ...template,
-    specId: `spec-${partId}`,
-    partId,
-  };
-}
-
 function resolveUncachedPartElectricalSpec(
   part: RobotPart,
   componentModule: ReturnType<typeof hardwareRegistry.resolveForPart>

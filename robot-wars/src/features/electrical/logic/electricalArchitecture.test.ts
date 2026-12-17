@@ -696,7 +696,6 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
       sourceInterface: buckSpec.interfaces.find((i) => i.interfaceId === "elec-buck-5v-pwr-out")!,
       targetComponent: jgaSpec,
       targetInterface: jgaSpec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
-      connectionType: "power",
     });
     expect(uvEval.status).toBe("incompatible");
     const uvCheck = uvEval.checks.find((c) => c.id === "voltage-undervoltage");
@@ -724,7 +723,6 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
       },
       targetComponent: rs550Spec,
       targetInterface: rs550Spec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
-      connectionType: "power",
     });
     expect(overloadEval.status).toBe("compatible-with-warnings");
     const currentChecks = overloadEval.checks.filter((c) => c.id === "current-overload");
@@ -753,7 +751,6 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
       },
       targetComponent: m37dSpec,
       targetInterface: m37dSpec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
-      connectionType: "power",
     });
     expect(stallOnlyEval.status).toBe("compatible-with-warnings");
     const stallChecks = stallOnlyEval.checks.filter((c) => c.id === "current-overload");
@@ -775,7 +772,6 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
       },
       targetComponent: rs550Spec,
       targetInterface: rs550Spec.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
-      connectionType: "power",
     });
     expect(rsPassEval.status).toBe("compatible");
 

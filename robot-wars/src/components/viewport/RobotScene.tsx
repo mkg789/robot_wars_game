@@ -1064,13 +1064,13 @@ export default function RobotScene({
           <Grid
             position={[0, -0.008, 0]}
             args={[40, 40]}
-            cellSize={1}
+            cellSize={0.05}
             cellThickness={0.45}
             cellColor="#34404d"
-            sectionSize={4}
+            sectionSize={0.25}
             sectionThickness={0.9}
             sectionColor="#536273"
-            fadeDistance={28}
+            fadeDistance={6}
             fadeStrength={0.85}
             infiniteGrid
           />
@@ -1089,7 +1089,7 @@ export default function RobotScene({
         enabled={orbitEnabled}
         enableDamping
         dampingFactor={0.075}
-        minDistance={0.35}
+        minDistance={0.08}
         maxDistance={Math.max(20, cameraFocusRequest.radius * 10)}
         minPolarAngle={0.05}
         maxPolarAngle={Math.PI - 0.08}

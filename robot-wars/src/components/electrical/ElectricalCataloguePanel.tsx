@@ -248,20 +248,26 @@ export default function ElectricalCataloguePanel({
         const connectedPins = new Set<string>();
         for (const c of partConns) {
           if (c.sourcePartId === part.id) {
-            if (c.sourcePinId && validPinIds.has(c.sourcePinId)) {
-              connectedPins.add(c.sourcePinId);
+            if (c.sourcePinId) {
+              if (validPinIds.has(c.sourcePinId)) {
+                connectedPins.add(c.sourcePinId);
+              }
             } else {
-              for (const pid of interfacePinMap.get(c.sourceInterfaceId) ?? []) {
-                if (validPinIds.has(pid)) connectedPins.add(pid);
+              const fallbackPinId = (interfacePinMap.get(c.sourceInterfaceId) ?? [])[0];
+              if (fallbackPinId && validPinIds.has(fallbackPinId)) {
+                connectedPins.add(fallbackPinId);
               }
             }
           }
           if (c.targetPartId === part.id) {
-            if (c.targetPinId && validPinIds.has(c.targetPinId)) {
-              connectedPins.add(c.targetPinId);
+            if (c.targetPinId) {
+              if (validPinIds.has(c.targetPinId)) {
+                connectedPins.add(c.targetPinId);
+              }
             } else {
-              for (const pid of interfacePinMap.get(c.targetInterfaceId) ?? []) {
-                if (validPinIds.has(pid)) connectedPins.add(pid);
+              const fallbackPinId = (interfacePinMap.get(c.targetInterfaceId) ?? [])[0];
+              if (fallbackPinId && validPinIds.has(fallbackPinId)) {
+                connectedPins.add(fallbackPinId);
               }
             }
           }

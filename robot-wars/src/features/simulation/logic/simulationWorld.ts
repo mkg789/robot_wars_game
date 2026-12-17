@@ -576,6 +576,8 @@ export class SimulationWorld {
     readonly encoderAccumulator: EncoderAccumulatorState;
     readonly collision: SimulationCollisionSnapshot;
     readonly impactEvent: SimulationImpactEvent | null;
+    readonly latestStepDiagnostics: DynamicsStepResult | null;
+    readonly controlSnapshot: ReturnType<RobotControlController["captureSeekSnapshot"]>;
   }[] = [];
   private activeHistoryIndex = 0;
   private nextFrameId = 0;
@@ -1038,6 +1040,8 @@ export class SimulationWorld {
       encoderAccumulator: { ...this.encoderAccumulator },
       collision: this.latestCollision,
       impactEvent: this.latestImpactEvent,
+      latestStepDiagnostics: this.latestStepDiagnostics,
+      controlSnapshot: this.controlController.captureSeekSnapshot(),
     });
 
     if (this.frameHistory.length > DEFAULT_MAX_FRAME_HISTORY) {
@@ -1082,12 +1086,17 @@ export class SimulationWorld {
       this.lifecycleStatus = "paused";
     }
 
-    this.runnerState = entry.runnerState;
+    this.runnerState = {
+      ...entry.runnerState,
+      accumulatorSeconds: Math.max(0, entry.runnerState.accumulatorSeconds),
+    };
     this.encoderAccumulator = { ...entry.encoderAccumulator };
     this.latestCollision = entry.collision;
     this.latestImpactEvent = entry.impactEvent;
+    this.latestStepDiagnostics = entry.latestStepDiagnostics;
     this.activeHistoryIndex = clampedIndex;
 
+    this.controlController.restoreSeekSnapshot(entry.controlSnapshot);
     this.controlController.updateSensorContext({
       arena: this.arena,
       simState: this.runnerState.simulationState,
@@ -1867,6 +1876,12 @@ export class SimulationWorld {
 
     try {
       const ctrlState = this.controlController.getState();
+      if (
+        ctrlState.controlSource !== "manual" &&
+        ctrlState.programStatus === "paused"
+      ) {
+        return null;
+      }
       const isProgramActivelyRunning =
         ctrlState.controlSource !== "manual" &&
         (ctrlState.programStatus === "running" ||
@@ -1898,6 +1913,9 @@ export class SimulationWorld {
           ? {
               switchStates: this.runnerState.electricalState.switchStates,
               trippedFuseIds: this.runnerState.electricalState.trippedFuseIds,
+              driverDerateFactors: buildDriverDerateMap(
+                this.runnerState.electricalState.driverThermalStates
+              ),
             }
           : undefined
       );
@@ -1937,9 +1955,12 @@ export class SimulationWorld {
           this.runnerState.electricalState,
           latestBatteryDiag
         );
+        const nextAccumulatorRaw = accumulator - fixedTimestep;
+        const nextAccumulatorClamped =
+          nextAccumulatorRaw < 1e-9 ? 0 : nextAccumulatorRaw;
         this.runnerState = {
           simulationState: stepRes.state,
-          accumulatorSeconds: accumulator - fixedTimestep,
+          accumulatorSeconds: nextAccumulatorClamped,
           isCutoff: stepRes.isCutoff,
           totalSimulatedTimeSeconds:
             this.runnerState.totalSimulatedTimeSeconds + fixedTimestep,
@@ -1954,7 +1975,7 @@ export class SimulationWorld {
           prevCutoff
         );
 
-        accumulator -= fixedTimestep;
+        accumulator = nextAccumulatorClamped;
         stepsExecuted++;
       }
 

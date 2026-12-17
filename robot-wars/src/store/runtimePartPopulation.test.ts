@@ -67,15 +67,15 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       const chassis = state.parts.find((p) => p.id === "foundation-chassis");
       expect(chassis?.geometry).toEqual({
         shape: "box",
-        length: 2,
-        height: 0.35,
-        width: 1.5,
+        length: 0.25,
+        height: 0.06,
+        width: 0.2,
       });
       expect(chassis?.massKg).toBe(chassis?.mass);
-      expect(chassis?.size).toEqual([2, 0.35, 1.5]);
+      expect(chassis?.size).toEqual([0.25, 0.06, 0.2]);
 
       if (chassis?.geometry) {
-        expect(toBoundingBoxExtents(chassis.geometry)).toEqual([2, 0.35, 1.5]);
+        expect(toBoundingBoxExtents(chassis.geometry)).toEqual([0.25, 0.06, 0.2]);
       }
     });
 

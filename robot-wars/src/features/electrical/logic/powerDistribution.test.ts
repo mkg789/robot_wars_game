@@ -672,4 +672,254 @@ describe("Phase 5.3: Power Distribution & Voltage Regulation", () => {
       result.diagnostics.some((d) => d.id.startsWith("pwr-chain-batt-sizing-"))
     ).toBe(true);
   });
+
+  it("validates multi-input power components per interface, deduplicates ESC-motor overcurrent warnings, and detects disjoint ground islands", () => {
+    const store = useRobotStore.getState();
+    const batId = store.installElectricalCatalogueItem("elec-lipo-3s")!; // 9-12.6V
+    const pdbId = store.installElectricalCatalogueItem("elec-pdb-xt60")!;
+    const buckId = store.installElectricalCatalogueItem("elec-buck-5v")!; // 5V
+    const motorId = store.installElectricalCatalogueItem("elec-dc-motor-actuator")!; // 6-12V
+
+    // Create a dual-input motor driver (5V logic VCC + 6-15V motor VMOT)
+    const dualDriverId = "dual-input-drv";
+    useRobotStore.setState((s) => ({
+      parts: [
+        ...s.parts,
+        {
+          id: dualDriverId,
+          name: "Dual Supply Driver",
+          type: "Motor Driver",
+          position: [0, 0.08, 0],
+          rotation: [0, 0, 0],
+          size: [0.05, 0.02, 0.05],
+          color: "#0ea5e9",
+          mass: 0.04,
+          massKg: 0.04,
+          electricalSpec: {
+            specId: `elec-${dualDriverId}`,
+            partId: dualDriverId,
+            componentType: "motor-driver",
+            model: "Dual-Supply H-Bridge",
+            interfaces: [
+              {
+                interfaceId: "drv-vcc-in",
+                name: "Logic VCC (5V)",
+                role: "power-input",
+                voltageSpec: { minV: 4.5, nominalV: 5.0, maxV: 5.5 },
+                currentSpec: { nominalA: 0.05, maxContinuousA: 0.1 },
+                pinIds: ["drv-vcc-pin"],
+                provenance: { method: "user-supplied" },
+              },
+              {
+                interfaceId: "drv-vmot-in",
+                name: "Motor VMOT (6-15V)",
+                role: "power-input",
+                voltageSpec: { minV: 6.0, nominalV: 11.1, maxV: 15.0 },
+                currentSpec: { maxContinuousA: 2.0, peakOrStallA: 3.0 },
+                pinIds: ["drv-vmot-pin"],
+                provenance: { method: "user-supplied" },
+              },
+              {
+                interfaceId: "drv-motor-out",
+                name: "Motor Out",
+                role: "power-output",
+                voltageSpec: { minV: 6.0, nominalV: 11.1, maxV: 15.0 },
+                currentSpec: { maxContinuousA: 1.5, peakOrStallA: 2.5 },
+                pinIds: ["drv-out-pin"],
+                provenance: { method: "user-supplied" },
+              },
+              {
+                interfaceId: "drv-gnd",
+                name: "GND",
+                role: "ground",
+                pinIds: ["drv-gnd-pin"],
+                provenance: { method: "user-supplied" },
+              },
+            ],
+            pins: [
+              {
+                pinId: "drv-vcc-pin",
+                pinName: "VCC",
+                pinType: "power",
+                role: "power-input",
+                direction: "input",
+                supportedVoltage: { minV: 4.5, nominalV: 5.0, maxV: 5.5 },
+                signalTypes: [],
+                isPower: true,
+                provenance: { method: "user-supplied" },
+              },
+              {
+                pinId: "drv-vmot-pin",
+                pinName: "VMOT",
+                pinType: "power",
+                role: "power-input",
+                direction: "input",
+                supportedVoltage: { minV: 6.0, nominalV: 11.1, maxV: 15.0 },
+                signalTypes: [],
+                isPower: true,
+                provenance: { method: "user-supplied" },
+              },
+              {
+                pinId: "drv-out-pin",
+                pinName: "OUT+",
+                pinType: "power",
+                role: "power-output",
+                direction: "output",
+                supportedVoltage: { minV: 6.0, nominalV: 11.1, maxV: 15.0 },
+                currentLimits: { maxContinuousA: 1.5, peakOrStallA: 2.5 },
+                signalTypes: [],
+                isPower: true,
+                provenance: { method: "user-supplied" },
+              },
+              {
+                pinId: "drv-gnd-pin",
+                pinName: "GND",
+                pinType: "ground",
+                role: "ground",
+                direction: "bidirectional",
+                signalTypes: [],
+                isGround: true,
+                provenance: { method: "user-supplied" },
+              },
+            ],
+            connectors: [],
+            assumptions: [],
+            unknownFields: [],
+            provenance: { method: "user-supplied" },
+          },
+        },
+      ],
+    }));
+
+    // Wire Battery -> PDB -> Buck (5V) -> drv-vcc-in AND PDB (11.1V) -> drv-vmot-in -> motor
+    // Leave drv <-> motor ground isolated from Battery <-> PDB ground (disjoint ground island)
+    const add = (c: Parameters<typeof store.addElectricalConnection>[0]) =>
+      useRobotStore.getState().addElectricalConnection(c)!;
+    add({
+      sourcePartId: batId,
+      sourceInterfaceId: "elec-lipo-3s-pwr-out",
+      targetPartId: pdbId,
+      targetInterfaceId: "pdb-pwr-in",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    add({
+      sourcePartId: pdbId,
+      sourceInterfaceId: "pdb-branch-1",
+      targetPartId: buckId,
+      targetInterfaceId: "elec-buck-5v-pwr-in",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    add({
+      sourcePartId: buckId,
+      sourceInterfaceId: "elec-buck-5v-pwr-out",
+      targetPartId: dualDriverId,
+      targetInterfaceId: "drv-vcc-in",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    add({
+      sourcePartId: pdbId,
+      sourceInterfaceId: "pdb-branch-2",
+      targetPartId: dualDriverId,
+      targetInterfaceId: "drv-vmot-in",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    const drvMotorConnId = add({
+      sourcePartId: dualDriverId,
+      sourceInterfaceId: "drv-motor-out",
+      targetPartId: motorId,
+      targetInterfaceId: "motor-drive-input",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+    // Island 1: Battery <-> PDB <-> Buck
+    add({
+      sourcePartId: batId,
+      sourceInterfaceId: "elec-lipo-3s-gnd",
+      targetPartId: pdbId,
+      targetInterfaceId: "pdb-gnd",
+      connectionType: "ground",
+      provenance: { method: "user-supplied" },
+    });
+    add({
+      sourcePartId: pdbId,
+      sourceInterfaceId: "pdb-gnd",
+      targetPartId: buckId,
+      targetInterfaceId: "elec-buck-5v-gnd",
+      connectionType: "ground",
+      provenance: { method: "user-supplied" },
+    });
+    // Disjoint Island 2: Driver <-> Motor (not tied back to Battery/PDB ground)
+    add({
+      sourcePartId: dualDriverId,
+      sourceInterfaceId: "drv-gnd",
+      targetPartId: motorId,
+      targetInterfaceId: "motor-gnd",
+      connectionType: "ground",
+      provenance: { method: "user-supplied" },
+    });
+
+    const st = useRobotStore.getState();
+    const report = validateElectricalAssembly({
+      parts: st.parts,
+      electricalConnections: st.electricalConnections,
+    });
+
+    // No false pass-through overvoltage on 5V VCC from 11.1V VMOT
+    expect(
+      report.diagnostics.some((d) => d.code === "pass-through-overvoltage")
+    ).toBe(false);
+    // Disjoint ground island on Driver/Motor is detected
+    expect(
+      report.diagnostics.some(
+        (d) =>
+          d.code === "missing-ground-reference" &&
+          (d.partId === dualDriverId || d.partId === motorId)
+      )
+    ).toBe(true);
+    // Current-limit-exceeded on drv->motor is emitted at most once per connection
+    const currentWarnsOnConn = report.diagnostics.filter(
+      (d) =>
+        d.code === "current-limit-exceeded" && d.connectionId === drvMotorConnId
+    );
+    expect(currentWarnsOnConn).toHaveLength(1);
+
+    // Schematic layout only highlights the targeted part's pin when two identical parts exist
+    const ctrlA = useRobotStore
+      .getState()
+      .installElectricalCatalogueItem("elec-arduino-uno")!;
+    const ctrlB = useRobotStore
+      .getState()
+      .installElectricalCatalogueItem("elec-arduino-uno")!;
+    const layout = computeElectricalSchematicLayout({
+      parts: useRobotStore.getState().parts,
+      electricalConnections: [],
+      connectionResults: {},
+      diagnostics: [
+        {
+          id: "test-pin-err",
+          severity: "error",
+          code: "pin-conflict",
+          title: "Test pin err",
+          reason: "Test",
+          partId: ctrlA,
+          interfaceId: "ctrl-gpio-signals",
+          pinId: "pin-pwm-0",
+          conditionEvaluated: "test",
+          provenance: { method: "user-supplied" },
+        },
+      ],
+    });
+    const nodeA = layout.nodes.find((n) => n.part.id === ctrlA)!;
+    const nodeB = layout.nodes.find((n) => n.part.id === ctrlB)!;
+    expect(
+      nodeA.ports.find((p) => p.pinId === "pin-pwm-0")?.hasError
+    ).toBe(true);
+    expect(
+      nodeB.ports.find((p) => p.pinId === "pin-pwm-0")?.hasError
+    ).toBe(false);
+  });
 });

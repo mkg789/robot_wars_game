@@ -3,6 +3,11 @@ import { datasheetProv } from "../../../../shared/electricalBuilders";
 
 const DATASHEET_URL = "A2212 1000KV Brushless Outrunner Datasheet";
 const BL_PROV = datasheetProv(DATASHEET_URL);
+const BL_ENG_PROV = {
+  method: "datasheet" as const,
+  verified: true,
+  source: DATASHEET_URL,
+};
 
 export const brushless2212OutrunnerSpecs: HardwareComponentSpecs = {
   id: "brushless-2212-outrunner",
@@ -33,7 +38,7 @@ export const brushless2212OutrunnerSpecs: HardwareComponentSpecs = {
   },
   engineeringSpec: {
     category: "motor",
-    technology: "brushless-dc",
+    technology: "brushless-dc-sensorless",
     electrical: {
       nominalVoltageV: 11.1,
       minVoltageV: 7.4,
@@ -41,20 +46,20 @@ export const brushless2212OutrunnerSpecs: HardwareComponentSpecs = {
       noLoadCurrentA: 0.7,
       ratedCurrentA: 12.0,
       stallCurrentA: 18.0,
-      provenance: BL_PROV,
+      provenance: BL_ENG_PROV,
     },
     mechanical: {
       stallTorqueNm: 0.42,
       noLoadSpeedRpm: 11100,
       ratedSpeedRpm: 8800,
       ratedTorqueNm: 0.14,
-      provenance: BL_PROV,
+      provenance: BL_ENG_PROV,
     },
     mounting: {
       patternType: "face-mount",
       footprintDimensionsM: [0.03, 0, 0.028],
     },
-    generalProvenance: BL_PROV,
+    generalProvenance: BL_ENG_PROV,
   },
   electricalCatalogueProfile: {
     id: "elec-brushless-2212",

@@ -214,16 +214,16 @@ describe("F2: Foundation Structural Engineering & Physical Accuracy", () => {
 
     const beforeCom = calculateCenterOfMass(useRobotStore.getState().parts);
     // Front rail on +X without rear rail shifts structural CoM forward (+X)
-    expect(beforeCom.x).toBeGreaterThan(0.02);
+    expect(beforeCom.x).toBeGreaterThan(0.01);
 
     // Adding a heavy front structural member shifts CoM further forward (+X)
     const heavyBlock: RobotPart = {
       id: "custom-front-member",
       name: "Front Armor Bar",
       type: "Structural Block",
-      position: [0.65, 0.14, 0],
+      position: [0.1, 0.04, 0],
       rotation: [0, 0, 0],
-      size: [0.1, 0.1, 1.0],
+      size: [0.05, 0.05, 0.2],
       color: "#64748b",
       mass: 8,
       massKg: 8,

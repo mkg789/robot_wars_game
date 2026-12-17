@@ -47,6 +47,7 @@ describe("Engineering Guide domain adapters", () => {
       addUltrasonic: true,
       savedProgram: program,
     });
+    useRobotStore.getState().updatePartMass("foundation-top-plate", 1.5);
 
     const input = buildGuideInputFromStore();
 

@@ -959,21 +959,16 @@ export function calculateBatteryOperatingPoint(
             : 1.0;
         const driverLimitA =
           rawDriverLimitA !== undefined ? rawDriverLimitA * thermalDerate : undefined;
-        let clampedMotorCurrentA = demandedCurrentA;
-        let torqueScaleFactor = 1.0;
-        let isCurrentLimited = thermalDerate < 1.0 - 1e-6;
-
-        if (
+        const limitScale =
           driverLimitA !== undefined &&
           driverLimitA > 0 &&
           demandedCurrentA > driverLimitA
-        ) {
-          clampedMotorCurrentA = driverLimitA;
-          torqueScaleFactor = driverLimitA / demandedCurrentA;
-          isCurrentLimited = true;
-        } else if (thermalDerate < 1.0 - 1e-6) {
-          torqueScaleFactor = thermalDerate;
-        }
+            ? driverLimitA / demandedCurrentA
+            : 1.0;
+        const effectiveScale = Math.min(thermalDerate, limitScale);
+        const clampedMotorCurrentA = demandedCurrentA * effectiveScale;
+        const torqueScaleFactor = effectiveScale;
+        const isCurrentLimited = effectiveScale < 1.0 - 1e-6;
 
         rawDraftMotors.push({
           motorId: motor.motorId,

@@ -119,7 +119,16 @@ export class ProgrammingGuideAdapter implements EngineeringDomainAnalyzerPort {
       return findings;
     }
 
-    const issues = validateVisualProgram(program, sensors);
+    const rawIssues = validateVisualProgram(program, sensors);
+    const targetedSensorIssues = rawIssues.filter((issue) =>
+      issue.message.startsWith("Selected distance sensor")
+    );
+    const issues =
+      targetedSensorIssues.length > 0
+        ? rawIssues.filter(
+            (issue) => !issue.message.startsWith("Selected distance sensor")
+          )
+        : rawIssues;
     for (let i = 0; i < issues.length; i += 1) {
       const issue = issues[i];
       const advice = classifyProgramValidationIssue(issue);

@@ -24,6 +24,7 @@ export interface SimulationRuntimeMonitorOptions {
 
 export interface SimulationRuntimeMonitor {
   getCurrentObservation: () => SimulationRuntimeObservation | null;
+  notifyStep: () => void;
   flush: () => void;
   resetSession: () => void;
   dispose: () => void;
@@ -264,6 +265,10 @@ export function createSimulationRuntimeMonitor(
   return {
     getCurrentObservation() {
       return latestObservation;
+    },
+
+    notifyStep() {
+      sampleWorld(true);
     },
 
     flush() {

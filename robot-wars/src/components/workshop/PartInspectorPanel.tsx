@@ -7,6 +7,12 @@ import {
 import type { AssemblyDiagnostic } from "../../features/robot-builder/logic/assemblyValidation";
 import { getPartBoxExtents } from "../../features/robot-builder/logic/geometryAdapters";
 import {
+  lengthToMeters,
+  metersToLength,
+  roundLengthForDisplay,
+  type DisplayLengthUnit,
+} from "../../features/robot-builder/logic/units";
+import {
   evaluateComponentAttachmentCompatibility,
   evaluateMotorMountCompatibility,
   evaluateMotorWheelCompatibility,
@@ -59,6 +65,11 @@ interface PartInspectorPanelProps {
     rotation: [number, number, number],
     size?: [number, number, number]
   ) => void;
+  readonly onUpdateFoundationDimensions?: (dimensions: {
+    length?: number;
+    width?: number;
+    height?: number;
+  }) => void;
   readonly onReplaceStructuralPart: (
     partId: string,
     catalogueId: StructuralCatalogueId
@@ -110,6 +121,7 @@ export default function PartInspectorPanel({
   diagnostics,
   onPreviewTransform,
   onApplyTransform,
+  onUpdateFoundationDimensions,
   onReplaceStructuralPart,
   onDuplicatePart,
   onAttachPart,
@@ -122,6 +134,7 @@ export default function PartInspectorPanel({
   onRemoveElectricalConnection,
 }: PartInspectorPanelProps) {
   const structuralCatalogue = useStructuralCatalogue();
+  const [lengthUnit, setLengthUnit] = useState<DisplayLengthUnit>("cm");
   const [newIfaceLabel, setNewIfaceLabel] = useState("Custom Mount");
   const [newIfaceCategory, setNewIfaceCategory] = useState<
     NonNullable<AttachmentInterface["interfaceCategory"]>
@@ -520,8 +533,102 @@ export default function PartInspectorPanel({
         <p className="builder-intro">
           {isRotatableImportedFoundation
             ? "Primary foundation anchors the robot origin. Adjust orientation below or edit STL units/scale in Imported STL Engineering."
-            : "Primary foundation anchors the robot origin. Edit dimensions in the Foundation step."}
+            : "Primary foundation anchors the robot origin. Adjust dimensions below or in the Foundation step."}
         </p>
+      )}
+
+      {(canEditTransform || (isFoundationRoot && foundation)) && (
+        <div className="sim-inspector-header-row" style={{ marginBottom: 6 }}>
+          <span className="section-label">UNITS ({lengthUnit.toUpperCase()})</span>
+          <div className="workshop-filter-chips" role="group" aria-label="Inspector length unit">
+            {(["cm", "mm", "m"] as const).map((u) => (
+              <button
+                key={u}
+                type="button"
+                aria-pressed={lengthUnit === u}
+                className={`workshop-chip ${lengthUnit === u ? "active" : ""}`}
+                onClick={() => setLengthUnit(u)}
+              >
+                {u}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {isFoundationRoot && foundation && (
+        <div className="workshop-mount-target">
+          <div className="section-label">FOUNDATION DIMENSIONS ({lengthUnit.toUpperCase()})</div>
+          {(
+            [
+              { key: "length", label: "Length (X)", valM: foundation.length, minM: 0.08 },
+              { key: "height", label: "Height (Y)", valM: foundation.height, minM: 0.02 },
+              { key: "width", label: "Width (Z)", valM: foundation.width, minM: 0.08 },
+            ] as const
+          ).map(({ key, label, valM, minM }) => {
+            const displayVal = roundLengthForDisplay(
+              metersToLength(valM, lengthUnit),
+              lengthUnit
+            );
+            const displayMin = roundLengthForDisplay(
+              metersToLength(minM, lengthUnit),
+              lengthUnit
+            );
+            const stepVal = lengthUnit === "cm" ? 1 : lengthUnit === "mm" ? 5 : 0.01;
+            const canEditFoundationDims =
+              !isRotatableImportedFoundation && Boolean(onUpdateFoundationDimensions);
+            return (
+              <div className="workshop-axis-row" key={key}>
+                <span>{label}</span>
+                {canEditFoundationDims ? (
+                  <div className="workshop-axis-controls">
+                    <button
+                      type="button"
+                      aria-label={`Decrease Foundation ${label}`}
+                      onClick={() => {
+                        const nextDisplay = Math.max(displayMin, displayVal - stepVal);
+                        const nextM = roundTo(lengthToMeters(nextDisplay, lengthUnit), 5);
+                        if (nextM >= minM) {
+                          onUpdateFoundationDimensions?.({ [key]: nextM });
+                        }
+                      }}
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      aria-label={`Foundation ${label}`}
+                      min={displayMin}
+                      step={stepVal}
+                      value={displayVal}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (!Number.isFinite(v)) return;
+                        const nextM = roundTo(lengthToMeters(v, lengthUnit), 5);
+                        if (nextM >= minM) {
+                          onUpdateFoundationDimensions?.({ [key]: nextM });
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Increase Foundation ${label}`}
+                      onClick={() => {
+                        const nextDisplay = displayVal + stepVal;
+                        const nextM = roundTo(lengthToMeters(nextDisplay, lengthUnit), 5);
+                        onUpdateFoundationDimensions?.({ [key]: nextM });
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                ) : (
+                  <span>{displayVal} {lengthUnit}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
       {isLockedDriveComponent && (
         <p className="builder-intro">
@@ -534,7 +641,7 @@ export default function PartInspectorPanel({
           {canEditPosition && (
             <>
               <div className="sim-inspector-header-row">
-                <div className="section-label">POSITION (M)</div>
+                <div className="section-label">POSITION ({lengthUnit.toUpperCase()})</div>
                 <button
                   type="button"
                   className="sim-clear-selection-btn"
@@ -545,6 +652,12 @@ export default function PartInspectorPanel({
               </div>
               {(["X (Front+)", "Y (Up+)", "Z (Left+)"] as const).map((label, idx) => {
                 const axis = idx as 0 | 1 | 2;
+                const displayVal = roundLengthForDisplay(
+                  metersToLength(draftPos[axis], lengthUnit),
+                  lengthUnit
+                );
+                const posStep =
+                  lengthUnit === "cm" ? 1 : lengthUnit === "mm" ? 5 : 0.05;
                 return (
                   <div className="workshop-axis-row" key={label}>
                     <span>{label}</span>
@@ -552,24 +665,39 @@ export default function PartInspectorPanel({
                       <button
                         type="button"
                         aria-label={`Decrease ${label}`}
-                        onClick={() => handlePosChange(axis, draftPos[axis] - 0.05)}
+                        onClick={() =>
+                          handlePosChange(
+                            axis,
+                            roundTo(lengthToMeters(displayVal - posStep, lengthUnit), 5)
+                          )
+                        }
                       >
                         −
                       </button>
                       <input
                         type="number"
                         aria-label={`Position ${label}`}
-                        step={0.05}
-                        value={draftPos[axis]}
+                        step={posStep}
+                        value={displayVal}
                         onChange={(e) => {
                           const v = Number(e.target.value);
-                          if (Number.isFinite(v)) handlePosChange(axis, v);
+                          if (Number.isFinite(v)) {
+                            handlePosChange(
+                              axis,
+                              roundTo(lengthToMeters(v, lengthUnit), 5)
+                            );
+                          }
                         }}
                       />
                       <button
                         type="button"
                         aria-label={`Increase ${label}`}
-                        onClick={() => handlePosChange(axis, draftPos[axis] + 0.05)}
+                        onClick={() =>
+                          handlePosChange(
+                            axis,
+                            roundTo(lengthToMeters(displayVal + posStep, lengthUnit), 5)
+                          )
+                        }
                       >
                         +
                       </button>
@@ -631,10 +759,20 @@ export default function PartInspectorPanel({
 
           {canEditDimensions && (
             <>
-              <div className="section-label">DIMENSIONS (M)</div>
+              <div className="section-label">DIMENSIONS ({lengthUnit.toUpperCase()})</div>
               {(["Length (X)", "Height (Y)", "Width (Z)"] as const).map(
                 (label, idx) => {
                   const axis = idx as 0 | 1 | 2;
+                  const displayVal = roundLengthForDisplay(
+                    metersToLength(draftSize[axis], lengthUnit),
+                    lengthUnit
+                  );
+                  const displayMin = roundLengthForDisplay(
+                    metersToLength(0.01, lengthUnit),
+                    lengthUnit
+                  );
+                  const sizeStep =
+                    lengthUnit === "cm" ? 1 : lengthUnit === "mm" ? 5 : 0.02;
                   return (
                     <div className="workshop-axis-row" key={label}>
                       <span>{label}</span>
@@ -645,7 +783,16 @@ export default function PartInspectorPanel({
                           onClick={() =>
                             handleSizeChange(
                               axis,
-                              Math.max(0.02, draftSize[axis] - 0.05)
+                              Math.max(
+                                0.01,
+                                roundTo(
+                                  lengthToMeters(
+                                    Math.max(displayMin, displayVal - sizeStep),
+                                    lengthUnit
+                                  ),
+                                  5
+                                )
+                              )
                             )
                           }
                         >
@@ -654,13 +801,15 @@ export default function PartInspectorPanel({
                         <input
                           type="number"
                           aria-label={label}
-                          min={0.02}
-                          step={0.02}
-                          value={draftSize[axis]}
+                          min={displayMin}
+                          step={sizeStep}
+                          value={displayVal}
                           onChange={(e) => {
                             const v = Number(e.target.value);
-                            if (Number.isFinite(v) && v >= 0.01) {
-                              handleSizeChange(axis, v);
+                            if (!Number.isFinite(v)) return;
+                            const nextM = roundTo(lengthToMeters(v, lengthUnit), 5);
+                            if (nextM >= 0.01) {
+                              handleSizeChange(axis, nextM);
                             }
                           }}
                         />
@@ -668,7 +817,10 @@ export default function PartInspectorPanel({
                           type="button"
                           aria-label={`Increase ${label}`}
                           onClick={() =>
-                            handleSizeChange(axis, draftSize[axis] + 0.05)
+                            handleSizeChange(
+                              axis,
+                              roundTo(lengthToMeters(displayVal + sizeStep, lengthUnit), 5)
+                            )
                           }
                         >
                           +

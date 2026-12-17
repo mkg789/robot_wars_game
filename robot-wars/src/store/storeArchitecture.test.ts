@@ -420,4 +420,166 @@ describe("Stage E: Store slice composition & cross-slice invariants", () => {
     expect(getMeshAssetRecord(stlA.assetId)?.refCount).toBe(1);
     clearProjectAutosave();
   });
+
+  it("maintains referential integrity across duplicatePart, electrical replacement/transactions, motor replacement mass, and pin selection", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+
+    const sonarId = useRobotStore
+      .getState()
+      .installElectricalCatalogueItem("elec-hcsr04-ultrasonic")!;
+    const dupId = useRobotStore.getState().duplicatePart(sonarId)!;
+    const dupPart = useRobotStore.getState().parts.find((p) => p.id === dupId)!;
+    expect(dupPart.electricalSpec?.partId).toBe(dupId);
+    expect(dupPart.electricalSpec?.specId).toBe(`elec-${dupId}`);
+
+    const ctrlId = useRobotStore
+      .getState()
+      .installElectricalCatalogueItem("elec-arduino-uno")!;
+    const connId = useRobotStore.getState().addElectricalConnection({
+      sourcePartId: ctrlId,
+      sourceInterfaceId: "elec-arduino-uno-gpio",
+      sourcePinId: "elec-arduino-uno-d2",
+      targetPartId: sonarId,
+      targetInterfaceId: "elec-hcsr04-ultrasonic-trig",
+      connectionType: "signal",
+      signalProtocol: "digital",
+      provenance: { method: "user-supplied" },
+    })!;
+    useRobotStore.getState().focusElectricalDiagnostic({
+      partId: ctrlId,
+      connectionId: connId,
+      pinId: "elec-arduino-uno-d2",
+    });
+    expect(useRobotStore.getState().selectedElectricalPinId).toBe(
+      "elec-arduino-uno-d2"
+    );
+
+    // Changing selectedId or removing the focused connection clears stale pin selection
+    useRobotStore.getState().setSelectedId(sonarId);
+    expect(useRobotStore.getState().selectedElectricalPinId).toBeNull();
+    useRobotStore.getState().focusElectricalDiagnostic({
+      partId: ctrlId,
+      connectionId: connId,
+      pinId: "elec-arduino-uno-d2",
+    });
+    useRobotStore.getState().removeElectricalConnection(connId);
+    expect(useRobotStore.getState().selectedElectricalPinId).toBeNull();
+
+    // applyElectricalTransaction prunes incompatible wires when replacing a component
+    const connId2 = useRobotStore.getState().addElectricalConnection({
+      sourcePartId: ctrlId,
+      sourceInterfaceId: "elec-arduino-uno-gpio",
+      sourcePinId: "elec-arduino-uno-d2",
+      targetPartId: sonarId,
+      targetInterfaceId: "elec-hcsr04-ultrasonic-trig",
+      connectionType: "signal",
+      signalProtocol: "digital",
+      provenance: { method: "user-supplied" },
+    })!;
+    expect(
+      useRobotStore.getState().applyElectricalTransaction({
+        replacement: { partId: sonarId, catalogueId: "elec-line-follower" },
+      })
+    ).toBe(true);
+    expect(
+      useRobotStore
+        .getState()
+        .electricalConnections.some((c) => c.id === connId2)
+    ).toBe(false);
+
+    // replaceMotor keeps part.mass synced with definition.massKg
+    useRobotStore.getState().selectMotorCatalogueItem("standard-dc");
+    useRobotStore.getState().selectMountZone("front-left");
+    useRobotStore.getState().placeMotor();
+    useRobotStore.getState().selectMotorCatalogueItem("high-torque-dc");
+    useRobotStore.getState().replaceMotor("front-left");
+    const replacedMotor = useRobotStore
+      .getState()
+      .parts.find((p) => p.mountingZoneId === "front-left")!;
+    expect(replacedMotor.motorCatalogueId).toBe("high-torque-dc");
+    expect(replacedMotor.mass).toBe(replacedMotor.massKg);
+  });
+
+  it("rejects updateFoundationDimensions when foundation mode is imported so dimensions never drift", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    const assetId = "imported-no-dim-drift";
+    const inspection = {
+      fileName: `${assetId}.stl`,
+      format: "ascii" as const,
+      triangleCount: 1,
+      vertexCount: 3,
+      degenerateTriangleCount: 0,
+      openEdgeCount: 3,
+      nonManifoldEdgeCount: 0,
+      isClosedManifold: false,
+      isValidGeometry: true,
+      rawBoundsMin: [0, 0, 0] as const,
+      rawBoundsMax: [0.3, 0.2, 0.1] as const,
+      rawDimensions: [0.3, 0.2, 0.1] as const,
+      rawCentroid: [0.15, 0.1, 0.05] as const,
+      rawSignedVolume: 0,
+      warnings: [],
+      errors: [],
+    };
+    const centeredPositions = new Float32Array([
+      0, 0, 0,
+      0.3, 0, 0,
+      0, 0.2, 0,
+    ]);
+    const normals = new Float32Array([
+      0, 0, 1,
+      0, 0, 1,
+      0, 0, 1,
+    ]);
+    registerParsedStlAsset(
+      { inspection, positions: centeredPositions, normals },
+      assetId
+    );
+    const stl = {
+      assetId,
+      fileName: inspection.fileName,
+      inspection,
+      transform: {
+        unit: "m" as const,
+        unitConfirmed: true,
+        scaleMode: "uniform" as const,
+        uniformScale: 1,
+        nonUniformScale: [1, 1, 1] as const,
+        orientationRotation: [0, 0, 0] as const,
+        positionOffset: [0, 0, 0] as const,
+      },
+      engineering: {
+        materialId: "unknown" as const,
+        materialName: "Unknown",
+        massMode: "user" as const,
+        massKg: 0.6,
+        centerOfMassMode: "calculated" as const,
+        inertiaMode: "calculated" as const,
+        provenance: {
+          method: "measured" as const,
+          verified: true,
+          source: "imported-no-dim-drift-test",
+        },
+      },
+      collision: buildCustomCollisionConfig({
+        mode: "bounding-box",
+        extents: [0.3, 0.2, 0.1],
+        assetId,
+      }),
+    };
+    store.importFoundationStl(stl);
+    releaseMeshAsset(stl.assetId);
+
+    const beforeFoundation = useRobotStore.getState().foundation!;
+    useRobotStore
+      .getState()
+      .updateFoundationDimensions({ length: 2.5, width: 1.9, height: 0.4 });
+    const afterFoundation = useRobotStore.getState().foundation!;
+    expect(afterFoundation.length).toBeCloseTo(beforeFoundation.length, 6);
+    expect(afterFoundation.width).toBeCloseTo(beforeFoundation.width, 6);
+    expect(afterFoundation.height).toBeCloseTo(beforeFoundation.height, 6);
+  });
 });

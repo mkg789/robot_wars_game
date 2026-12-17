@@ -552,21 +552,33 @@ export function createPartsSlice(
           };
         });
 
-        if (size) {
+        const updatedTargetPart = updatedParts.find((p) => p.id === id);
+        if (
+          size ||
+          (id === "foundation-chassis" && updatedTargetPart?.meshAssetId)
+        ) {
           nextConnections = reanchorMountedChildrenOnParentResize({
             prevParts: state.parts,
             nextParts: updatedParts,
             connections: nextConnections,
             resizedPartIds: [id],
-            foundation: state.foundation,
+            foundation:
+              id === "foundation-chassis" && updatedTargetPart?.meshAssetId
+                ? syncImportedFoundationConfig(state.foundation, updatedTargetPart)
+                : state.foundation,
           });
         }
 
-        const nextParts = syncAssemblyTransforms(updatedParts, nextConnections);
+        const syncedNextParts = syncAssemblyTransforms(updatedParts, nextConnections);
+        const syncedTargetPart = syncedNextParts.find((p) => p.id === id);
+        const nextFoundation =
+          id === "foundation-chassis" && syncedTargetPart?.meshAssetId
+            ? syncImportedFoundationConfig(state.foundation, syncedTargetPart)
+            : state.foundation;
         const basePart = activePreview.baselineSnapshot.parts.find(
           (p) => p.id === id
         );
-        const previewedPart = nextParts.find((p) => p.id === id);
+        const previewedPart = syncedTargetPart;
         const isBackAtBaseline =
           Boolean(basePart && previewedPart) &&
           tupleNearlyEqual(previewedPart!.position, basePart!.position) &&
@@ -581,8 +593,11 @@ export function createPartsSlice(
           tupleNearlyEqual(previewedPart!.size, basePart!.size);
 
         return {
-          parts: nextParts,
+          parts: syncedNextParts,
           connections: nextConnections,
+          ...(nextFoundation !== state.foundation
+            ? { foundation: nextFoundation }
+            : {}),
           activeTransformPreview: isBackAtBaseline ? null : activePreview,
         };
       }),
@@ -1574,8 +1589,9 @@ export function createPartsSlice(
         const target = state.parts.find((p) => p.id === partId);
         if (!target) return state;
 
+        const cloned = structuredClone(target);
         const duplicate: RobotPart = {
-          ...structuredClone(target),
+          ...cloned,
           id: newId,
           name: `${target.name} Copy`,
           position: [
@@ -1584,6 +1600,15 @@ export function createPartsSlice(
             target.position[2] + 0.18,
           ],
           parentAttachmentId: undefined,
+          ...(cloned.electricalSpec
+            ? {
+                electricalSpec: {
+                  ...cloned.electricalSpec,
+                  specId: `elec-${newId}`,
+                  partId: newId,
+                },
+              }
+            : {}),
         };
 
         return {

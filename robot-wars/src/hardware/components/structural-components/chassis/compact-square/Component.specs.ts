@@ -3,17 +3,17 @@ import type { HardwareComponentSpecs } from "../../../../contracts";
 export const compactSquareSpecs: HardwareComponentSpecs = {
   id: "compact-square",
   name: "Compact Square",
-  description: "Balanced small chassis for lightweight robots.",
+  description: "Compact N20-class chassis (15 × 12 × 4 cm) for lightweight micro robots.",
   category: "structural-components",
   subcategory: "chassis",
-  dimensions: { length: 1.6, height: 0.28, width: 1.4 },
-  massKg: 2.0,
+  dimensions: { length: 0.15, height: 0.04, width: 0.12 },
+  massKg: 0.25,
   color: "#475569",
   geometry: {
     shape: "box",
-    length: 1.6,
-    height: 0.28,
-    width: 1.4,
+    length: 0.15,
+    height: 0.04,
+    width: 0.12,
   },
   foundationProfile: {
     icon: "▣",
@@ -31,7 +31,7 @@ export const compactSquareSpecs: HardwareComponentSpecs = {
         verified: false,
         source: "catalogue:foundation:compact-square",
         notes:
-          "Generic game preset chassis frame (1.6m × 1.4m × 0.28m). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
+          "Generic game preset chassis frame (0.15m × 0.12m × 0.04m / 15 × 12 × 4 cm). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
       },
     },
   },
@@ -49,7 +49,7 @@ export const compactSquareSpecs: HardwareComponentSpecs = {
       verified: false,
       source: "catalogue:foundation:compact-square",
       notes:
-        "Generic game preset chassis frame (1.6m × 1.4m × 0.28m). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
+        "Generic game preset chassis frame (0.15m × 0.12m × 0.04m / 15 × 12 × 4 cm). Not verified against an official manufacturer specification; material alloy, wall thickness, and structural load capacity are unverified and left undefined.",
     },
   },
 };

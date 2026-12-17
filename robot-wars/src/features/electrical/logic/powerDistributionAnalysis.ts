@@ -336,8 +336,25 @@ export function analyzePowerDistribution(params: {
 
   // Forward iterative propagation across power graph (handles arbitrary series PDB -> Switch -> Fuse -> Buck -> Load)
   const outputEnvelopeByKey = new Map<string, VoltageEnvelope>();
+  const inputEnvelopeByKey = new Map<string, VoltageEnvelope>();
   const inputEnvelopeByPartId = new Map<string, VoltageEnvelope>();
   const upstreamSourceIdsByPartId = new Map<string, Set<string>>();
+
+  const isLogicPowerInputInterface = (iface: ElectricalInterfaceSpec): boolean => {
+    const label = `${iface.interfaceId} ${iface.name}`.toLowerCase();
+    const looksLikeLogic = /\b(vcc|logic|vdd|3v3|5v)\b/.test(label);
+    const looksLikeMotor = /\b(vm|vmot|vbat|motor|pwr)\b/.test(label);
+    return looksLikeLogic && !looksLikeMotor;
+  };
+
+  const resolveMotorSupplyInputInterfaces = (
+    spec: ElectricalComponentSpec
+  ): ElectricalInterfaceSpec[] => {
+    const powerInputs = spec.interfaces.filter((i) => i.role === "power-input");
+    if (powerInputs.length <= 1) return powerInputs;
+    const motorInputs = powerInputs.filter((i) => !isLogicPowerInputInterface(i));
+    return motorInputs.length > 0 ? motorInputs : powerInputs;
+  };
 
   // Seed independent batteries
   for (const [partId, spec] of specsByPartId.entries()) {
@@ -370,6 +387,7 @@ export function analyzePowerDistribution(params: {
 
       const incoming = incomingPowerByTargetPart.get(partId) ?? [];
       const incomingEnvelopes: VoltageEnvelope[] = [];
+      const incomingEnvelopesByIface = new Map<string, VoltageEnvelope[]>();
       const sourceSet = new Set<string>();
 
       for (const conn of incoming) {
@@ -377,6 +395,10 @@ export function analyzePowerDistribution(params: {
         const upEnv = outputEnvelopeByKey.get(upstreamKey);
         if (upEnv) {
           incomingEnvelopes.push(upEnv);
+          const list = incomingEnvelopesByIface.get(conn.targetInterfaceId);
+          if (list) list.push(upEnv);
+          else incomingEnvelopesByIface.set(conn.targetInterfaceId, [upEnv]);
+
           const prevSources = upstreamSourceIdsByPartId.get(conn.sourcePartId);
           if (prevSources) {
             for (const s of prevSources) sourceSet.add(s);
@@ -394,6 +416,23 @@ export function analyzePowerDistribution(params: {
         }
       }
 
+      for (const [ifaceId, envs] of incomingEnvelopesByIface.entries()) {
+        const ifaceCombined = combineEnvelopes(envs);
+        if (ifaceCombined) {
+          const ifaceKey = `${partId}:${ifaceId}`;
+          const prevIfaceIn = inputEnvelopeByKey.get(ifaceKey);
+          if (
+            !prevIfaceIn ||
+            prevIfaceIn.minV !== ifaceCombined.minV ||
+            prevIfaceIn.maxV !== ifaceCombined.maxV ||
+            prevIfaceIn.nominalV !== ifaceCombined.nominalV
+          ) {
+            inputEnvelopeByKey.set(ifaceKey, ifaceCombined);
+            changed = true;
+          }
+        }
+      }
+
       const combinedIn = combineEnvelopes(incomingEnvelopes);
       if (combinedIn) {
         const prevIn = inputEnvelopeByPartId.get(partId);
@@ -407,6 +446,15 @@ export function analyzePowerDistribution(params: {
           changed = true;
         }
       }
+
+      const motorSupplyIn =
+        spec.componentType === "motor-driver"
+          ? combineEnvelopes(
+              resolveMotorSupplyInputInterfaces(spec)
+                .map((i) => inputEnvelopeByKey.get(`${partId}:${i.interfaceId}`))
+                .filter((env): env is VoltageEnvelope => Boolean(env))
+            )
+          : combinedIn;
 
       // Compute outgoing voltage envelopes produced by this node
       for (const outIface of spec.interfaces) {
@@ -435,15 +483,15 @@ export function analyzePowerDistribution(params: {
           !outIface.interfaceId.includes("bec")
         ) {
           // Unregulated motor-driver output stages forward upstream VM bus voltage when energized
-          if (combinedIn) {
+          if (motorSupplyIn) {
             const prevOut = outputEnvelopeByKey.get(outKey);
             if (
               !prevOut ||
-              prevOut.minV !== combinedIn.minV ||
-              prevOut.maxV !== combinedIn.maxV
+              prevOut.minV !== motorSupplyIn.minV ||
+              prevOut.maxV !== motorSupplyIn.maxV
             ) {
               outputEnvelopeByKey.set(outKey, {
-                ...combinedIn,
+                ...motorSupplyIn,
                 isRegulated: false,
               });
               changed = true;
@@ -528,9 +576,31 @@ export function analyzePowerDistribution(params: {
         (i.role === "power-output" || i.role === "power-bidirectional") &&
         (outgoingPowerBySourceKey.get(`${partId}:${i.interfaceId}`)?.length ?? 0) > 0
     );
-    const requiresIn = spec.interfaces.some((i) => i.role === "power-input");
-    if (spec.componentType !== "battery" && requiresIn && hasOutConsumers && !inEnv) {
-      const inIface = spec.interfaces.find((i) => i.role === "power-input");
+    const powerInputIfaces = spec.interfaces.filter((i) => i.role === "power-input");
+    const requiresIn = powerInputIfaces.length > 0;
+    const hasMotorOutConsumers =
+      spec.componentType === "motor-driver" &&
+      spec.interfaces.some(
+        (i) =>
+          (i.role === "power-output" || i.role === "power-bidirectional") &&
+          !i.interfaceId.includes("bec") &&
+          (outgoingPowerBySourceKey.get(`${partId}:${i.interfaceId}`)?.length ?? 0) > 0
+      );
+    const motorInputs =
+      spec.componentType === "motor-driver"
+        ? resolveMotorSupplyInputInterfaces(spec)
+        : powerInputIfaces;
+    const missingMotorSupply =
+      hasMotorOutConsumers &&
+      motorInputs.length > 0 &&
+      !motorInputs.some((i) => inputEnvelopeByKey.has(`${partId}:${i.interfaceId}`));
+    if (
+      spec.componentType !== "battery" &&
+      requiresIn &&
+      hasOutConsumers &&
+      (!inEnv || missingMotorSupply)
+    ) {
+      const inIface = missingMotorSupply ? motorInputs[0] : powerInputIfaces[0];
       pushDiag({
         id: `pwr-nosource-${partId}`,
         severity: "warning",
@@ -550,19 +620,24 @@ export function analyzePowerDistribution(params: {
     if (isRegulatorComponent(spec) && inEnv) {
       const drv = spec.driverOrRegulatorSpec;
       const role = drv?.powerRole;
-      const inIface = spec.interfaces.find((i) => i.role === "power-input");
+      const inIface = powerInputIfaces.find((i) =>
+        inputEnvelopeByKey.has(`${partId}:${i.interfaceId}`)
+      ) ?? powerInputIfaces[0];
+      const regInEnv =
+        (inIface ? inputEnvelopeByKey.get(`${partId}:${inIface.interfaceId}`) : undefined) ??
+        inEnv;
       const outNomV =
         spec.interfaces.find((i) => i.role === "power-output")?.voltageSpec?.nominalV ??
         drv?.outputVoltageRangeV?.minV;
       const dropout = drv?.dropoutVoltageV;
 
-      if (role === "boost" && outNomV !== undefined && inEnv.maxV > outNomV + 0.1) {
+      if (role === "boost" && outNomV !== undefined && regInEnv.maxV > outNomV + 0.1) {
         pushDiag({
           id: `pwr-boost-overvin-${partId}`,
           severity: "error",
           code: "buck-boost-polarity-fault",
           title: `Boost converter ${part.name} input exceeds target ${outNomV}V`,
-          reason: `Upstream input reaches ${inEnv.maxV.toFixed(1)}V, above ${part.name}'s boosted output setpoint (${outNomV.toFixed(1)}V); a standard step-up converter cannot regulate downward.`,
+          reason: `Upstream input reaches ${regInEnv.maxV.toFixed(1)}V, above ${part.name}'s boosted output setpoint (${outNomV.toFixed(1)}V); a standard step-up converter cannot regulate downward.`,
           partId,
           interfaceId: inIface?.interfaceId,
           connectionId: incoming[0]?.id,
@@ -573,13 +648,13 @@ export function analyzePowerDistribution(params: {
       }
 
       const regInMaxV = drv?.inputVoltageRangeV?.maxV ?? inIface?.voltageSpec?.maxV;
-      if (regInMaxV !== undefined && inEnv.maxV > regInMaxV + 0.05) {
+      if (regInMaxV !== undefined && regInEnv.maxV > regInMaxV + 0.05) {
         pushDiag({
           id: `pwr-reg-overvin-${partId}`,
           severity: "error",
           code: "regulator-input-out-of-range",
           title: `${part.name} input exceeds ${regInMaxV.toFixed(1)}V maximum`,
-          reason: `Upstream input reaches ${inEnv.maxV.toFixed(1)}V, exceeding ${part.name}'s maximum rated input (${regInMaxV.toFixed(1)}V).`,
+          reason: `Upstream input reaches ${regInEnv.maxV.toFixed(1)}V, exceeding ${part.name}'s maximum rated input (${regInMaxV.toFixed(1)}V).`,
           partId,
           interfaceId: inIface?.interfaceId,
           connectionId: incoming[0]?.id,
@@ -596,13 +671,13 @@ export function analyzePowerDistribution(params: {
         dropout !== undefined
       ) {
         const reqMinV = outNomV + dropout;
-        if (inEnv.maxV < reqMinV - 0.05) {
+        if (regInEnv.maxV < reqMinV - 0.05) {
           pushDiag({
             id: `pwr-dropout-err-${partId}`,
             severity: "error",
             code: "regulator-input-out-of-range",
             title: `${part.name} below minimum dropout voltage`,
-            reason: `Upstream supply reaches only ${inEnv.maxV.toFixed(1)}V, below minimum ${reqMinV.toFixed(1)}V needed for ${outNomV.toFixed(1)}V regulation (${dropout.toFixed(1)}V dropout).`,
+            reason: `Upstream supply reaches only ${regInEnv.maxV.toFixed(1)}V, below minimum ${reqMinV.toFixed(1)}V needed for ${outNomV.toFixed(1)}V regulation (${dropout.toFixed(1)}V dropout).`,
             partId,
             interfaceId: inIface?.interfaceId,
             connectionId: incoming[0]?.id,
@@ -610,13 +685,13 @@ export function analyzePowerDistribution(params: {
             correctiveAction: "Use a higher cell-count battery, boost converter, or LDO regulator.",
             provenance: spec.provenance,
           });
-        } else if (inEnv.minV < reqMinV - 0.05) {
+        } else if (regInEnv.minV < reqMinV - 0.05) {
           pushDiag({
             id: `pwr-dropout-warn-${partId}`,
             severity: "warning",
             code: "regulator-input-out-of-range",
             title: `${part.name} approaches dropout under low battery`,
-            reason: `Upstream minimum (${inEnv.minV.toFixed(1)}V) drops below ${reqMinV.toFixed(1)}V regulation threshold (${outNomV.toFixed(1)}V + ${dropout.toFixed(1)}V dropout). Output may sag when battery discharges.`,
+            reason: `Upstream minimum (${regInEnv.minV.toFixed(1)}V) drops below ${reqMinV.toFixed(1)}V regulation threshold (${outNomV.toFixed(1)}V + ${dropout.toFixed(1)}V dropout). Output may sag when battery discharges.`,
             partId,
             interfaceId: inIface?.interfaceId,
             connectionId: incoming[0]?.id,
@@ -625,13 +700,13 @@ export function analyzePowerDistribution(params: {
             provenance: spec.provenance,
           });
         }
-      } else if (regInMinV !== undefined && inEnv.maxV < regInMinV - 0.05) {
+      } else if (regInMinV !== undefined && regInEnv.maxV < regInMinV - 0.05) {
         pushDiag({
           id: `pwr-reg-undervin-${partId}`,
           severity: "error",
           code: "regulator-input-out-of-range",
           title: `${part.name} below minimum input voltage`,
-          reason: `Upstream supply reaches only ${inEnv.maxV.toFixed(1)}V, below ${part.name}'s minimum input (${regInMinV.toFixed(1)}V).`,
+          reason: `Upstream supply reaches only ${regInEnv.maxV.toFixed(1)}V, below ${part.name}'s minimum input (${regInMinV.toFixed(1)}V).`,
           partId,
           interfaceId: inIface?.interfaceId,
           connectionId: incoming[0]?.id,
@@ -642,70 +717,76 @@ export function analyzePowerDistribution(params: {
       }
     }
 
-    // Check propagated source-to-consumer overvoltage/undervoltage across pass-through chains!
+    // Check propagated source-to-consumer overvoltage/undervoltage across pass-through chains per power-input interface
     if (inEnv && !isPassThroughComponent(spec)) {
-      const inIface = spec.interfaces.find((i) => i.role === "power-input");
-      const targetRange = inIface ? getInterfaceVoltageBounds(spec, inIface) : undefined;
-      const dstMin = targetRange?.minV ?? targetRange?.nominalV;
-      const dstMax = targetRange?.maxV ?? targetRange?.nominalV;
+      const multiInput = powerInputIfaces.length > 1;
+      for (const inIface of powerInputIfaces) {
+        const ifaceInEnv = inputEnvelopeByKey.get(`${partId}:${inIface.interfaceId}`);
+        if (!ifaceInEnv) continue;
+        const ifaceIncoming = incoming.filter((c) => c.targetInterfaceId === inIface.interfaceId);
+        const targetRange = getInterfaceVoltageBounds(spec, inIface);
+        const dstMin = targetRange?.minV ?? targetRange?.nominalV;
+        const dstMax = targetRange?.maxV ?? targetRange?.nominalV;
+        const idSuffix = multiInput ? `-${inIface.interfaceId}` : "";
 
-      // Flag pass-through & unregulated motor-driver propagated voltage faults
-      const cameViaUnregulatedFeed = incoming.some((c) => {
-        const upSpec = specsByPartId.get(c.sourcePartId);
-        if (!upSpec) return false;
-        if (isPassThroughComponent(upSpec)) return true;
-        return (
-          upSpec.componentType === "motor-driver" &&
-          !c.sourceInterfaceId.includes("bec")
-        );
-      });
+        // Flag pass-through & unregulated motor-driver propagated voltage faults
+        const cameViaUnregulatedFeed = ifaceIncoming.some((c) => {
+          const upSpec = specsByPartId.get(c.sourcePartId);
+          if (!upSpec) return false;
+          if (isPassThroughComponent(upSpec)) return true;
+          return (
+            upSpec.componentType === "motor-driver" &&
+            !c.sourceInterfaceId.includes("bec")
+          );
+        });
 
-      if (cameViaUnregulatedFeed && dstMax !== undefined && dstMin !== undefined) {
-        if (inEnv.maxV > dstMax + 0.05) {
-          pushDiag({
-            id: `pwr-pt-ov-${partId}`,
-            severity: "error",
-            code: "pass-through-overvoltage",
-            title: `Propagated overvoltage reaches ${part.name}`,
-            reason: `Energized upstream power path reaches ${inEnv.maxV.toFixed(1)}V through pass-through distribution, exceeding ${part.name} max rating (${dstMax.toFixed(1)}V).`,
-            partId,
-            interfaceId: inIface?.interfaceId,
-            pinId: inIface?.pinIds[0],
-            connectionId: incoming[0]?.id,
-            conditionEvaluated: "Propagated true upstream source voltage through pass-through PDB/switch/fuse nodes.",
-            correctiveAction: `Insert a buck converter or voltage regulator before ${part.name}.`,
-            provenance: inEnv.provenance,
-          });
-        } else if (inEnv.maxV < dstMin - 0.05) {
-          pushDiag({
-            id: `pwr-pt-uv-${partId}`,
-            severity: "error",
-            code: "voltage-mismatch",
-            title: `Propagated undervoltage on ${part.name}`,
-            reason: `Energized upstream power path reaches only ${inEnv.maxV.toFixed(1)}V through pass-through distribution, below ${part.name} minimum (${dstMin.toFixed(1)}V).`,
-            partId,
-            interfaceId: inIface?.interfaceId,
-            pinId: inIface?.pinIds[0],
-            connectionId: incoming[0]?.id,
-            conditionEvaluated: "Propagated upstream source voltage through pass-through nodes vs consumer minV.",
-            correctiveAction: "Use a boost converter or higher-voltage supply rail.",
-            provenance: inEnv.provenance,
-          });
-        } else if (inEnv.minV < dstMin - 0.05) {
-          pushDiag({
-            id: `pwr-pt-uv-sag-${partId}`,
-            severity: "warning",
-            code: "voltage-mismatch",
-            title: `Propagated undervoltage sag risk on ${part.name}`,
-            reason: `Upstream minimum voltage (${inEnv.minV.toFixed(1)}V) drops below ${part.name} minimum rating (${dstMin.toFixed(1)}V) under discharge.`,
-            partId,
-            interfaceId: inIface?.interfaceId,
-            pinId: inIface?.pinIds[0],
-            connectionId: incoming[0]?.id,
-            conditionEvaluated: "Propagated upstream minV through pass-through nodes vs consumer minV.",
-            correctiveAction: "Ensure battery cutoff stays above load minimum or add a buck-boost regulator.",
-            provenance: inEnv.provenance,
-          });
+        if (cameViaUnregulatedFeed && dstMax !== undefined && dstMin !== undefined) {
+          if (ifaceInEnv.maxV > dstMax + 0.05) {
+            pushDiag({
+              id: `pwr-pt-ov-${partId}${idSuffix}`,
+              severity: "error",
+              code: "pass-through-overvoltage",
+              title: `Propagated overvoltage reaches ${part.name}`,
+              reason: `Energized upstream power path reaches ${ifaceInEnv.maxV.toFixed(1)}V through pass-through distribution, exceeding ${part.name} (${inIface.name}) max rating (${dstMax.toFixed(1)}V).`,
+              partId,
+              interfaceId: inIface.interfaceId,
+              pinId: inIface.pinIds[0],
+              connectionId: ifaceIncoming[0]?.id,
+              conditionEvaluated: "Propagated true upstream source voltage through pass-through PDB/switch/fuse nodes.",
+              correctiveAction: `Insert a buck converter or voltage regulator before ${part.name}.`,
+              provenance: ifaceInEnv.provenance,
+            });
+          } else if (ifaceInEnv.maxV < dstMin - 0.05) {
+            pushDiag({
+              id: `pwr-pt-uv-${partId}${idSuffix}`,
+              severity: "error",
+              code: "voltage-mismatch",
+              title: `Propagated undervoltage on ${part.name}`,
+              reason: `Energized upstream power path reaches only ${ifaceInEnv.maxV.toFixed(1)}V through pass-through distribution, below ${part.name} (${inIface.name}) minimum (${dstMin.toFixed(1)}V).`,
+              partId,
+              interfaceId: inIface.interfaceId,
+              pinId: inIface.pinIds[0],
+              connectionId: ifaceIncoming[0]?.id,
+              conditionEvaluated: "Propagated upstream source voltage through pass-through nodes vs consumer minV.",
+              correctiveAction: "Use a boost converter or higher-voltage supply rail.",
+              provenance: ifaceInEnv.provenance,
+            });
+          } else if (ifaceInEnv.minV < dstMin - 0.05) {
+            pushDiag({
+              id: `pwr-pt-uv-sag-${partId}${idSuffix}`,
+              severity: "warning",
+              code: "voltage-mismatch",
+              title: `Propagated undervoltage sag risk on ${part.name}`,
+              reason: `Upstream minimum voltage (${ifaceInEnv.minV.toFixed(1)}V) drops below ${part.name} (${inIface.name}) minimum rating (${dstMin.toFixed(1)}V) under discharge.`,
+              partId,
+              interfaceId: inIface.interfaceId,
+              pinId: inIface.pinIds[0],
+              connectionId: ifaceIncoming[0]?.id,
+              conditionEvaluated: "Propagated upstream minV through pass-through nodes vs consumer minV.",
+              correctiveAction: "Ensure battery cutoff stays above load minimum or add a buck-boost regulator.",
+              provenance: ifaceInEnv.provenance,
+            });
+          }
         }
       }
     }
@@ -741,35 +822,43 @@ export function analyzePowerDistribution(params: {
       primaryOutIf?.currentSpec?.peakOrStallA ??
       driverContA;
 
-    const drvInEnv = inputEnvelopeByPartId.get(drvPartId);
-    const drvInIface = drvSpec.interfaces.find((i) => i.role === "power-input");
-    const drvInMinV =
-      drvDomain?.inputVoltageRangeV?.minV ?? drvInIface?.voltageSpec?.minV;
-    const drvInMaxV =
-      drvDomain?.inputVoltageRangeV?.maxV ?? drvInIface?.voltageSpec?.maxV;
-    if (drvInEnv) {
+    const drvPowerInputs = drvSpec.interfaces.filter((i) => i.role === "power-input");
+    const drvMotorInputs = resolveMotorSupplyInputInterfaces(drvSpec);
+    const drvMotorInputSet = new Set(drvMotorInputs.map((i) => i.interfaceId));
+    const multiDrvIn = drvPowerInputs.length > 1;
+    for (const drvInIface of drvPowerInputs) {
+      const drvInEnv = inputEnvelopeByKey.get(`${drvPartId}:${drvInIface.interfaceId}`);
+      if (!drvInEnv) continue;
+      const isMotorSupply = drvMotorInputSet.has(drvInIface.interfaceId);
+      const drvInMinV =
+        drvInIface.voltageSpec?.minV ??
+        (isMotorSupply ? drvDomain?.inputVoltageRangeV?.minV : undefined);
+      const drvInMaxV =
+        drvInIface.voltageSpec?.maxV ??
+        (isMotorSupply ? drvDomain?.inputVoltageRangeV?.maxV : undefined);
+      const idSuffix = multiDrvIn ? `-${drvInIface.interfaceId}` : "";
       if (drvInMaxV !== undefined && drvInEnv.maxV > drvInMaxV + 0.05) {
         pushDiag({
-          id: `pwr-chain-esc-ov-${drvPartId}`,
+          id: `pwr-chain-esc-ov-${drvPartId}${idSuffix}`,
           severity: "error",
           code: "voltage-mismatch",
           title: `Supply voltage exceeds ${drvPart.name} rating`,
-          reason: `Upstream supply reaches ${drvInEnv.maxV.toFixed(1)}V, above ${drvPart.name} input ceiling (${drvInMaxV.toFixed(1)}V).`,
+          reason: `Upstream supply reaches ${drvInEnv.maxV.toFixed(1)}V, above ${drvPart.name} (${drvInIface.name}) input ceiling (${drvInMaxV.toFixed(1)}V).`,
           partId: drvPartId,
-          interfaceId: drvInIface?.interfaceId,
+          interfaceId: drvInIface.interfaceId,
           conditionEvaluated: "Validated Battery -> ESC voltage rating compatibility.",
           correctiveAction: `Use a lower-voltage battery or higher-voltage motor controller/ESC.`,
           provenance: drvSpec.provenance,
         });
       } else if (drvInMinV !== undefined && drvInEnv.maxV < drvInMinV - 0.05) {
         pushDiag({
-          id: `pwr-chain-esc-uv-${drvPartId}`,
+          id: `pwr-chain-esc-uv-${drvPartId}${idSuffix}`,
           severity: "warning",
           code: "voltage-mismatch",
           title: `Supply voltage below ${drvPart.name} minimum`,
-          reason: `Upstream supply (${drvInEnv.maxV.toFixed(1)}V) is below ${drvPart.name} minimum operating voltage (${drvInMinV.toFixed(1)}V); supply >= ${drvInMinV.toFixed(1)}V required.`,
+          reason: `Upstream supply (${drvInEnv.maxV.toFixed(1)}V) is below ${drvPart.name} (${drvInIface.name}) minimum operating voltage (${drvInMinV.toFixed(1)}V); supply >= ${drvInMinV.toFixed(1)}V required.`,
           partId: drvPartId,
-          interfaceId: drvInIface?.interfaceId,
+          interfaceId: drvInIface.interfaceId,
           conditionEvaluated: "Validated Battery -> ESC minimum operating voltage.",
           correctiveAction: `Provide a supply >= ${drvInMinV.toFixed(1)}V (higher cell-count battery or boost converter).`,
           provenance: drvSpec.provenance,
@@ -1108,11 +1197,18 @@ export function analyzePowerDistribution(params: {
           ? "pass-through-branch"
           : "regulated-rail";
 
-    const hasRailErr = diagnostics.some(
-      (d) =>
-        d.severity === "error" &&
-        (d.partId === sourcePartId || agg.consumerPartIds.includes(d.partId ?? ""))
+    const hasExternalRailErr = Boolean(
+      externalErrorFaults?.some(
+        (f) => f.partId === sourcePartId || agg.consumerPartIds.includes(f.partId)
+      )
     );
+    const hasRailErr =
+      hasExternalRailErr ||
+      diagnostics.some(
+        (d) =>
+          d.severity === "error" &&
+          (d.partId === sourcePartId || agg.consumerPartIds.includes(d.partId ?? ""))
+      );
     const hasRailWarn = railOverload || !agg.groundVerified || !env;
 
     rails.push({

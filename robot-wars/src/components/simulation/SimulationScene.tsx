@@ -155,7 +155,13 @@ export default function SimulationScene({
     const didReset = currentSteps === 0 && lastStepCountRef.current > 0;
     lastStepCountRef.current = currentSteps;
 
-    syncVisualPose(postStatus === "running" ? clampedDelta : 0, didReset);
+    const ctrlState = world.getControlState();
+    const isProgramPaused =
+      ctrlState.controlSource !== "manual" && ctrlState.programStatus === "paused";
+    syncVisualPose(
+      postStatus === "running" && !isProgramPaused ? clampedDelta : 0,
+      didReset
+    );
 
     const frameSnap = world.getLatestFrameSnapshot();
     latestSnapshotRef.current = frameSnap;
@@ -164,7 +170,6 @@ export default function SimulationScene({
     const collision = frameSnap.telemetry.collision;
     const collisionKey = collision.collidedBarrierIds.join("|");
     const collisionChanged = collisionKey !== lastCollisionKeyRef.current;
-    const ctrlState = world.getControlState();
     const nextActiveInstr = ctrlState.executionTrace?.activeInstructionId ?? null;
     const programStateChanged =
       ctrlState.programStatus !== lastProgramStatusRef.current ||

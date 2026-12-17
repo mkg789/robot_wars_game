@@ -109,7 +109,7 @@ export function classifyProgramValidationIssue(
         "Add instructions inside the repeat loop or remove the empty loop.",
     };
   }
-  if (msg.includes("Repeat count should be between 1 and 50")) {
+  if (msg.includes("Repeat count")) {
     return {
       code: "program-repeat-count-range",
       category: "Control Flow",

@@ -16,6 +16,7 @@ import {
   hasProjectAutosave,
   loadProjectAutosave,
   readProjectFileText,
+  rehydrateMeshAssetsFromIndexedDb,
   saveProjectAutosave,
   shouldPersistProjectAutosave,
 } from "./features/persistence/logic/projectStorage";
@@ -356,6 +357,19 @@ function App() {
     }
     store.loadProjectState(autosaved);
     applyLoadResult(autosaved, "browser autosave");
+    if (autosaved.orphanedAssetIds.length > 0) {
+      void rehydrateMeshAssetsFromIndexedDb(autosaved.orphanedAssetIds).then(
+        (restored) => {
+          if (restored.length > 0) {
+            store.clearProjectLoadWarnings();
+            setProjectNotice({
+              tone: "info",
+              text: `Loaded "${autosaved.project?.metadata.name ?? "autosaved project"}" and rehydrated ${restored.length} STL asset(s) from browser cache.`,
+            });
+          }
+        }
+      );
+    }
   };
 
   const performResetBuild = () => {
@@ -600,6 +614,7 @@ function App() {
             onTogglePartVisibility={store.togglePartVisibility}
             onDeletePart={handleRequestDeletePart}
             onSelectFoundationModel={store.selectFoundationModel}
+            onUpdateFoundationDimensions={store.updateFoundationDimensions}
             onConfigureProcedural={store.configureProceduralFoundation}
             onResetProcedural={store.resetProceduralFoundation}
             onImportFoundationStl={store.importFoundationStl}
@@ -738,6 +753,7 @@ function App() {
                     diagnostics={derived.selectedPartDiagnostics}
                     onPreviewTransform={store.previewPartTransform}
                     onApplyTransform={store.updatePartTransform}
+                    onUpdateFoundationDimensions={store.updateFoundationDimensions}
                     onReplaceStructuralPart={store.replaceStructuralPart}
                     onDuplicatePart={store.duplicatePart}
                     onAttachPart={store.attachPart}

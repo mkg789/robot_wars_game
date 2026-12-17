@@ -19,6 +19,11 @@ import {
 describe("3D Mouse-Driven Motor Placement", () => {
   beforeEach(() => {
     useRobotStore.getState().startNewBuild();
+    useRobotStore.getState().updateFoundationDimensions({
+      length: 2.0,
+      width: 1.5,
+      height: 0.35,
+    });
     useRobotStore.getState().confirmFoundation();
   });
 

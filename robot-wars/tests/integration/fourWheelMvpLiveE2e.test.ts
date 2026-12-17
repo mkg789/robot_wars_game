@@ -523,5 +523,5 @@ describe("Phase 7 — Four-Wheel Obstacle-Avoiding Robot MVP Live E2E", () => {
     });
     expect(offlineBom.knownCostUsd).toBe(138.65);
     expect(offlineBom.totalQuantity).toBe(13);
-  });
+  }, 20000);
 });

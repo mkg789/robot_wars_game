@@ -1083,20 +1083,34 @@ export default function ArenaEnvironmentMesh({
     ledStripMaterial.emissive.copy(ledColorTarget);
   });
 
+  const activeEnvResourcesRef = useRef<{
+    disposables: Array<Texture | null | undefined>;
+    ledStripMaterial: MeshStandardMaterial;
+  } | null>(null);
+
   useEffect(() => {
-    const disposables: Array<Texture | null | undefined> = [
-      floorTextures?.map,
-      floorTextures?.roughnessMap,
-      apronTextures?.map,
-      apronTextures?.roughnessMap,
-      hazardTexX,
-      hazardTexZ,
-    ];
+    const bundle = {
+      disposables: [
+        floorTextures?.map,
+        floorTextures?.roughnessMap,
+        apronTextures?.map,
+        apronTextures?.roughnessMap,
+        hazardTexX,
+        hazardTexZ,
+      ],
+      ledStripMaterial,
+    };
+    activeEnvResourcesRef.current = bundle;
     return () => {
-      for (const tex of disposables) {
-        tex?.dispose();
-      }
-      ledStripMaterial.dispose();
+      activeEnvResourcesRef.current = null;
+      Promise.resolve().then(() => {
+        if (activeEnvResourcesRef.current !== bundle) {
+          for (const tex of bundle.disposables) {
+            tex?.dispose();
+          }
+          bundle.ledStripMaterial.dispose();
+        }
+      });
     };
   }, [floorTextures, apronTextures, hazardTexX, hazardTexZ, ledStripMaterial]);
 

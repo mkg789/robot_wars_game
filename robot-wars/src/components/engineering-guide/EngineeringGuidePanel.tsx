@@ -14,6 +14,7 @@ import {
   type EngineeringGuideFilter,
   type EngineeringGuideReport,
 } from "../../features/engineering-guide/engineeringGuideApi";
+import { EngineeringActionPreviewCard } from "./EngineeringActionPreviewCard";
 import { EngineeringGuideFindingCard } from "./EngineeringGuideFindingCard";
 
 export interface EngineeringGuidePanelProps {
@@ -115,6 +116,10 @@ export function EngineeringGuidePanel({
   const visibleFindings = report
     ? filterEngineeringFindings(report.findings, activeFilter)
     : [];
+  const proposalInVisibleList = Boolean(
+    activeProposal &&
+      visibleFindings.some((finding) => finding.id === activeProposal.findingId)
+  );
 
   return (
     <div className="eng-guide-panel" data-testid="engineering-guide-panel">
@@ -173,9 +178,11 @@ export function EngineeringGuidePanel({
             <strong>
               {lastActionResult.status === "applied"
                 ? "Applied Successfully"
-                : lastActionResult.status === "apply-failed"
-                  ? "Failed Application"
-                  : "Failed Validation"}
+                : lastActionResult.status === "stale"
+                  ? "Stale Proposal"
+                  : lastActionResult.status === "apply-failed"
+                    ? "Failed Application"
+                    : "Failed Validation"}
             </strong>
             {onDismissActionResult && (
               <button
@@ -202,6 +209,15 @@ export function EngineeringGuidePanel({
             </small>
           )}
         </div>
+      )}
+
+      {activeProposal && !proposalInVisibleList && (
+        <EngineeringActionPreviewCard
+          proposal={activeProposal}
+          isStale={isActiveProposalStale}
+          onApprove={() => onApproveAction?.()}
+          onCancel={() => onCancelAction?.()}
+        />
       )}
 
       <div

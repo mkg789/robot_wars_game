@@ -343,14 +343,38 @@ export default function ElectricalWorkspaceView({
     };
   });
 
-  // Sanitize draft endpoints if a referenced part was deleted
+  // Sanitize draft endpoints if a referenced part, interface, or pin was deleted/replaced
   const effectiveDraft = useMemo<WiringDraftState>(() => {
-    const hasSource =
-      Boolean(draft.sourcePartId) &&
-      electricalSpecsByPartId.has(draft.sourcePartId);
-    const hasTarget =
-      Boolean(draft.targetPartId) &&
-      electricalSpecsByPartId.has(draft.targetPartId);
+    const isEndpointValid = (
+      partId: string,
+      interfaceId: string,
+      pinId: string
+    ): boolean => {
+      if (!partId) return false;
+      const spec = electricalSpecsByPartId.get(partId);
+      if (!spec) return false;
+      if (
+        interfaceId &&
+        !spec.interfaces.some((iface) => iface.interfaceId === interfaceId)
+      ) {
+        return false;
+      }
+      if (pinId && !spec.pins.some((pin) => pin.pinId === pinId)) {
+        return false;
+      }
+      return true;
+    };
+
+    const hasSource = isEndpointValid(
+      draft.sourcePartId,
+      draft.sourceInterfaceId,
+      draft.sourcePinId
+    );
+    const hasTarget = isEndpointValid(
+      draft.targetPartId,
+      draft.targetInterfaceId,
+      draft.targetPinId
+    );
     if (
       (hasSource || !draft.sourcePartId) &&
       (hasTarget || !draft.targetPartId)
@@ -368,13 +392,25 @@ export default function ElectricalWorkspaceView({
     };
   }, [draft, electricalSpecsByPartId]);
 
-  const effectiveDraftSourcePort = useMemo(
-    () =>
-      draftSourcePort && electricalSpecsByPartId.has(draftSourcePort.partId)
-        ? draftSourcePort
-        : null,
-    [draftSourcePort, electricalSpecsByPartId]
-  );
+  const effectiveDraftSourcePort = useMemo(() => {
+    if (!draftSourcePort) return null;
+    const spec = electricalSpecsByPartId.get(draftSourcePort.partId);
+    if (!spec) return null;
+    if (
+      !spec.interfaces.some(
+        (iface) => iface.interfaceId === draftSourcePort.interfaceId
+      )
+    ) {
+      return null;
+    }
+    if (
+      draftSourcePort.pinId &&
+      !spec.pins.some((pin) => pin.pinId === draftSourcePort.pinId)
+    ) {
+      return null;
+    }
+    return draftSourcePort;
+  }, [draftSourcePort, electricalSpecsByPartId]);
 
   const electricalReport = validationReport.electricalReport ?? {
     isValid: true,
@@ -409,8 +445,8 @@ export default function ElectricalWorkspaceView({
         port.interfaceId
       );
       setDraft((prev) => ({
-        ...effectiveDraft,
         ...prev,
+        ...effectiveDraft,
         sourcePartId: port.partId,
         sourceInterfaceId: port.interfaceId,
         sourcePinId: port.pinId ?? "",
@@ -441,8 +477,8 @@ export default function ElectricalWorkspaceView({
     );
 
     setDraft((prev) => ({
-      ...effectiveDraft,
       ...prev,
+      ...effectiveDraft,
       sourcePartId: effectiveDraftSourcePort.partId,
       sourceInterfaceId: effectiveDraftSourcePort.interfaceId,
       sourcePinId: effectiveDraftSourcePort.pinId ?? "",
@@ -598,7 +634,7 @@ export default function ElectricalWorkspaceView({
               selectedConnectionId={selectedElectricalConnectionId}
               draft={effectiveDraft}
               onDraftChange={(patch) =>
-                setDraft((prev) => ({ ...effectiveDraft, ...prev, ...patch }))
+                setDraft((prev) => ({ ...prev, ...effectiveDraft, ...patch }))
               }
               onCreateConnection={onCreateConnection}
               onUpdateConnection={onUpdateConnection}

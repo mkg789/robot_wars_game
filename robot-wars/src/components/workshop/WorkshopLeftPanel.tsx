@@ -82,6 +82,11 @@ export interface WorkshopLeftPanelProps {
   readonly onTogglePartVisibility: (partId: string) => void;
   readonly onDeletePart: (partId: string) => void;
   readonly onSelectFoundationModel: (modelId: FoundationModelId) => void;
+  readonly onUpdateFoundationDimensions?: (dimensions: {
+    length?: number;
+    width?: number;
+    height?: number;
+  }) => void;
   readonly onConfigureProcedural: (
     patch: Partial<ProceduralFoundationConfig> & {
       architecture?: ProceduralFoundationArchitectureId;
@@ -212,6 +217,7 @@ export function WorkshopLeftPanel({
   onTogglePartVisibility,
   onDeletePart,
   onSelectFoundationModel,
+  onUpdateFoundationDimensions,
   onConfigureProcedural,
   onResetProcedural,
   onImportFoundationStl,
@@ -822,6 +828,7 @@ export function WorkshopLeftPanel({
               <FoundationStagePanel
                 foundation={foundation}
                 onSelectFoundationModel={onSelectFoundationModel}
+                onUpdateFoundationDimensions={onUpdateFoundationDimensions}
                 onConfigureProcedural={onConfigureProcedural}
                 onResetProcedural={onResetProcedural}
                 onImportFoundationStl={onImportFoundationStl}

@@ -214,16 +214,43 @@ export default function SimulationTelemetryOverlays({
     }
   }, [zeroMatrix]);
 
+  const activeOverlayRef = useRef<{
+    unitBeamGeo: CylinderGeometry;
+    skidGeo: BufferGeometry;
+    sparkGeo: BufferGeometry;
+    actualTrailGeo: BufferGeometry;
+    actualTrailLine: ThreeLine;
+    plannedPathGeo: BufferGeometry;
+    plannedPathLine: ThreeLine;
+    waypointRingGeo: BufferGeometry;
+  } | null>(null);
+
   useEffect(() => {
+    const bundle = {
+      unitBeamGeo,
+      skidGeo,
+      sparkGeo,
+      actualTrailGeo,
+      actualTrailLine,
+      plannedPathGeo,
+      plannedPathLine,
+      waypointRingGeo,
+    };
+    activeOverlayRef.current = bundle;
     return () => {
-      unitBeamGeo.dispose();
-      skidGeo.dispose();
-      sparkGeo.dispose();
-      actualTrailGeo.dispose();
-      (actualTrailLine.material as LineBasicMaterial).dispose();
-      plannedPathGeo.dispose();
-      (plannedPathLine.material as LineBasicMaterial).dispose();
-      waypointRingGeo.dispose();
+      activeOverlayRef.current = null;
+      Promise.resolve().then(() => {
+        if (activeOverlayRef.current !== bundle) {
+          unitBeamGeo.dispose();
+          skidGeo.dispose();
+          sparkGeo.dispose();
+          actualTrailGeo.dispose();
+          (actualTrailLine.material as LineBasicMaterial).dispose();
+          plannedPathGeo.dispose();
+          (plannedPathLine.material as LineBasicMaterial).dispose();
+          waypointRingGeo.dispose();
+        }
+      });
     };
   }, [
     unitBeamGeo,

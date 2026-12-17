@@ -208,7 +208,7 @@ export function assembleConfiguredRobotFixture(options?: {
     ? useRobotStore
         .getState()
         .installElectricalCatalogueItem("elec-hcsr04-ultrasonic", {
-          position: [0.35, 0.14, 0],
+          position: [0.1, 0.07, 0],
         }) ?? undefined
     : undefined;
 

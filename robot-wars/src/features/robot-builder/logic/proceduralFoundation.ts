@@ -43,7 +43,7 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
     icon: "▢",
     description:
       "Modular front, rear, left, and right structural rails bridged by configurable crossmembers.",
-    defaultDimensions: { length: 1.8, width: 1.4, height: 0.14, thickness: 0.02 },
+    defaultDimensions: { length: 0.25, width: 0.20, height: 0.06, thickness: 0.008 },
   },
   {
     id: "t-slot-frame",
@@ -52,7 +52,7 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
     icon: "⊞",
     description:
       "Simplified extruded T-slot rails with crossmembers, corner brackets, and linear slot channels.",
-    defaultDimensions: { length: 1.9, width: 1.45, height: 0.12, thickness: 0.02 },
+    defaultDimensions: { length: 0.28, width: 0.22, height: 0.06, thickness: 0.008 },
   },
   {
     id: "patterned-frame",
@@ -61,7 +61,7 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
     icon: "⸬",
     description:
       "Standardized perforated robotics channels with configurable pitch pattern and joining plates.",
-    defaultDimensions: { length: 1.8, width: 1.4, height: 0.12, thickness: 0.02 },
+    defaultDimensions: { length: 0.25, width: 0.20, height: 0.05, thickness: 0.008 },
   },
   {
     id: "flat-plate",
@@ -70,7 +70,7 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
     icon: "▬",
     description:
       "CNC-cut structural base plate with optional weight cutouts, under-ribs, and configurable hole grid.",
-    defaultDimensions: { length: 1.6, width: 1.3, height: 0.08, thickness: 0.03 },
+    defaultDimensions: { length: 0.20, width: 0.15, height: 0.025, thickness: 0.008 },
   },
   {
     id: "sheet-metal-tray",
@@ -79,7 +79,7 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
     icon: "⊔",
     description:
       "Folded sheet base pan with configurable upright edge flanges, deck thickness, and mounting grid.",
-    defaultDimensions: { length: 1.7, width: 1.35, height: 0.18, thickness: 0.015 },
+    defaultDimensions: { length: 0.25, width: 0.20, height: 0.06, thickness: 0.006 },
   },
   {
     id: "hybrid",
@@ -88,7 +88,7 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
     icon: "⊟",
     description:
       "Combined perimeter rails, internal crossmembers, mounting deck plate, brackets, and structural ribs.",
-    defaultDimensions: { length: 2.0, width: 1.5, height: 0.18, thickness: 0.025 },
+    defaultDimensions: { length: 0.35, width: 0.28, height: 0.08, thickness: 0.01 },
   },
 ];
 
@@ -139,7 +139,7 @@ export function createDefaultProceduralFoundationConfig(
       rear: architecture === "sheet-metal-tray",
       left: architecture === "sheet-metal-tray",
       right: architecture === "sheet-metal-tray",
-      heightM: Math.max(0.06, Math.min(height, 0.16)),
+      heightM: Math.max(0.02, Math.min(height, 0.16)),
       thicknessM: Math.min(0.03, Math.max(0.008, thickness)),
     },
     cutoutStyle: architecture === "flat-plate" ? "weight-relief" : "none",
@@ -180,11 +180,11 @@ export function validateProceduralFoundationConfig(
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  if (!Number.isFinite(cfg.length) || cfg.length < 0.15 || cfg.length > 6) {
-    errors.push(`Foundation length (${cfg.length} m) must be between 0.15 m and 6.0 m.`);
+  if (!Number.isFinite(cfg.length) || cfg.length < 0.08 || cfg.length > 6) {
+    errors.push(`Foundation length (${cfg.length} m) must be between 0.08 m and 6.0 m.`);
   }
-  if (!Number.isFinite(cfg.width) || cfg.width < 0.14 || cfg.width > 5) {
-    errors.push(`Foundation width (${cfg.width} m) must be between 0.14 m and 5.0 m.`);
+  if (!Number.isFinite(cfg.width) || cfg.width < 0.08 || cfg.width > 5) {
+    errors.push(`Foundation width (${cfg.width} m) must be between 0.08 m and 5.0 m.`);
   }
   if (!Number.isFinite(cfg.height) || cfg.height < 0.02 || cfg.height > 1.5) {
     errors.push(`Foundation envelope height (${cfg.height} m) must be between 0.02 m and 1.5 m.`);
@@ -208,10 +208,10 @@ export function validateProceduralFoundationConfig(
     cfg.architecture === "patterned-frame" ||
     cfg.architecture === "hybrid"
   ) {
-    if (!Number.isFinite(cfg.railWidth) || cfg.railWidth <= 0.015 || cfg.railWidth * 2.2 >= Math.min(cfg.length, cfg.width)) {
+    if (!Number.isFinite(cfg.railWidth) || cfg.railWidth <= 0.008 || cfg.railWidth * 2.2 >= Math.min(cfg.length, cfg.width)) {
       errors.push("Perimeter rail width is invalid or consumes the entire interior bay.");
     }
-    if (!Number.isFinite(cfg.railHeight) || cfg.railHeight <= 0.015 || cfg.railHeight > cfg.height * 1.25) {
+    if (!Number.isFinite(cfg.railHeight) || cfg.railHeight <= 0.008 || cfg.railHeight > cfg.height * 1.25) {
       errors.push("Rail profile height is invalid or exceeds foundation envelope height.");
     }
     const enabledRails = [
@@ -441,7 +441,7 @@ export function generateProceduralFoundationAssembly(
       });
     }
 
-    const endRailSpanZ = Math.max(0.2, width - (cfg.includeLeftRail && cfg.includeRightRail ? railW * 2 : 0));
+    const endRailSpanZ = Math.max(0.02, width - (cfg.includeLeftRail && cfg.includeRightRail ? railW * 2 : 0));
     if (cfg.includeFrontRail) {
       pushMember({
         id: "foundation-member-front-rail",
@@ -475,11 +475,11 @@ export function generateProceduralFoundationAssembly(
   }
 
   // Crossmembers evenly spaced along X inside perimeter rails
-  const crossSpanZ = Math.max(0.2, width - railW * 2);
+  const crossSpanZ = Math.max(0.02, width - railW * 2);
   const crossCount = Math.max(0, Math.min(8, Math.round(cfg.crossmemberCount)));
   const crossH = Math.min(height, cfg.crossmemberHeight);
   const crossRelY = -height * 0.5 + crossH * 0.5;
-  const usableSpanX = Math.max(0.2, length - railW * 4);
+  const usableSpanX = Math.max(0.02, length - railW * 4);
   for (let i = 0; i < crossCount; i++) {
     const t = crossCount === 1 ? 0 : (i / (crossCount - 1)) * 2 - 1;
     const xPos = crossCount === 1 ? 0 : t * (usableSpanX * 0.36);
@@ -589,7 +589,7 @@ export function generateProceduralFoundationAssembly(
         visualShape: "adjustable-bar",
         color: "#6b7280",
         relPos: [halfL - ft * 0.5, fRelY, 0],
-        size: [ft, fH, Math.max(0.1, width - ft * 2)],
+        size: [ft, fH, Math.max(0.02, width - ft * 2)],
         mountPointId: "foundation-top-front",
         category: "plate",
         extrusionAxis: "z",
@@ -605,7 +605,7 @@ export function generateProceduralFoundationAssembly(
         visualShape: "adjustable-bar",
         color: "#6b7280",
         relPos: [-(halfL - ft * 0.5), fRelY, 0],
-        size: [ft, fH, Math.max(0.1, width - ft * 2)],
+        size: [ft, fH, Math.max(0.02, width - ft * 2)],
         mountPointId: "foundation-top-rear",
         category: "plate",
         extrusionAxis: "z",
@@ -616,7 +616,11 @@ export function generateProceduralFoundationAssembly(
 
   // Optional corner gusset brackets / joining plates
   if (cfg.includeCornerBrackets && cfg.architecture !== "flat-plate" && cfg.architecture !== "sheet-metal-tray") {
-    const bSize: [number, number, number] = [0.14, Math.min(railH, 0.12), 0.12];
+    const bSize: [number, number, number] = [
+      Math.min(0.14, Math.max(0.016, length * 0.14)),
+      Math.min(railH, 0.12),
+      Math.min(0.12, Math.max(0.016, width * 0.14)),
+    ];
     const bx = halfL - railW - bSize[0] * 0.45;
     const bz = halfW - railW - bSize[2] * 0.45;
     const corners: Array<[string, string, number, number]> = [
@@ -643,7 +647,11 @@ export function generateProceduralFoundationAssembly(
   }
 
   if (cfg.includeJoiningPlates && (cfg.architecture === "patterned-frame" || cfg.architecture === "hybrid")) {
-    const jpSize: [number, number, number] = [0.22, 0.018, 0.18];
+    const jpSize: [number, number, number] = [
+      Math.min(0.22, Math.max(0.02, length * 0.22)),
+      Math.min(0.018, Math.max(0.006, height * 0.15)),
+      Math.min(0.18, Math.max(0.02, width * 0.22)),
+    ];
     const jY = railRelY + railH * 0.5 + jpSize[1] * 0.5;
     pushMember({
       id: "foundation-member-join-front",
@@ -677,7 +685,11 @@ export function generateProceduralFoundationAssembly(
 
   // Optional longitudinal reinforcement ribs (flat-plate & hybrid)
   if (cfg.includeReinforcementRibs && (cfg.architecture === "flat-plate" || cfg.architecture === "hybrid")) {
-    const ribSize: [number, number, number] = [length * 0.78, 0.045, 0.035];
+    const ribSize: [number, number, number] = [
+      length * 0.78,
+      Math.min(0.045, Math.max(0.01, height * 0.45)),
+      Math.min(0.035, Math.max(0.01, width * 0.08)),
+    ];
     const plateH = Math.min(height, cfg.thickness);
     const deckTopRelY =
       cfg.architecture === "hybrid"

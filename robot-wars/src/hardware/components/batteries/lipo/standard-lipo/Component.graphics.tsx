@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import type { HardwareGraphicsProps } from "../../../../contracts";
+import { useDeferredResourceCleanup } from "../../../../shared/pcbMaterials";
 
 /* -------------------------------------------------------------------------- */
 /*  Label text – edit these to change what is printed on the pack              */
@@ -287,13 +288,12 @@ export function StandardLipoGraphics({
     []
   );
 
-  useEffect(
-    () => () => {
-      Object.values(materials).forEach((m) => m.dispose());
-      balanceMats.forEach((m) => m.dispose());
-    },
-    [materials, balanceMats]
-  );
+  useDeferredResourceCleanup(materials, (mats) => {
+    Object.values(mats).forEach((m) => m.dispose());
+  });
+  useDeferredResourceCleanup(balanceMats, (mats) => {
+    mats.forEach((m) => m.dispose());
+  });
 
   /* ---------------------------- Label ---------------------------- */
   const labelLength = L * 0.74;
@@ -316,13 +316,8 @@ export function StandardLipoGraphics({
       }),
     [labelTexture]
   );
-  useEffect(
-    () => () => {
-      labelTexture.dispose();
-      labelMaterial.dispose();
-    },
-    [labelTexture, labelMaterial]
-  );
+  useDeferredResourceCleanup(labelTexture, (t) => t.dispose());
+  useDeferredResourceCleanup(labelMaterial, (m) => m.dispose());
 
   /* ------------------- Leads, XT60 and JST (all exit the -X end) ------------------- */
   const build = useMemo(() => {
@@ -447,15 +442,12 @@ export function StandardLipoGraphics({
     };
   }, [L, H, W, wireRadius]);
 
-  useEffect(
-    () => () => {
-      build.redGeo.dispose();
-      build.blackGeo.dispose();
-      build.xtBody.dispose();
-      build.balanceGeos.forEach((g) => g.dispose());
-    },
-    [build]
-  );
+  useDeferredResourceCleanup(build, (b) => {
+    b.redGeo.dispose();
+    b.blackGeo.dispose();
+    b.xtBody.dispose();
+    b.balanceGeos.forEach((g) => g.dispose());
+  });
 
   const { xt, jst, faceZ, pinHalf } = build;
   const socketR = L * 0.0155;

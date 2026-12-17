@@ -2,8 +2,9 @@ import type { EngineeringActionContext } from "../types/engineeringActions.types
 
 /**
  * Computes a deterministic snapshot fingerprint over assembly geometry,
- * structural mounting connections, electrical topology, foundation, and drivetrain
- * so stale proposals created before user edits are reliably detected and rejected.
+ * structural mounting connections, electrical topology/specs, foundation, drivetrain,
+ * visual program, and arena selection so stale proposals created before user edits
+ * are reliably detected and rejected.
  */
 export function computeAssemblyActionFingerprint(
   context: EngineeringActionContext
@@ -17,15 +18,26 @@ export function computeAssemblyActionFingerprint(
       rotation: p.rotation.map((v) => Number(v.toFixed(5))),
       size: p.size.map((v) => Number(v.toFixed(5))),
       massKg: p.massKg ?? p.mass,
+      geometry: p.geometry ?? null,
+      wheelDiameter: p.wheelDiameter ?? null,
+      wheelWidth: p.wheelWidth ?? null,
+      mountingZoneId: p.mountingZoneId ?? null,
+      parentAttachmentId: p.parentAttachmentId ?? null,
+      meshAssetId: p.meshAssetId ?? null,
+      meshTransform: p.meshTransform ?? null,
+      importedEngineering: p.importedEngineering ?? null,
+      customInertiaKgM2: p.customInertiaKgM2 ?? null,
       electricalCatalogueId: p.electricalCatalogueId ?? null,
       motorCatalogueId: p.motorCatalogueId ?? null,
       wheelCatalogueId: p.wheelCatalogueId ?? null,
       batteryCatalogueId: p.batteryCatalogueId ?? null,
       controllerCatalogueId: p.controllerCatalogueId ?? null,
+      sensorCatalogueId: p.sensorCatalogueId ?? null,
       structuralCatalogueId: p.structuralCatalogueId ?? null,
       structuralCategory: p.structuralCategory ?? null,
-      electricalSpecId: p.electricalSpec?.specId ?? null,
+      electricalSpec: p.electricalSpec ?? null,
       electricalState: p.electricalState ?? null,
+      engineeringSpec: p.engineeringSpec ?? null,
     }));
 
   const connSig = [...context.connections]
@@ -37,6 +49,9 @@ export function computeAssemblyActionFingerprint(
       childId: c.childId ?? c.targetId,
       parentMountPointId: c.parentMountPointId,
       childMountPointId: c.childMountPointId,
+      relativePosition: c.relativePosition?.map((v) => Number(v.toFixed(5))) ?? null,
+      relativeRotation: c.relativeRotation?.map((v) => Number(v.toFixed(5))) ?? null,
+      wheelOffset: c.wheelOffset?.map((v) => Number(v.toFixed(5))) ?? null,
     }));
 
   const elecConnSig = [...context.electricalConnections]
@@ -50,6 +65,8 @@ export function computeAssemblyActionFingerprint(
       targetInterfaceId: c.targetInterfaceId,
       targetPinId: c.targetPinId ?? null,
       connectionType: c.connectionType,
+      signalProtocol: c.signalProtocol ?? null,
+      wireGaugeAwg: c.wireMetadata?.wireGaugeAwg ?? null,
     }));
 
   return JSON.stringify({
@@ -61,5 +78,7 @@ export function computeAssemblyActionFingerprint(
     drivetrainType: context.drivetrain?.type ?? null,
     drivetrainLeft: context.drivetrain?.left ?? null,
     drivetrainRight: context.drivetrain?.right ?? null,
+    visualProgram: context.visualProgram ?? null,
+    selectedArenaId: context.selectedArenaId ?? null,
   });
 }

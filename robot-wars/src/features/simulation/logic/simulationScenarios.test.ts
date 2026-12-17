@@ -271,7 +271,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
               isPerimeter: false,
               geometryType: "rectangle",
               // Offset in Z so only left (+1) or right (-1) edge of front face strikes
-              position: { x: 1.5, z: zOffsetSign * 0.7 },
+              position: { x: 1.5, z: zOffsetSign * (deriveRobotFootprintDimensions(config).widthM * 0.35 + 0.3) },
               sizeX: 0.6,
               sizeZ: 0.6,
             },
@@ -280,7 +280,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
 
         return runSimulationScenario({
           config,
-          initialPose: { x: 0.1, z: 0, heading: 0 },
+          initialPose: { x: 0.85, z: 0, heading: 0 },
           initialStateMutator: (s) => ({ ...s, longitudinalVelocityMps: 2.0 }),
           baseOptions: {
             arena,
@@ -328,7 +328,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
       // Shallow approach into corner under throttle
       const shallow = runSimulationScenario({
         config: robot4WD,
-        initialPose: { x: 1.5, z: 1.5, heading: Math.PI / 4 },
+        initialPose: { x: 2.2, z: 2.2, heading: Math.PI / 4 },
         baseOptions: {
           arena: cornerArena,
           collisionResponse: { restitution: 0.2, contactFrictionCoeff: 0.3 },
@@ -357,7 +357,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
       // Severe corner penetration recovery (spawned deep into corner)
       const severe = runSimulationScenario({
         config: robot4WD,
-        initialPose: { x: 2.6, z: 2.6, heading: Math.PI / 4 },
+        initialPose: { x: 2.95, z: 2.95, heading: Math.PI / 4 },
         baseOptions: {
           arena: cornerArena,
           collisionResponse: {
@@ -372,8 +372,8 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
       });
 
       // Bounded single-step correction gradually pushes robot back inside arena bounds
-      expect(severe.finalState.xMeters).toBeLessThan(2.6);
-      expect(severe.finalState.zMeters).toBeLessThan(2.6);
+      expect(severe.finalState.xMeters).toBeLessThan(2.95);
+      expect(severe.finalState.zMeters).toBeLessThan(2.95);
       expect(severe.finalState.longitudinalVelocityMps).toBe(0);
       expect(severe.finalState.lateralVelocityMps).toBe(0);
     });
@@ -483,8 +483,8 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
     const corridorArena = createRectangularArena({
       id: "corridor-arena",
       name: "Corridor Arena",
-      lengthM: 3.0,
-      widthM: 6.0,
+      lengthM: 1.4,
+      widthM: 4.0,
       wallThicknessM: 0.2,
     });
 
@@ -716,7 +716,7 @@ describe("Phase 4.1.5: Simulation Stability & Scenario Validation", () => {
       // 2. Unpowered elastic centered collision (e=1, mu=0) preserves kinetic energy; inelastic/frictional dissipates it
       const elasticRun = runSimulationScenario({
         config: robot4WD,
-        initialPose: { x: 5.2, z: 0, heading: 0 },
+        initialPose: { x: 5.5, z: 0, heading: 0 },
         initialStateMutator: (s) => ({ ...s, longitudinalVelocityMps: 2.0 }),
         baseOptions: {
           arena: arena12x12,

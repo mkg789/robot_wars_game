@@ -26,6 +26,7 @@ export interface EngineeringGuideScheduler {
     input: EngineeringGuideInput,
     options?: EngineeringGuideScheduleOptions
   ) => void;
+  cancel: () => void;
   getState: () => EngineeringGuideExecutionState;
   isDisposed: () => boolean;
   dispose: () => void;
@@ -137,6 +138,21 @@ export function createEngineeringGuideScheduler(
         timer = null;
         runAnalysis(input, requestSeq);
       }, debounceMs);
+    },
+
+    cancel() {
+      if (disposed) {
+        return;
+      }
+      clearPendingTimer();
+      latestRequestSeq += 1;
+      if (state.isAnalyzing) {
+        emit({
+          report: state.report,
+          isAnalyzing: false,
+          error: state.error,
+        });
+      }
     },
 
     getState() {

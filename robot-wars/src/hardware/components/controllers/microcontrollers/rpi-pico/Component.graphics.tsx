@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import * as THREE from "three";
 import type { HardwareGraphicsProps } from "../../../../contracts";
+import { useDeferredResourceCleanup } from "../../../../shared/pcbMaterials";
 import { rpiPicoAssetManifest } from "./assets/model";
 
 function createPicoSilkscreenTexture(): THREE.CanvasTexture | null {
@@ -349,19 +350,10 @@ export function RpiPicoGraphics({
     return geom;
   }, [usbZ, usbY, usbX]);
 
-  useEffect(() => {
-    return () => {
-      silkscreenTexture?.dispose();
-      rp2040Texture?.dispose();
-    };
-  }, [silkscreenTexture, rp2040Texture]);
-
-  useEffect(() => {
-    return () => {
-      pcbGeometry.dispose();
-      usbShellGeometry.dispose();
-    };
-  }, [pcbGeometry, usbShellGeometry]);
+  useDeferredResourceCleanup(silkscreenTexture, (t) => t?.dispose());
+  useDeferredResourceCleanup(rp2040Texture, (t) => t?.dispose());
+  useDeferredResourceCleanup(pcbGeometry, (g) => g.dispose());
+  useDeferredResourceCleanup(usbShellGeometry, (g) => g.dispose());
 
   // Mounting hole positions for gold annular rings
   const holeRadius = Math.min(boardLength, boardWidth) * 0.048;

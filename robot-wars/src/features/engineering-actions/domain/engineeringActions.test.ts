@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePartElectricalSpec } from "../../electrical/electricalApi";
-import { analyzeRobotEngineering } from "../../engineering-guide/engineeringGuideApi";
+import {
+  analyzeRobotEngineering,
+  createEngineeringGuideScheduler,
+} from "../../engineering-guide/engineeringGuideApi";
 import { motorCatalogue } from "../../robot-builder/mechanicalApi";
 import { useRobotStore } from "../../../store/robotStore";
 import { assembleConfiguredRobotFixture } from "../../../../tests/fixtures/robotFixtures";
@@ -1865,6 +1868,63 @@ describe("EA-1: Engineering Actions Foundation", () => {
         useRobotStore.getState().parts.find((p) => p.id === beamId)
           ?.structuralCatalogueId
       ).toBe("structural-rail");
+    });
+
+    it("invalidates fingerprint on electricalSpec, wireGaugeAwg, visualProgram, and arena changes and cancels guide scheduler cleanly", () => {
+      vi.useFakeTimers();
+      try {
+        const base = getStoreContext();
+        const fpBase = computeAssemblyActionFingerprint(base);
+        const fpArena = computeAssemblyActionFingerprint({
+          ...base,
+          selectedArenaId: "combat-box-1v1",
+        });
+        expect(fpArena).not.toBe(fpBase);
+
+        const fpProgram = computeAssemblyActionFingerprint({
+          ...base,
+          visualProgram: {
+            version: 1,
+            id: "changed-prog",
+            name: "Changed",
+            updatedAtIso: "2026-12-17T00:00:00.000Z",
+            instructions: [],
+          },
+        });
+        expect(fpProgram).not.toBe(fpBase);
+
+        const analyzeSpy = vi.fn(() =>
+          analyzeRobotEngineering({
+            parts: base.parts,
+            connections: base.connections,
+            electricalConnections: base.electricalConnections,
+            foundation: base.foundation,
+            drivetrain: base.drivetrain,
+            visualProgram: null,
+          })
+        );
+        const scheduler = createEngineeringGuideScheduler({
+          debounceMs: 180,
+          analyze: analyzeSpy,
+          onStateChange: () => {},
+        });
+        scheduler.schedule({
+          parts: base.parts,
+          connections: base.connections,
+          electricalConnections: base.electricalConnections,
+          foundation: base.foundation,
+          drivetrain: base.drivetrain,
+          visualProgram: null,
+        });
+        expect(scheduler.getState().isAnalyzing).toBe(true);
+        scheduler.cancel();
+        expect(scheduler.getState().isAnalyzing).toBe(false);
+        vi.advanceTimersByTime(250);
+        expect(analyzeSpy).not.toHaveBeenCalled();
+        scheduler.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

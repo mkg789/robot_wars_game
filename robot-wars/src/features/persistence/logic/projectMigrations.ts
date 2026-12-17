@@ -192,7 +192,16 @@ export function migrateProjectPayload(raw: unknown): ProjectMigrationResult {
       build.parts = build.parts.map((rawPart) => {
         if (!isPlainObject(rawPart)) return rawPart;
         const part = { ...rawPart };
-        if (typeof part.massKg !== "number" && typeof part.mass === "number") {
+        if (
+          !(
+            typeof part.massKg === "number" &&
+            Number.isFinite(part.massKg) &&
+            part.massKg >= 0
+          ) &&
+          typeof part.mass === "number" &&
+          Number.isFinite(part.mass) &&
+          part.mass >= 0
+        ) {
           part.massKg = part.mass;
         }
         delete part.mass;

@@ -135,6 +135,8 @@ export function buildUpdatedElectricalState(
       ...(diag.activeElectricalFaults ?? []),
     ])
   );
+  const nextThermalStates =
+    diag.driverThermalStates ?? prev?.driverThermalStates;
   return {
     switchStates: prev?.switchStates ?? {},
     trippedFuseIds: diag.trippedFuseIds ?? prev?.trippedFuseIds ?? [],
@@ -143,8 +145,8 @@ export function buildUpdatedElectricalState(
     isBatteryDischargeLimited: Boolean(diag.isBatteryDischargeLimited),
     activeFaults: mergedFaults,
     motorStates: diag.perMotorStates ?? prev?.motorStates ?? [],
-    ...(diag.driverThermalStates !== undefined && {
-      driverThermalStates: diag.driverThermalStates,
+    ...(nextThermalStates !== undefined && {
+      driverThermalStates: nextThermalStates,
     }),
   };
 }
@@ -195,6 +197,7 @@ export function setSimulationSwitchState(
     {
       switchStates: nextSwitchStates,
       trippedFuseIds: prevElec.trippedFuseIds,
+      driverDerateFactors: buildDriverDerateMap(prevElec.driverThermalStates),
     }
   );
   return {
@@ -239,6 +242,7 @@ export function resetSimulationFuses(
     {
       switchStates: prevElec.switchStates,
       trippedFuseIds: [],
+      driverDerateFactors: buildDriverDerateMap(prevElec.driverThermalStates),
     }
   );
   return {
@@ -468,25 +472,62 @@ export function stepSimulationFixed(
   let collisionResponse: CollisionResponseResult | undefined;
 
   if (options?.arena) {
-    const envelope = deriveRobotCollisionEnvelope(
-      config,
-      {
-        x: postDriveState.xMeters,
-        z: postDriveState.zMeters,
-        headingRadians: postDriveState.headingRadians,
-      },
-      options.robotFootprint
-    );
+    // Swept planar check prevents fast robots from tunneling past thin barriers in a single step
+    const dxStep = postDriveState.xMeters - currentState.xMeters;
+    const dzStep = postDriveState.zMeters - currentState.zMeters;
+    const stepDist = Math.hypot(dxStep, dzStep);
+    const subSteps =
+      stepDist > 0.03 ? Math.min(8, Math.ceil(stepDist / 0.03)) : 1;
 
-    const collisionQuery = detectArenaCollisions(
-      envelope,
+    let collisionState = postDriveState;
+    let collisionQuery = detectArenaCollisions(
+      deriveRobotCollisionEnvelope(
+        config,
+        {
+          x: postDriveState.xMeters,
+          z: postDriveState.zMeters,
+          headingRadians: postDriveState.headingRadians,
+        },
+        options.robotFootprint
+      ),
       options.arena,
       options.collisionDetection
     );
 
+    if (subSteps > 1) {
+      for (let s = 1; s <= subSteps; s++) {
+        const frac = s / subSteps;
+        const probeX = currentState.xMeters + dxStep * frac;
+        const probeZ = currentState.zMeters + dzStep * frac;
+        const probeEnvelope = deriveRobotCollisionEnvelope(
+          config,
+          {
+            x: probeX,
+            z: probeZ,
+            headingRadians: postDriveState.headingRadians,
+          },
+          options.robotFootprint
+        );
+        const probeQuery = detectArenaCollisions(
+          probeEnvelope,
+          options.arena,
+          options.collisionDetection
+        );
+        if (probeQuery.hasCollision) {
+          collisionState = {
+            ...postDriveState,
+            xMeters: probeX,
+            zMeters: probeZ,
+          };
+          collisionQuery = probeQuery;
+          break;
+        }
+      }
+    }
+
     collisionResponse = resolveArenaCollisions(
       config,
-      postDriveState,
+      collisionState,
       collisionQuery.collisions,
       options.collisionResponse
     );

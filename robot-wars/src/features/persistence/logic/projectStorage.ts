@@ -2,6 +2,13 @@ import type { FoundationConfig, RobotPart } from "../../robot-builder/types/robo
 import type { ElectricalConnection } from "../../electrical/types/electrical.types";
 import type { ProjectLoadResult, RobotWarsProject } from "../types/project.types";
 import { parseAndValidateRobotProject } from "./projectSerialization";
+import {
+  clearIndexedDbMeshAssets,
+  rehydrateMeshAssetsFromIndexedDb,
+  saveMeshAssetsToIndexedDb,
+} from "./stlIndexedDbCache";
+
+export { rehydrateMeshAssetsFromIndexedDb };
 
 const PROJECT_AUTOSAVE_KEY = "robot-wars.project-autosave.v1";
 const memoryFallback = new Map<string, string>();
@@ -83,6 +90,9 @@ export function saveProjectAutosave(project: RobotWarsProject): AutosaveWriteRes
   saveSeqCounter += 1;
   memoryFallback.set(PROJECT_AUTOSAVE_KEY, serialized);
   memoryUpdatedAtSeq = saveSeqCounter;
+  if (project.assets.length > 0) {
+    void saveMeshAssetsToIndexedDb(project.assets);
+  }
 
   if (typeof window !== "undefined" && window.localStorage) {
     try {
@@ -172,6 +182,7 @@ export function clearProjectAutosave(): void {
   memoryFallback.delete(PROJECT_AUTOSAVE_KEY);
   memoryUpdatedAtSeq = 0;
   localStorageUpdatedAtSeq = 0;
+  void clearIndexedDbMeshAssets();
   try {
     if (typeof window !== "undefined" && window.localStorage) {
       window.localStorage.removeItem(PROJECT_AUTOSAVE_KEY);

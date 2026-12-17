@@ -53,7 +53,7 @@ function buildRoboticsWorld(options?: {
     ultrasonicId = useRobotStore
       .getState()
       .installElectricalCatalogueItem("elec-hcsr04-ultrasonic", {
-        position: [1.28, 0.15, 0],
+        position: [0.125, 0.07, 0],
       });
   }
 
@@ -611,8 +611,8 @@ describe("Phase 9.7: Robotics Algorithms in Visual Programming & Telemetry", () 
       };
     };
 
-    const fast = runAtFrameRate(1 / 60, 170);
-    const coarse = runAtFrameRate(1 / 30, 85);
+    const fast = runAtFrameRate(1 / 60, 120);
+    const coarse = runAtFrameRate(1 / 30, 60);
     expect(fast.pose).toEqual(coarse.pose);
     expect(fast.odo.pose).toEqual(coarse.odo.pose);
     expect(fast.ctrl.navigation?.stepCount).toBe(coarse.ctrl.navigation?.stepCount);

@@ -122,7 +122,11 @@ export function useEngineeringGuide(
 
   useEffect(() => {
     const scheduler = schedulerRef.current;
-    if (!scheduler || !enabled) {
+    if (!scheduler) {
+      return;
+    }
+    if (!enabled) {
+      scheduler.cancel();
       return;
     }
 

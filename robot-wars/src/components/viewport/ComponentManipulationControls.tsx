@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type ThreeEvent } from "@react-three/fiber";
 import {
   CylinderGeometry,
@@ -131,13 +131,20 @@ export default function ComponentManipulationControls({
     };
   }, []);
 
+  const activeResourcesRef = useRef<typeof sharedResources | null>(null);
   useEffect(() => {
+    activeResourcesRef.current = sharedResources;
     return () => {
-      sharedResources.unitSphere.dispose();
-      sharedResources.unitTetherCylinder.dispose();
-      sharedResources.snapIdleMat.dispose();
-      sharedResources.snapActiveMat.dispose();
-      sharedResources.hitRingMat.dispose();
+      activeResourcesRef.current = null;
+      Promise.resolve().then(() => {
+        if (activeResourcesRef.current !== sharedResources) {
+          sharedResources.unitSphere.dispose();
+          sharedResources.unitTetherCylinder.dispose();
+          sharedResources.snapIdleMat.dispose();
+          sharedResources.snapActiveMat.dispose();
+          sharedResources.hitRingMat.dispose();
+        }
+      });
     };
   }, [sharedResources]);
 

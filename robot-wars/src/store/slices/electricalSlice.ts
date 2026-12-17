@@ -2,6 +2,12 @@ import type {
   RobotPart,
   ComponentType,
 } from "../../features/robot-builder/mechanicalApi";
+import {
+  reanchorMountedChildrenOnParentResize,
+  sanitizeAssemblyGraph,
+  syncAssemblyTransforms,
+} from "../../features/robot-builder/mechanicalApi";
+import { clearCategorySpecificPartFields } from "../../features/robot-builder/logic/assemblyGraphSanitizer";
 import { getFoundationTopSurfaceWorldY } from "../../features/robot-builder/logic/geometryAdapters";
 import {
   getElectricalCatalogueItem,
@@ -81,12 +87,13 @@ export function createElectricalSlice(
       set((state) => {
         const next = state.electricalConnections.filter((c) => c.id !== connectionId);
         if (next.length === state.electricalConnections.length) return state;
+        const clearedSelectedConn = state.selectedElectricalConnectionId === connectionId;
         return {
           electricalConnections: next,
-          selectedElectricalConnectionId:
-            state.selectedElectricalConnectionId === connectionId
-              ? null
-              : state.selectedElectricalConnectionId,
+          selectedElectricalConnectionId: clearedSelectedConn
+            ? null
+            : state.selectedElectricalConnectionId,
+          ...(clearedSelectedConn ? { selectedElectricalPinId: null } : {}),
         };
       });
     },
@@ -512,14 +519,14 @@ export function createElectricalSlice(
 
         const nextParts = state.parts.map((part) =>
           part.id === partId
-            ? {
+            ? snapshotRemotePartMetadata(item.id, {
                 ...part,
+                ...clearCategorySpecificPartFields(),
+                pricing: undefined,
+                engineeringSpec: undefined,
                 name: item.name,
                 type: item.partType,
                 electricalCatalogueId: item.id,
-                batteryCatalogueId: undefined,
-                controllerCatalogueId: undefined,
-                motorCatalogueId: undefined,
                 size: [
                   item.dimensions.length,
                   item.dimensions.height,
@@ -535,7 +542,7 @@ export function createElectricalSlice(
                   width: item.dimensions.width,
                 },
                 electricalSpec: newSpec,
-              }
+              })
             : part
         );
 
@@ -569,14 +576,34 @@ export function createElectricalSlice(
           });
         }
 
-        return {
+        const reanchoredConnections = reanchorMountedChildrenOnParentResize({
+          prevParts: state.parts,
+          nextParts,
+          connections: state.connections,
+          resizedPartIds: [partId],
+          foundation: state.foundation,
+        });
+        const sanitized = sanitizeAssemblyGraph({
           parts: nextParts,
+          connections: reanchoredConnections,
           electricalConnections: nextElectricalConnections,
+          foundation: state.foundation,
+          foundationId: state.foundationId,
+          drivetrain: state.drivetrain,
+          hiddenPartIds: state.hiddenPartIds,
+          selectedId: state.selectedId,
+          selectedWheelMotorId: state.selectedWheelMotorId,
           selectedElectricalConnectionId: nextElectricalConnections.some(
             (c) => c.id === state.selectedElectricalConnectionId
           )
             ? state.selectedElectricalConnectionId
             : null,
+          selectedElectricalPinId: null,
+        });
+
+        return {
+          ...sanitized,
+          parts: syncAssemblyTransforms(sanitized.parts, sanitized.connections),
           selectedElectricalPinId: null,
           lastReplacementWarning:
             prunedCount > 0
@@ -608,14 +635,14 @@ export function createElectricalSlice(
           };
           nextParts = state.parts.map((part) =>
             part.id === partId
-              ? {
+              ? snapshotRemotePartMetadata(item.id, {
                   ...part,
+                  ...clearCategorySpecificPartFields(),
+                  pricing: undefined,
+                  engineeringSpec: undefined,
                   name: item.name,
                   type: item.partType,
                   electricalCatalogueId: item.id,
-                  batteryCatalogueId: undefined,
-                  controllerCatalogueId: undefined,
-                  motorCatalogueId: undefined,
                   size: [
                     item.dimensions.length,
                     item.dimensions.height,
@@ -631,7 +658,7 @@ export function createElectricalSlice(
                     width: item.dimensions.width,
                   },
                   electricalSpec: newSpec,
-                }
+                })
               : part
           );
         }
@@ -672,15 +699,37 @@ export function createElectricalSlice(
           });
         }
 
-        applied = true;
-        return {
+        const reanchoredConnections = transaction.replacement
+          ? reanchorMountedChildrenOnParentResize({
+              prevParts: state.parts,
+              nextParts,
+              connections: state.connections,
+              resizedPartIds: [transaction.replacement.partId],
+              foundation: state.foundation,
+            })
+          : state.connections;
+        const sanitized = sanitizeAssemblyGraph({
           parts: nextParts,
+          connections: reanchoredConnections,
           electricalConnections: nextConnections,
+          foundation: state.foundation,
+          foundationId: state.foundationId,
+          drivetrain: state.drivetrain,
+          hiddenPartIds: state.hiddenPartIds,
+          selectedId: state.selectedId,
+          selectedWheelMotorId: state.selectedWheelMotorId,
           selectedElectricalConnectionId: nextConnections.some(
             (c) => c.id === state.selectedElectricalConnectionId
           )
             ? state.selectedElectricalConnectionId
             : null,
+          selectedElectricalPinId: null,
+        });
+
+        applied = true;
+        return {
+          ...sanitized,
+          parts: syncAssemblyTransforms(sanitized.parts, sanitized.connections),
           selectedElectricalPinId: null,
           lastReplacementWarning: null,
         };

@@ -111,8 +111,8 @@ describe("Phase 6.0: Robot Programming & Control Foundation", () => {
     world.setProgramRoutine(forwardRoutine);
     expect(world.startProgram()).toBe(true);
 
-    // Step simulation while program runs (< 2.5s) -> battery drains, robot translates forward
-    for (let i = 0; i < 60; i++) {
+    // Step simulation while program runs -> battery drains, robot translates forward
+    for (let i = 0; i < 15; i++) {
       world.stepFrame(1 / 60);
     }
     const midTelemetry = world.getTelemetrySnapshot();
@@ -120,11 +120,11 @@ describe("Phase 6.0: Robot Programming & Control Foundation", () => {
     expect(midControl.controlSource).toBe("program");
     expect(midControl.programStatus).toBe("running");
     expect(midControl.leftPower).toBeCloseTo(0.65, 2);
-    expect(midTelemetry.xMeters).toBeGreaterThan(0.1);
+    expect(midTelemetry.xMeters).toBeGreaterThan(0.015);
     expect(midTelemetry.totalCurrentDrawA).toBeGreaterThan(0);
 
     // Advance past 2.5s -> routine calls completeProgram() -> stops robot motors
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 165; i++) {
       world.stepFrame(1 / 60);
     }
     const endControl = world.getControlState();
