@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import ElectricalWorkspaceView from "./components/electrical/ElectricalWorkspaceView";
+import { HardwareComponentDetailsModal } from "./components/hardware/HardwareComponentDetailsModal";
 import { EngineeringGuidePanel } from "./components/engineering-guide/EngineeringGuidePanel";
 import SimulationView from "./components/simulation/SimulationView";
 import { ConfirmActionDialog } from "./components/workshop/ConfirmActionDialog";
@@ -32,7 +33,11 @@ import {
   type CameraFocusRequest,
 } from "./features/robot-builder/logic/viewportFocus";
 import type { EngineeringFinding } from "./features/engineering-guide/engineeringGuideApi";
-import { useHardwareLibraryLifecycle } from "./hardware";
+import {
+  hardwareRegistry,
+  useHardwareLibraryLifecycle,
+  useHardwareRegistryVersion,
+} from "./hardware";
 import { useEngineeringActions } from "./hooks/useEngineeringActions";
 import { useEngineeringGuide } from "./hooks/useEngineeringGuide";
 import { useWorkshopDerivedState } from "./hooks/useWorkshopDerivedState";
@@ -79,6 +84,10 @@ function App() {
     readonly confirmLabel: string;
     readonly tone?: "danger" | "warning";
     readonly onConfirm: () => void;
+  } | null>(null);
+  const [inspectedHardwareModal, setInspectedHardwareModal] = useState<{
+    readonly componentId: string;
+    readonly sequenceIds?: readonly string[];
   } | null>(null);
   const [hasRecoverableAutosave, setHasRecoverableAutosave] = useState<boolean>(
     () => useRobotStore.getState().foundation === null && hasProjectAutosave()
@@ -217,6 +226,100 @@ function App() {
   });
 
   useHardwareLibraryLifecycle();
+  const hardwareRegistryVersion = useHardwareRegistryVersion();
+
+  const openHardwareDetails = (
+    componentId: string,
+    sequenceIds?: readonly string[]
+  ) => {
+    const resolvedId = hardwareRegistry.get(componentId)?.id ?? componentId;
+    setInspectedHardwareModal({ componentId: resolvedId, sequenceIds });
+  };
+
+  const inspectedHardwareId = inspectedHardwareModal?.componentId ?? null;
+  const inspectedModule = inspectedHardwareId
+    ? hardwareRegistry.get(inspectedHardwareId)
+    : undefined;
+
+  const inspectedNavigationIds = (() => {
+    if (!inspectedHardwareId) return [];
+    void hardwareRegistryVersion;
+    if (inspectedHardwareModal?.sequenceIds?.length) {
+      const seen = new Set<string>();
+      const list: string[] = [];
+      for (const rawId of inspectedHardwareModal.sequenceIds) {
+        const canonical = hardwareRegistry.get(rawId)?.id ?? rawId;
+        if (!seen.has(canonical)) {
+          seen.add(canonical);
+          list.push(canonical);
+        }
+      }
+      return list;
+    }
+    return hardwareRegistry.getAll().map((m) => m.id);
+  })();
+
+  const inspectedIndex = inspectedHardwareId
+    ? inspectedNavigationIds.indexOf(inspectedModule?.id ?? inspectedHardwareId)
+    : -1;
+  const hasPreviousInspected = inspectedIndex > 0;
+  const hasNextInspected =
+    inspectedIndex >= 0 && inspectedIndex < inspectedNavigationIds.length - 1;
+
+  const fallbackWheelMotorId =
+    store.selectedWheelMotorId &&
+    store.parts.some((p) => p.id === store.selectedWheelMotorId && p.type === "Motor")
+      ? store.selectedWheelMotorId
+      : store.parts.find((p) => p.type === "Motor")?.id;
+
+  const addToRobotDisabled = Boolean(
+    inspectedModule &&
+      !inspectedModule.specs.foundationProfile &&
+      (!store.foundation?.confirmed ||
+        (inspectedModule.category === "wheels" && !fallbackWheelMotorId))
+  );
+  const addToRobotDisabledReason =
+    inspectedModule && !inspectedModule.specs.foundationProfile
+      ? !store.foundation?.confirmed
+        ? "Confirm the robot foundation before adding parts."
+        : inspectedModule.category === "wheels" && !fallbackWheelMotorId
+          ? "Mount a drivetrain motor first to assign this wheel."
+          : undefined
+      : undefined;
+
+  const handleAddInspectedToRobot = (componentId: string) => {
+    const mod = hardwareRegistry.get(componentId);
+    if (!mod) return;
+    if (mod.specs.foundationProfile) {
+      store.selectFoundationModel(mod.id);
+      return;
+    }
+    if (!store.foundation?.confirmed) return;
+    const placedId = store.installHardwareComponent(mod.id, {
+      parentId: "foundation-chassis",
+      motorId: mod.category === "wheels" ? fallbackWheelMotorId : undefined,
+    });
+    if (placedId) {
+      const placed = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === placedId);
+      if (placed) {
+        requestCameraFocus(getComponentFocusFrame(placed));
+      }
+    }
+  };
+
+  const handleAddInspectedToSchematic = (componentId: string) => {
+    const mod = hardwareRegistry.get(componentId);
+    const elecId = mod?.specs.electricalCatalogueProfile?.id;
+    if (!elecId) return;
+    const createdId = store.installElectricalCatalogueItem(elecId, {
+      parentId: "foundation-chassis",
+    });
+    if (createdId) {
+      store.setSelectedId(createdId);
+    }
+  };
 
   const engineeringActions = useEngineeringActions({
     report: engineeringGuide.report,
@@ -582,6 +685,7 @@ function App() {
           onUpdateImportedConfig={store.updateImportedPartConfiguration}
           onAddCustomInterface={store.addCustomMountingInterface}
           onRemoveCustomInterface={store.removeCustomMountingInterface}
+          onInspectHardwareDetails={openHardwareDetails}
         />
       ) : (
         <div className="main-layout">
@@ -641,6 +745,7 @@ function App() {
             electricalConnections={store.electricalConnections}
             onOpenElectricalWorkspace={() => setWorkspaceMode("electrical")}
             onOpenValidation={() => setRightPanelTab("validation")}
+            onInspectHardwareDetails={openHardwareDetails}
           />
 
           <WorkshopViewport
@@ -764,6 +869,9 @@ function App() {
                     onRemoveCustomInterface={store.removeCustomMountingInterface}
                     electricalConnections={store.electricalConnections}
                     onRemoveElectricalConnection={store.removeElectricalConnection}
+                    onViewComponentDetails={(componentId) =>
+                      openHardwareDetails(componentId)
+                    }
                   />
                 ) : (
                   <div className="placeholder-content">
@@ -925,6 +1033,45 @@ function App() {
         tone={pendingConfirm?.tone ?? "danger"}
         onConfirm={() => pendingConfirm?.onConfirm()}
         onCancel={() => setPendingConfirm(null)}
+      />
+
+      <HardwareComponentDetailsModal
+        componentId={inspectedHardwareId}
+        displayLengthUnit="cm"
+        activeWorkspaceMode={workspaceMode}
+        onClose={() => setInspectedHardwareModal(null)}
+        hasPrevious={hasPreviousInspected}
+        hasNext={hasNextInspected}
+        onPrevious={
+          hasPreviousInspected
+            ? () =>
+                setInspectedHardwareModal((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        componentId: inspectedNavigationIds[inspectedIndex - 1],
+                      }
+                    : null
+                )
+            : undefined
+        }
+        onNext={
+          hasNextInspected
+            ? () =>
+                setInspectedHardwareModal((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        componentId: inspectedNavigationIds[inspectedIndex + 1],
+                      }
+                    : null
+                )
+            : undefined
+        }
+        onAddToRobot={handleAddInspectedToRobot}
+        addToRobotDisabled={addToRobotDisabled}
+        addToRobotDisabledReason={addToRobotDisabledReason}
+        onAddToSchematic={handleAddInspectedToSchematic}
       />
     </div>
   );

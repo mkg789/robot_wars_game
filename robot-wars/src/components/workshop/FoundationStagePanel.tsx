@@ -45,6 +45,10 @@ interface FoundationStagePanelProps {
   ) => void;
   readonly onResetProcedural: (arch?: ProceduralFoundationArchitectureId) => void;
   readonly onImportFoundationStl: Parameters<typeof StlImportPanel>[0]["onConfirmImport"];
+  readonly onInspectHardwareDetails?: (
+    componentId: string,
+    siblingIds?: readonly string[]
+  ) => void;
 }
 
 const WORKFLOW_TABS: readonly FoundationWorkflowMode[] = ["procedural", "imported"];
@@ -56,6 +60,7 @@ export default function FoundationStagePanel({
   onConfigureProcedural,
   onResetProcedural,
   onImportFoundationStl,
+  onInspectHardwareDetails,
 }: FoundationStagePanelProps) {
   const foundationModels = useFoundationModels();
   const [workflowTab, setWorkflowTab] = useState<FoundationWorkflowMode>(
@@ -318,22 +323,39 @@ export default function FoundationStagePanel({
           </div>
           <div className="foundation-list">
             {foundationModels.map((model) => (
-              <button
-                key={model.id}
-                type="button"
-                className={`foundation-card ${
-                  foundation?.modelId === model.id && !activeArch ? "selected" : ""
-                }`}
-                onClick={() => onSelectFoundationModel(model.id)}
-              >
-                <span className="foundation-card-icon">{model.icon}</span>
-                <span>
-                  <strong>
-                    {model.name} ({formatUnitDims(model.length, model.width, model.height)})
-                  </strong>
-                  <small>{model.description}</small>
-                </span>
-              </button>
+              <div key={model.id} className="wcc-card-row-with-details">
+                <button
+                  type="button"
+                  className={`foundation-card ${
+                    foundation?.modelId === model.id && !activeArch ? "selected" : ""
+                  }`}
+                  onClick={() => onSelectFoundationModel(model.id)}
+                >
+                  <span className="foundation-card-icon">{model.icon}</span>
+                  <span>
+                    <strong>
+                      {model.name} ({formatUnitDims(model.length, model.width, model.height)})
+                    </strong>
+                    <small>{model.description}</small>
+                  </span>
+                </button>
+                {onInspectHardwareDetails && (
+                  <button
+                    type="button"
+                    className="ecp-btn-details hw-compact-details-btn"
+                    title={`View details for ${model.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onInspectHardwareDetails(
+                        model.id,
+                        foundationModels.map((m) => m.id)
+                      );
+                    }}
+                  >
+                    Details
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </>

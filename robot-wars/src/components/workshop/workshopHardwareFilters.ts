@@ -3,6 +3,19 @@ import type {
   HardwareComponentModule,
 } from "../../hardware";
 
+export function handleCatalogueCardDetailsClick(
+  event: { readonly stopPropagation: () => void },
+  onViewDetails: (() => void) | undefined,
+  toggleInlineDetails: () => void
+): void {
+  event.stopPropagation();
+  if (onViewDetails) {
+    onViewDetails();
+  } else {
+    toggleInlineDetails();
+  }
+}
+
 export type QuickSpecFilterId =
   | "3.3v"
   | "5v"

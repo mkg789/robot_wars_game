@@ -4,7 +4,11 @@ import {
   type HardwareComponentModule,
   type RemoteComponentMetadata,
 } from "../../hardware";
-import { getCategoryIcon, getModuleSpecStrip } from "./workshopHardwareFilters";
+import {
+  getCategoryIcon,
+  getModuleSpecStrip,
+  handleCatalogueCardDetailsClick,
+} from "./workshopHardwareFilters";
 
 export interface WorkshopCatalogueCardProps {
   readonly module: HardwareComponentModule;
@@ -17,6 +21,7 @@ export interface WorkshopCatalogueCardProps {
   readonly mountStatusText?: string;
   readonly onSelect?: () => void;
   readonly onQuickAdd?: () => void;
+  readonly onViewDetails?: () => void;
 }
 
 export function WorkshopCatalogueCard({
@@ -30,6 +35,7 @@ export function WorkshopCatalogueCard({
   mountStatusText,
   onSelect,
   onQuickAdd,
+  onViewDetails,
 }: WorkshopCatalogueCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const { specs } = mod;
@@ -113,7 +119,10 @@ export function WorkshopCatalogueCard({
             className="ecp-btn-install"
             disabled={actionDisabled}
             title={actionTitle}
-            onClick={onQuickAdd}
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickAdd();
+            }}
           >
             {actionLabel}
           </button>
@@ -121,10 +130,15 @@ export function WorkshopCatalogueCard({
         <button
           type="button"
           className="ecp-btn-details"
-          aria-expanded={detailsOpen}
-          onClick={() => setDetailsOpen((prev) => !prev)}
+          aria-expanded={onViewDetails ? undefined : detailsOpen}
+          title={`View details for ${mod.name}`}
+          onClick={(e) =>
+            handleCatalogueCardDetailsClick(e, onViewDetails, () =>
+              setDetailsOpen((prev) => !prev)
+            )
+          }
         >
-          {detailsOpen ? "Hide" : "Details"}
+          {onViewDetails ? "Details" : detailsOpen ? "Hide" : "Details"}
         </button>
       </div>
 

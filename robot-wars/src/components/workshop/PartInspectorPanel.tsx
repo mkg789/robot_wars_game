@@ -98,6 +98,7 @@ interface PartInspectorPanelProps {
   readonly onRemoveCustomInterface?: (partId: string, ifaceId: string) => void;
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly onRemoveElectricalConnection?: (connectionId: string) => void;
+  readonly onViewComponentDetails?: (componentId: string) => void;
 }
 
 function roundTo(val: number, decimals = 3): number {
@@ -132,6 +133,7 @@ export default function PartInspectorPanel({
   onRemoveCustomInterface,
   electricalConnections = [],
   onRemoveElectricalConnection,
+  onViewComponentDetails,
 }: PartInspectorPanelProps) {
   const structuralCatalogue = useStructuralCatalogue();
   const [lengthUnit, setLengthUnit] = useState<DisplayLengthUnit>("cm");
@@ -348,6 +350,28 @@ export default function PartInspectorPanel({
     part.type !== "Motor" &&
     part.type !== "Wheel";
   const componentModule = hardwareRegistry.resolveForPart(part);
+  const inspectedComponentId = useMemo(() => {
+    if (componentModule) return componentModule.id;
+    const candidates = [
+      part.motorCatalogueId,
+      part.wheelCatalogueId,
+      part.batteryCatalogueId,
+      part.controllerCatalogueId,
+      part.sensorCatalogueId,
+      part.motorDriverCatalogueId,
+      part.powerModuleCatalogueId,
+      part.communicationCatalogueId,
+      part.structuralCatalogueId,
+      part.foundationModelId,
+      part.electricalCatalogueId,
+    ];
+    for (const id of candidates) {
+      if (id && hardwareRegistry.has(id)) {
+        return hardwareRegistry.get(id)!.id;
+      }
+    }
+    return null;
+  }, [componentModule, part]);
 
   const toRadTuple = (deg: [number, number, number]): [number, number, number] => [
     deg[0] * DEG_TO_RAD,
@@ -505,6 +529,17 @@ export default function PartInspectorPanel({
           </div>
         </div>
       </div>
+
+      {inspectedComponentId && onViewComponentDetails && (
+        <button
+          type="button"
+          className="secondary-button"
+          style={{ width: "100%", marginBottom: 8 }}
+          onClick={() => onViewComponentDetails(inspectedComponentId)}
+        >
+          View Component Details
+        </button>
+      )}
 
       {componentModule && !isFoundationRoot && (
         <div className="workshop-mount-target">

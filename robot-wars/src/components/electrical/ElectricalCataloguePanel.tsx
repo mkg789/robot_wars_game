@@ -30,6 +30,10 @@ interface ElectricalCataloguePanelProps {
     catalogueId: string
   ) => boolean;
   readonly onRemovePart: (partId: string) => void;
+  readonly onViewDetails?: (
+    componentId: string,
+    siblingIds?: readonly string[]
+  ) => void;
 }
 
 const FOUNDATION_CHASSIS_ID = "foundation-chassis";
@@ -177,6 +181,7 @@ export default function ElectricalCataloguePanel({
   onInstallCatalogueItem,
   onReplaceElectricalComponent,
   onRemovePart,
+  onViewDetails,
 }: ElectricalCataloguePanelProps) {
   const electricalCatalogue = useElectricalCatalogue();
   const libraryStatus = useHardwareLibraryStatus();
@@ -595,14 +600,23 @@ export default function ElectricalCataloguePanel({
                       <button
                         type="button"
                         className="ecp-btn-details"
-                        aria-expanded={isDetailsOpen}
-                        onClick={() =>
-                          setExpandedDetailsId((prev) =>
-                            prev === item.id ? "" : item.id
-                          )
-                        }
+                        aria-expanded={onViewDetails ? undefined : isDetailsOpen}
+                        title={`View details for ${item.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onViewDetails) {
+                            onViewDetails(
+                              item.id,
+                              filteredCatalogue.map((entry) => entry.item.id)
+                            );
+                          } else {
+                            setExpandedDetailsId((prev) =>
+                              prev === item.id ? "" : item.id
+                            );
+                          }
+                        }}
                       >
-                        {isDetailsOpen ? "Hide" : "Details"}
+                        {onViewDetails ? "Details" : isDetailsOpen ? "Hide" : "Details"}
                       </button>
                     </div>
 

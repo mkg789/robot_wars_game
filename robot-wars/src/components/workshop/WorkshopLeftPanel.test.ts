@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   getHardwareCategoryGroups,
   hardwareRegistry,
@@ -18,6 +18,7 @@ import { WorkshopCatalogueCard } from "./WorkshopCatalogueCard";
 import { WorkshopLeftPanel } from "./WorkshopLeftPanel";
 import {
   getModuleSpecStrip,
+  handleCatalogueCardDetailsClick,
   matchesHardwareModuleFilters,
   type QuickSpecFilterId,
 } from "./workshopHardwareFilters";
@@ -301,5 +302,72 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     expect(inspectorHtml).toContain("elec-l298n-hbridge");
     expect(inspectorHtml).toContain("Official Datasheet");
     expect(inspectorHtml).toContain("Remove Part");
+  });
+
+  it("invokes onViewDetails with stopPropagation without triggering installation or selection", () => {
+    const l298n = hardwareRegistry.get("elec-l298n-hbridge")!;
+    const onSelect = vi.fn();
+    const onQuickAdd = vi.fn();
+    const toggleInline = vi.fn();
+    const inspectedIds: string[] = [];
+
+    const cardHtml = renderToStaticMarkup(
+      createElement(WorkshopCatalogueCard, {
+        module: l298n,
+        onSelect,
+        onQuickAdd,
+        onViewDetails: () => inspectedIds.push(l298n.id),
+      })
+    );
+    expect(cardHtml).toContain(`title="View details for ${l298n.name}"`);
+    expect(cardHtml).toContain("Details");
+
+    const stopPropagation = vi.fn();
+    handleCatalogueCardDetailsClick(
+      { stopPropagation },
+      () => inspectedIds.push(l298n.id),
+      toggleInline
+    );
+
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(inspectedIds).toEqual(["elec-l298n-hbridge"]);
+    expect(toggleInline).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onQuickAdd).not.toHaveBeenCalled();
+  });
+
+  it("renders View Component Details button in PartInspectorPanel for installed parts", () => {
+    const motorPart: RobotPart = {
+      id: "motor-1",
+      name: "2212 Brushless Outrunner (1000KV)",
+      type: "Motor",
+      motorCatalogueId: "brushless-2212-outrunner",
+      position: [0.1, 0.05, 0],
+      rotation: [0, 0, 0],
+      size: [0.03, 0.028, 0.028],
+      color: "#d97706",
+      mass: 0.055,
+      massKg: 0.055,
+    };
+
+    const inspectorHtml = renderToStaticMarkup(
+      createElement(PartInspectorPanel, {
+        part: motorPart,
+        parts: [motorPart],
+        connections: [],
+        foundation: null,
+        diagnostics: [],
+        onPreviewTransform: () => {},
+        onApplyTransform: () => {},
+        onReplaceStructuralPart: () => {},
+        onDuplicatePart: () => {},
+        onAttachPart: () => {},
+        onDetachPart: () => {},
+        onDeletePart: () => {},
+        onViewComponentDetails: () => {},
+      })
+    );
+
+    expect(inspectorHtml).toContain("View Component Details");
   });
 });

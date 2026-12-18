@@ -155,6 +155,10 @@ interface ElectricalWorkspaceViewProps {
   readonly onApproveEngineeringAction?: () => void;
   readonly onCancelEngineeringAction?: () => void;
   readonly onDismissEngineeringActionResult?: () => void;
+  readonly onInspectHardwareDetails?: (
+    componentId: string,
+    siblingIds?: readonly string[]
+  ) => void;
 }
 
 const ELECTRICAL_RIGHT_TABS = [
@@ -285,6 +289,7 @@ export default function ElectricalWorkspaceView({
   onApproveEngineeringAction,
   onCancelEngineeringAction,
   onDismissEngineeringActionResult,
+  onInspectHardwareDetails,
 }: ElectricalWorkspaceViewProps) {
   const [localRightTab, setLocalRightTab] = useState<
     "wiring" | "inspector" | "diagnostics" | "guide"
@@ -506,6 +511,7 @@ export default function ElectricalWorkspaceView({
         onInstallCatalogueItem={onInstallCatalogueItem}
         onReplaceElectricalComponent={onReplaceElectricalComponent}
         onRemovePart={onDeletePart}
+        onViewDetails={onInspectHardwareDetails}
       />
 
       <ElectricalSchematicCanvas
@@ -668,6 +674,11 @@ export default function ElectricalWorkspaceView({
                 onRemoveCustomInterface={onRemoveCustomInterface}
                 electricalConnections={electricalConnections}
                 onRemoveElectricalConnection={onRemoveConnection}
+                onViewComponentDetails={
+                  onInspectHardwareDetails
+                    ? (componentId) => onInspectHardwareDetails(componentId)
+                    : undefined
+                }
               />
             ) : (
               <div className="placeholder-content">

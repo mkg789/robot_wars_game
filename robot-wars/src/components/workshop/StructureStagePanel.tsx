@@ -52,6 +52,10 @@ interface StructureStagePanelProps {
   ) => void;
   readonly onContinueToBattery: () => void;
   readonly onBackToFoundation: () => void;
+  readonly onInspectHardwareDetails?: (
+    componentId: string,
+    siblingIds?: readonly string[]
+  ) => void;
 }
 
 export default function StructureStagePanel({
@@ -66,6 +70,7 @@ export default function StructureStagePanel({
   onImportStructuralStl,
   onContinueToBattery,
   onBackToFoundation,
+  onInspectHardwareDetails,
 }: StructureStagePanelProps) {
   const structuralCatalogue = useStructuralCatalogue();
   const [searchQuery, setSearchQuery] = useState("");
@@ -213,29 +218,46 @@ export default function StructureStagePanel({
         {filteredItems.map((item) => {
           const count = installedCounts.get(item.id) ?? 0;
           return (
-            <button
-              key={item.id}
-              type="button"
-              className={`motor-card ${selectedCatalogueId === item.id ? "selected" : ""}`}
-              onClick={() => onSelectCatalogueItem(item.id)}
-            >
-              <span
-                className="motor-card-icon"
-                style={{ borderColor: item.color }}
+            <div key={item.id} className="wcc-card-row-with-details">
+              <button
+                type="button"
+                className={`motor-card ${selectedCatalogueId === item.id ? "selected" : ""}`}
+                onClick={() => onSelectCatalogueItem(item.id)}
               >
-                ⊞
-              </span>
-              <span className="workshop-card-body">
-                <strong>
-                  {item.name}
-                  {count > 0 && <span className="workshop-installed-pill">×{count}</span>}
-                </strong>
-                <small>
-                  {item.dimensions.length.toFixed(2)}×{item.dimensions.height.toFixed(2)}×
-                  {item.dimensions.width.toFixed(2)} m · {item.massKg.toFixed(2)} kg
-                </small>
-              </span>
-            </button>
+                <span
+                  className="motor-card-icon"
+                  style={{ borderColor: item.color }}
+                >
+                  ⊞
+                </span>
+                <span className="workshop-card-body">
+                  <strong>
+                    {item.name}
+                    {count > 0 && <span className="workshop-installed-pill">×{count}</span>}
+                  </strong>
+                  <small>
+                    {item.dimensions.length.toFixed(2)}×{item.dimensions.height.toFixed(2)}×
+                    {item.dimensions.width.toFixed(2)} m · {item.massKg.toFixed(2)} kg
+                  </small>
+                </span>
+              </button>
+              {onInspectHardwareDetails && (
+                <button
+                  type="button"
+                  className="ecp-btn-details hw-compact-details-btn"
+                  title={`View details for ${item.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInspectHardwareDetails(
+                      item.id,
+                      filteredItems.map((entry) => entry.id)
+                    );
+                  }}
+                >
+                  Details
+                </button>
+              )}
+            </div>
           );
         })}
         {filteredItems.length === 0 && (

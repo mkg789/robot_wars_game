@@ -142,6 +142,10 @@ export interface WorkshopLeftPanelProps {
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly onOpenElectricalWorkspace?: () => void;
   readonly onOpenValidation?: () => void;
+  readonly onInspectHardwareDetails?: (
+    componentId: string,
+    siblingIds?: readonly string[]
+  ) => void;
 }
 
 const BUILD_STEPS = [
@@ -237,6 +241,7 @@ export function WorkshopLeftPanel({
   electricalConnections = [],
   onOpenElectricalWorkspace,
   onOpenValidation,
+  onInspectHardwareDetails,
 }: WorkshopLeftPanelProps) {
   const batteryCatalogue = useBatteryCatalogue();
   const powerModuleCatalogue = usePowerModuleCatalogue();
@@ -492,7 +497,10 @@ export function WorkshopLeftPanel({
     }
   };
 
-  const renderModuleCard = (mod: HardwareComponentModule) => {
+  const renderModuleCard = (
+    mod: HardwareComponentModule,
+    siblingModules?: readonly HardwareComponentModule[]
+  ) => {
     const isFoundation = Boolean(mod.specs.foundationProfile);
     const isWheel = mod.category === "wheels";
     const canQuickAdd = isFoundation
@@ -522,6 +530,15 @@ export function WorkshopLeftPanel({
         mountStatusText={getMountStatusForModule(mod)}
         onSelect={() => handleSelectModule(mod)}
         onQuickAdd={() => handleQuickAddModule(mod)}
+        onViewDetails={
+          onInspectHardwareDetails
+            ? () =>
+                onInspectHardwareDetails(
+                  mod.id,
+                  siblingModules?.map((item) => item.id)
+                )
+            : undefined
+        }
       />
     );
   };
@@ -784,7 +801,9 @@ export function WorkshopLeftPanel({
                         </p>
                       ) : (
                         <div className="ecp-card-list">
-                          {group.filteredItems.map(renderModuleCard)}
+                          {group.filteredItems.map((mod) =>
+                            renderModuleCard(mod, group.filteredItems)
+                          )}
                         </div>
                       )}
                     </div>
@@ -832,6 +851,7 @@ export function WorkshopLeftPanel({
                 onConfigureProcedural={onConfigureProcedural}
                 onResetProcedural={onResetProcedural}
                 onImportFoundationStl={onImportFoundationStl}
+                onInspectHardwareDetails={onInspectHardwareDetails}
               />
             ) : stage === "structure" ? (
               <>
@@ -848,6 +868,7 @@ export function WorkshopLeftPanel({
                   onImportStructuralStl={onImportStructuralStl}
                   onContinueToBattery={() => onSetStage("battery")}
                   onBackToFoundation={() => onSetStage("foundation")}
+                  onInspectHardwareDetails={onInspectHardwareDetails}
                 />
               </>
             ) : stage === "battery" ? (
@@ -877,7 +898,9 @@ export function WorkshopLeftPanel({
                   </div>
                 )}
                 <div className="ecp-card-list">
-                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.map((mod) =>
+                    renderModuleCard(mod, filteredGuidedModules)
+                  )}
                   {filteredGuidedModules.length === 0 && (
                     <p className="builder-intro">
                       No power components match your current filter.
@@ -910,7 +933,9 @@ export function WorkshopLeftPanel({
                   CONTROLLER CATALOGUE ({filteredGuidedModules.length})
                 </div>
                 <div className="ecp-card-list">
-                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.map((mod) =>
+                    renderModuleCard(mod, filteredGuidedModules)
+                  )}
                   {filteredGuidedModules.length === 0 && (
                     <p className="builder-intro">
                       No controllers match your current filter.
@@ -964,7 +989,9 @@ export function WorkshopLeftPanel({
                   </div>
                 )}
                 <div className="ecp-card-list">
-                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.map((mod) =>
+                    renderModuleCard(mod, filteredGuidedModules)
+                  )}
                   {filteredGuidedModules.length === 0 && (
                     <p className="builder-intro">
                       No motors or actuators match your current filter.
@@ -1013,7 +1040,9 @@ export function WorkshopLeftPanel({
                   </div>
                 )}
                 <div className="ecp-card-list">
-                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.map((mod) =>
+                    renderModuleCard(mod, filteredGuidedModules)
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1075,7 +1104,9 @@ export function WorkshopLeftPanel({
                   </div>
                 )}
                 <div className="ecp-card-list">
-                  {filteredGuidedModules.map(renderModuleCard)}
+                  {filteredGuidedModules.map((mod) =>
+                    renderModuleCard(mod, filteredGuidedModules)
+                  )}
                   {filteredGuidedModules.length === 0 && (
                     <p className="builder-intro">
                       No sensors match your current filter.
