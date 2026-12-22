@@ -12,6 +12,8 @@ export const EscBrushed30aComponent: HardwareComponentModule = {
   subcategory: escBrushed30aSpecs.subcategory,
   description: escBrushed30aSpecs.description,
   specs: escBrushed30aSpecs,
+  // Frame XT60 input plug (-X) through bullet/JR servo pigtail (+X) (~0.1296 m total visual span)
+  viewerDimensions: { length: 0.132, height: 0.016, width: 0.032 },
   Graphics: EscBrushed30aGraphics,
   logic: escBrushed30aLogic,
   assets: ESC_BRUSHED_30A_ASSET_MANIFEST,

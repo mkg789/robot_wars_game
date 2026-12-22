@@ -5,6 +5,7 @@ import {
   useControllerCatalogue,
   useHardwareCategoryGroups,
   useHardwareLibraryStatus,
+  useMotorDriverCatalogue,
   usePowerModuleCatalogue,
   useSensorCatalogue,
   useWheelCatalogue,
@@ -247,6 +248,7 @@ export function WorkshopLeftPanel({
   const powerModuleCatalogue = usePowerModuleCatalogue();
   const controllerCatalogue = useControllerCatalogue();
   const allMotorsCatalogue = useAllMotorsAndActuatorsCatalogue();
+  const motorDriverCatalogue = useMotorDriverCatalogue();
   const sensorCatalogue = useSensorCatalogue();
   const wheelCatalogue = useWheelCatalogue();
   const categoryGroups = useHardwareCategoryGroups();
@@ -257,6 +259,14 @@ export function WorkshopLeftPanel({
     useState<HardwareCategory | null>(() => mapStageToHardwareCategory(stage));
   const [searchQuery, setSearchQuery] = useState("");
   const [subcategoryFilter, setSubcategoryFilter] = useState<string>("all");
+  const [motorDriverSubcategoryFilter, setMotorDriverSubcategoryFilter] =
+    useState<string>("all");
+  const [motorsSectionFilter, setMotorsSectionFilter] = useState<
+    "all" | "motors" | "drivers"
+  >("all");
+  const [selectedMotorDriverId, setSelectedMotorDriverId] = useState<
+    string | null
+  >(null);
   const [activeSpecFilters, setActiveSpecFilters] = useState<
     Set<QuickSpecFilterId>
   >(() => new Set());
@@ -339,6 +349,8 @@ export function WorkshopLeftPanel({
   const clearFilters = () => {
     setSearchQuery("");
     setSubcategoryFilter("all");
+    setMotorDriverSubcategoryFilter("all");
+    setMotorsSectionFilter("all");
     setActiveSpecFilters(new Set());
   };
 
@@ -355,6 +367,11 @@ export function WorkshopLeftPanel({
       mod.specs.motorProfile?.isDrivetrainMotor !== false
     ) {
       onSelectMotorCatalogueItem(mod.id);
+    } else if (
+      mod.category === "motor-drivers" &&
+      mod.specs.motorDriverProfile
+    ) {
+      setSelectedMotorDriverId(mod.id);
     } else if (mod.category === "wheels" && mod.specs.wheelProfile) {
       onSelectWheelCatalogueItem(mod.id);
     } else if (mod.category === "sensors" && mod.specs.sensorProfile) {
@@ -375,6 +392,8 @@ export function WorkshopLeftPanel({
         return selectedControllerCatalogueId === mod.id;
       case "motors":
         return selectedMotorCatalogueId === mod.id;
+      case "motor-drivers":
+        return selectedMotorDriverId === mod.id;
       case "wheels":
         return selectedWheelCatalogueId === mod.id;
       case "sensors":
@@ -576,6 +595,34 @@ export function WorkshopLeftPanel({
     sensorCatalogue,
   ]);
 
+  const guidedMotorDriverModules = useMemo(
+    () =>
+      motorDriverCatalogue
+        .map((d) => hardwareRegistry.get(d.id))
+        .filter((m): m is HardwareComponentModule => Boolean(m)),
+    [motorDriverCatalogue]
+  );
+
+  const filteredGuidedMotorDriverModules = useMemo(
+    () =>
+      guidedMotorDriverModules.filter((mod) =>
+        matchesHardwareModuleFilters({
+          module: mod,
+          searchQuery,
+          subcategoryFilter: motorDriverSubcategoryFilter,
+          activeSpecFilters,
+          remoteComponentIds: remoteComponentIdSet,
+        })
+      ),
+    [
+      guidedMotorDriverModules,
+      searchQuery,
+      motorDriverSubcategoryFilter,
+      activeSpecFilters,
+      remoteComponentIdSet,
+    ]
+  );
+
   const guidedCategoryForStage = mapStageToHardwareCategory(stage);
 
   const filteredGuidedModules = useMemo(
@@ -647,6 +694,8 @@ export function WorkshopLeftPanel({
             onClick={() => {
               setBrowserMode("guided");
               setSubcategoryFilter("all");
+              setMotorDriverSubcategoryFilter("all");
+              setMotorsSectionFilter("all");
             }}
           >
             Guided Steps
@@ -660,6 +709,8 @@ export function WorkshopLeftPanel({
               setBrowserMode("all");
               setExpandedCategory(mapStageToHardwareCategory(stage));
               setSubcategoryFilter("all");
+              setMotorDriverSubcategoryFilter("all");
+              setMotorsSectionFilter("all");
             }}
           >
             All Hardware ({totalCatalogCount})
@@ -675,7 +726,7 @@ export function WorkshopLeftPanel({
               aria-label="Search hardware components"
               placeholder={
                 browserMode === "all"
-                  ? "Search all 56+ parts, IDs, protocols..."
+                  ? `Search all ${totalCatalogCount} parts, IDs, protocols...`
                   : "Search name, ID, protocol..."
               }
               value={searchQuery}
@@ -697,7 +748,11 @@ export function WorkshopLeftPanel({
                   {chip.label}
                 </button>
               ))}
-              {(hasActiveSearchOrSpecFilter || subcategoryFilter !== "all") && (
+              {(hasActiveSearchOrSpecFilter ||
+                subcategoryFilter !== "all" ||
+                (stage === "motors" &&
+                  (motorDriverSubcategoryFilter !== "all" ||
+                    motorsSectionFilter !== "all"))) && (
                 <button
                   type="button"
                   className="workshop-chip"
@@ -833,6 +888,8 @@ export function WorkshopLeftPanel({
                         onSetStage(step.id);
                         onResetRightTabToStage();
                         setSubcategoryFilter("all");
+                        setMotorDriverSubcategoryFilter("all");
+                        setMotorsSectionFilter("all");
                       }
                     }}
                   >
@@ -964,40 +1021,120 @@ export function WorkshopLeftPanel({
               </>
             ) : stage === "motors" ? (
               <>
-                <div className="section-label">
-                  MOTORS &amp; ACTUATORS ({filteredGuidedModules.length})
-                </div>
-                {getSubcategoryChipsForCategory(guidedCategoryForStage).length > 1 && (
-                  <div
-                    className="workshop-filter-chips"
-                    role="group"
-                    aria-label="Filter motor subcategory"
+                <div
+                  className="workshop-filter-chips"
+                  role="group"
+                  aria-label="Motors step sections"
+                  style={{ marginBottom: 10 }}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={motorsSectionFilter === "all"}
+                    className={`workshop-chip ${motorsSectionFilter === "all" ? "active" : ""}`}
+                    onClick={() => setMotorsSectionFilter("all")}
                   >
-                    {getSubcategoryChipsForCategory(guidedCategoryForStage).map(
-                      (chip) => (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          aria-pressed={subcategoryFilter === chip.id}
-                          className={`workshop-chip ${subcategoryFilter === chip.id ? "active" : ""}`}
-                          onClick={() => setSubcategoryFilter(chip.id)}
-                        >
-                          {chip.label}
-                        </button>
-                      )
-                    )}
-                  </div>
-                )}
-                <div className="ecp-card-list">
-                  {filteredGuidedModules.map((mod) =>
-                    renderModuleCard(mod, filteredGuidedModules)
-                  )}
-                  {filteredGuidedModules.length === 0 && (
-                    <p className="builder-intro">
-                      No motors or actuators match your current filter.
-                    </p>
-                  )}
+                    All ({filteredGuidedModules.length + filteredGuidedMotorDriverModules.length})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={motorsSectionFilter === "motors"}
+                    className={`workshop-chip ${motorsSectionFilter === "motors" ? "active" : ""}`}
+                    onClick={() => setMotorsSectionFilter("motors")}
+                  >
+                    Motors ({filteredGuidedModules.length})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={motorsSectionFilter === "drivers"}
+                    className={`workshop-chip ${motorsSectionFilter === "drivers" ? "active" : ""}`}
+                    onClick={() => setMotorsSectionFilter("drivers")}
+                  >
+                    Motor Drivers ({filteredGuidedMotorDriverModules.length})
+                  </button>
                 </div>
+                {motorsSectionFilter !== "drivers" && (
+                  <>
+                    <div className="section-label">
+                      MOTORS &amp; ACTUATORS ({filteredGuidedModules.length})
+                    </div>
+                    {getSubcategoryChipsForCategory(guidedCategoryForStage).length > 1 && (
+                      <div
+                        className="workshop-filter-chips"
+                        role="group"
+                        aria-label="Filter motor subcategory"
+                      >
+                        {getSubcategoryChipsForCategory(guidedCategoryForStage).map(
+                          (chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              aria-pressed={subcategoryFilter === chip.id}
+                              className={`workshop-chip ${subcategoryFilter === chip.id ? "active" : ""}`}
+                              onClick={() => setSubcategoryFilter(chip.id)}
+                            >
+                              {chip.label}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                    <div className="ecp-card-list">
+                      {filteredGuidedModules.map((mod) =>
+                        renderModuleCard(mod, filteredGuidedModules)
+                      )}
+                      {filteredGuidedModules.length === 0 && (
+                        <p className="builder-intro">
+                          No motors or actuators match your current filter.
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
+                {motorsSectionFilter !== "motors" && (
+                  <>
+                    <div
+                      className="section-label"
+                      style={{
+                        marginTop: motorsSectionFilter === "all" ? 12 : 0,
+                      }}
+                    >
+                      MOTOR DRIVERS ({filteredGuidedMotorDriverModules.length})
+                    </div>
+                    {getSubcategoryChipsForCategory("motor-drivers").length > 1 && (
+                      <div
+                        className="workshop-filter-chips"
+                        role="group"
+                        aria-label="Filter motor driver subcategory"
+                      >
+                        {getSubcategoryChipsForCategory("motor-drivers").map(
+                          (chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              aria-pressed={motorDriverSubcategoryFilter === chip.id}
+                              className={`workshop-chip ${motorDriverSubcategoryFilter === chip.id ? "active" : ""}`}
+                              onClick={() =>
+                                setMotorDriverSubcategoryFilter(chip.id)
+                              }
+                            >
+                              {chip.label}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                    <div className="ecp-card-list">
+                      {filteredGuidedMotorDriverModules.map((mod) =>
+                        renderModuleCard(mod, filteredGuidedMotorDriverModules)
+                      )}
+                      {filteredGuidedMotorDriverModules.length === 0 && (
+                        <p className="builder-intro">
+                          No motor drivers match your current filter.
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
                 <button
                   type="button"
                   className="stage-back-button"
@@ -1125,8 +1262,9 @@ export function WorkshopLeftPanel({
               <>
                 <div className="section-label">BUILD COMPLETE</div>
                 <p className="builder-intro">
-                  Your robot configuration is ready to review, or switch to All
-                  Hardware above to add drivers, regulators, or adapters.
+                  Your robot configuration is ready to review. Edit Motors for
+                  motor drivers, Battery for regulators, or switch to All
+                  Hardware above for adapters and the full catalogue.
                 </p>
                 <button
                   type="button"

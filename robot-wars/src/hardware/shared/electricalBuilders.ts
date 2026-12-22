@@ -400,6 +400,7 @@ export function makeRegulatorItem(
       nominalV: (bp.inMinV + bp.inMaxV) / 2,
       maxV: bp.inMaxV,
     },
+    currentLimits: { maxContinuousA: bp.maxContA },
     signalTypes: [],
     isPower: true,
     connectorId: inConnId,
@@ -423,11 +424,27 @@ export function makeRegulatorItem(
     connectorId: outConnId,
     provenance: bp.prov,
   };
-  const { pin: gndPin, iface: gndIface } = makeGroundPair(
+  const { pin: gndPin, iface: gndInIface } = makeGroundPair(
     bp.id,
     bp.prov,
     inConnId
   );
+  const gndOutPin: ElectricalPinSpec = {
+    pinId: `${bp.id}-gnd-out-pin`,
+    pinName: "GND OUT",
+    pinNumber: "GND_OUT",
+    pinType: "ground",
+    role: "ground",
+    direction: "reference",
+    signalTypes: [],
+    isGround: true,
+    connectorId: outConnId,
+    provenance: bp.prov,
+  };
+  const gndIface: ElectricalInterfaceSpec = {
+    ...gndInIface,
+    pinIds: [gndPin.pinId, gndOutPin.pinId],
+  };
 
   return {
     id: bp.id,
@@ -452,6 +469,7 @@ export function makeRegulatorItem(
           name: "Regulator VIN",
           role: "power-input",
           voltageSpec: { minV: bp.inMinV, maxV: bp.inMaxV },
+          currentSpec: { maxContinuousA: bp.maxContA },
           pinIds: [vinPin.pinId],
           connectorId: inConnId,
           groundReferenceInterfaceId: gndIface.interfaceId,
@@ -474,7 +492,7 @@ export function makeRegulatorItem(
         },
         gndIface,
       ],
-      pins: [vinPin, voutPin, gndPin],
+      pins: [vinPin, voutPin, gndPin, gndOutPin],
       connectors: [
         makeSimpleConnector(
           inConnId,
@@ -487,7 +505,7 @@ export function makeRegulatorItem(
           outConnId,
           "pin-header",
           "Output Header",
-          [voutPin, gndPin],
+          [voutPin, gndOutPin],
           bp.prov
         ),
       ],

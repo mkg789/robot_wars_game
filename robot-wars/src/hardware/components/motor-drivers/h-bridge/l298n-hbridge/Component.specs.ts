@@ -2,6 +2,8 @@ import type { HardwareComponentSpecs } from "../../../../contracts";
 import { datasheetProv, makeGroundPair } from "../../../../shared/electricalBuilders";
 
 const DATASHEET_URL = "https://www.st.com/resource/en/datasheet/l298.pdf";
+const L298N_PROV = datasheetProv(DATASHEET_URL, "ST L298N datasheet");
+const L298N_GND = makeGroundPair("l298n", L298N_PROV, "l298n-term");
 
 export const l298nHbridgeSpecs: HardwareComponentSpecs = {
   id: "elec-l298n-hbridge",
@@ -52,9 +54,11 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
     color: "#b91c1c",
     mechanicalMountCategory: "plate-mount",
     datasheetUrl: DATASHEET_URL,
-    provenance: datasheetProv(DATASHEET_URL, "ST L298N datasheet"),
+    provenance: L298N_PROV,
     assumptions: [
       "Module exhibits ~1.8–3.2V BJT H-bridge voltage drop under full load.",
+      "Channel A (OUT1/2, ENA/IN1/IN2) is modeled as the representative H-bridge channel; Channel B mirrors the same ratings.",
+      "Onboard 78M05 5V logic regulator jumper is limited to ~12V VMS supply; remove jumper for higher VM.",
     ],
     electricalSpecTemplate: {
       componentType: "motor-driver",
@@ -69,7 +73,7 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           pinIds: ["l298n-vm"],
           connectorId: "l298n-term",
           groundReferenceInterfaceId: "l298n-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
         {
           interfaceId: "l298n-logic-in",
@@ -85,7 +89,7 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           pinIds: ["l298n-ena", "l298n-in1", "l298n-in2"],
           connectorId: "l298n-hdr",
           groundReferenceInterfaceId: "l298n-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
         {
           interfaceId: "l298n-motor-out",
@@ -94,13 +98,13 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           voltageSpec: { minV: 5, nominalV: 12, maxV: 35 },
           currentSpec: { maxContinuousA: 2.0, peakOrStallA: 3.0 },
           supportedSignals: ["pwm"],
+          reversiblePolarity: true,
           pinIds: ["l298n-outa"],
           connectorId: "l298n-term",
           groundReferenceInterfaceId: "l298n-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
-        makeGroundPair("l298n", datasheetProv(DATASHEET_URL), "l298n-term")
-          .iface,
+        L298N_GND.iface,
       ],
       pins: [
         {
@@ -111,10 +115,11 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           role: "power-input",
           direction: "input",
           supportedVoltage: { minV: 5, maxV: 35 },
+          currentLimits: { maxContinuousA: 4, peakOrStallA: 6 },
           signalTypes: [],
           isPower: true,
           connectorId: "l298n-term",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
         {
           pinId: "l298n-ena",
@@ -133,7 +138,7 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           pwmCapable: true,
           digitalCapable: true,
           connectorId: "l298n-hdr",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
         {
           pinId: "l298n-in1",
@@ -151,7 +156,7 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           signalTypes: ["digital"],
           digitalCapable: true,
           connectorId: "l298n-hdr",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
         {
           pinId: "l298n-in2",
@@ -169,7 +174,7 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           signalTypes: ["digital"],
           digitalCapable: true,
           connectorId: "l298n-hdr",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
         {
           pinId: "l298n-outa",
@@ -184,9 +189,9 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
           pwmCapable: true,
           isPower: true,
           connectorId: "l298n-term",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
-        makeGroundPair("l298n", datasheetProv(DATASHEET_URL), "l298n-term").pin,
+        L298N_GND.pin,
       ],
       connectors: [
         {
@@ -199,7 +204,7 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
             { pinNumber: 2, pinId: "l298n-gnd-pin", label: "GND" },
             { pinNumber: 3, pinId: "l298n-outa", label: "OUT A" },
           ],
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
         {
           connectorId: "l298n-hdr",
@@ -211,10 +216,12 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
             { pinNumber: 2, pinId: "l298n-in1", label: "IN1" },
             { pinNumber: 3, pinId: "l298n-in2", label: "IN2" },
           ],
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: L298N_PROV,
         },
       ],
       driverOrRegulatorSpec: {
+        powerRole: "motor-driver",
+        outputTopology: "dc-hbridge",
         inputVoltageRangeV: { minV: 5, maxV: 35 },
         outputVoltageRangeV: { minV: 5, maxV: 35 },
         continuousCurrentPerChannelA: 2.0,
@@ -222,9 +229,12 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
         channelCount: 2,
         logicControlVoltageV: 5.0,
       },
-      assumptions: ["Model omits onboard 5V regulator jumper distinction."],
+      assumptions: [
+        "Channel A (OUT1/2, ENA/IN1/IN2) is modeled as the representative H-bridge channel; Channel B shares identical electrical limits.",
+        "Model omits onboard 78M05 5V regulator jumper (~12V VMS ceiling when enabled; remove jumper for higher VM).",
+      ],
       unknownFields: [],
-      provenance: datasheetProv(DATASHEET_URL),
+      provenance: L298N_PROV,
     },
   },
 };

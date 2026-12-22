@@ -1,9 +1,10 @@
 import type {
   BatteryDefinition,
   FoundationConfig,
+  RobotPart,
 } from "../types/robot.types";
 import {
-  getFoundationTopSurfaceWorldY,
+  resolveActiveDeckSurface,
   resolveFoundationRideHeightM,
 } from "./geometryAdapters";
 
@@ -14,10 +15,11 @@ export type BatteryMountTransform = {
 
 export function getBatteryMountingTransform(
   battery: BatteryDefinition,
-  foundation: FoundationConfig
+  foundation: FoundationConfig,
+  structuralParts?: readonly RobotPart[]
 ): BatteryMountTransform {
-  const foundationTop = getFoundationTopSurfaceWorldY(foundation);
-  const centerY = foundationTop + battery.dimensions.height * 0.5;
+  const activeDeck = resolveActiveDeckSurface(foundation, structuralParts);
+  const centerY = activeDeck.deckWorldY + battery.dimensions.height * 0.5;
   const chassisCenterY =
     resolveFoundationRideHeightM(foundation) + foundation.height * 0.5;
 

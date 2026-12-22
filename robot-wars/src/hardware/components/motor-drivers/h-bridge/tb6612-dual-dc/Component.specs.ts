@@ -3,6 +3,8 @@ import { datasheetProv, makeGroundPair } from "../../../../shared/electricalBuil
 
 const DATASHEET_URL =
   "https://toshiba.semicon-storage.com/info/TB6612FNG_datasheet_en_20141001.pdf";
+const TB6612_PROV = datasheetProv(DATASHEET_URL, "Toshiba TB6612FNG datasheet");
+const TB6612_GND = makeGroundPair("tb6612", TB6612_PROV);
 
 export const tb6612DualDcSpecs: HardwareComponentSpecs = {
   id: "elec-tb6612-dual-dc",
@@ -53,8 +55,11 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
     color: "#991b1b",
     mechanicalMountCategory: "plate-mount",
     datasheetUrl: DATASHEET_URL,
-    provenance: datasheetProv(DATASHEET_URL),
-    assumptions: ["Supports both 3.3V and 5V MCU logic cleanly."],
+    provenance: TB6612_PROV,
+    assumptions: [
+      "Supports both 3.3V and 5V MCU logic cleanly when VCC matches controller logic rail.",
+      "Assumes STBY pin is pulled high; 3S LiPo near 12.6V sits close to the 13.5V VM max and requires thermal derating above 1.2A/ch.",
+    ],
     electricalSpecTemplate: {
       componentType: "motor-driver",
       model: "TB6612FNG",
@@ -67,7 +72,7 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
           currentSpec: { maxContinuousA: 2.4, peakOrStallA: 6.4 },
           pinIds: ["tb6612-vm"],
           groundReferenceInterfaceId: "tb6612-gnd",
-          provenance: datasheetProv("TB6612FNG Datasheet"),
+          provenance: TB6612_PROV,
         },
         {
           interfaceId: "tb6612-ctrl-in",
@@ -82,7 +87,7 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
           supportedSignals: ["pwm", "digital"],
           pinIds: ["tb6612-pwma"],
           groundReferenceInterfaceId: "tb6612-gnd",
-          provenance: datasheetProv("TB6612FNG Datasheet"),
+          provenance: TB6612_PROV,
         },
         {
           interfaceId: "tb6612-motor-out",
@@ -91,11 +96,12 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
           voltageSpec: { minV: 2.5, nominalV: 7.4, maxV: 13.5 },
           currentSpec: { maxContinuousA: 1.2, peakOrStallA: 3.2 },
           supportedSignals: ["pwm"],
+          reversiblePolarity: true,
           pinIds: ["tb6612-aout"],
           groundReferenceInterfaceId: "tb6612-gnd",
-          provenance: datasheetProv("TB6612FNG Datasheet"),
+          provenance: TB6612_PROV,
         },
-        makeGroundPair("tb6612", datasheetProv("TB6612FNG Datasheet")).iface,
+        TB6612_GND.iface,
       ],
       pins: [
         {
@@ -109,7 +115,7 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
           currentLimits: { maxContinuousA: 2.4, peakOrStallA: 6.4 },
           signalTypes: [],
           isPower: true,
-          provenance: datasheetProv("TB6612FNG Datasheet"),
+          provenance: TB6612_PROV,
         },
         {
           pinId: "tb6612-pwma",
@@ -127,11 +133,11 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
           signalTypes: ["pwm", "digital"],
           pwmCapable: true,
           digitalCapable: true,
-          provenance: datasheetProv("TB6612FNG Datasheet"),
+          provenance: TB6612_PROV,
         },
         {
           pinId: "tb6612-aout",
-          pinName: "A01/A02",
+          pinName: "AO1/AO2",
           pinNumber: 3,
           pinType: "power",
           role: "power-output",
@@ -141,12 +147,14 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
           signalTypes: ["pwm"],
           pwmCapable: true,
           isPower: true,
-          provenance: datasheetProv("TB6612FNG Datasheet"),
+          provenance: TB6612_PROV,
         },
-        makeGroundPair("tb6612", datasheetProv("TB6612FNG Datasheet")).pin,
+        TB6612_GND.pin,
       ],
       connectors: [],
       driverOrRegulatorSpec: {
+        powerRole: "motor-driver",
+        outputTopology: "dc-hbridge",
         inputVoltageRangeV: { minV: 2.5, maxV: 13.5 },
         outputVoltageRangeV: { minV: 2.5, maxV: 13.5 },
         continuousCurrentPerChannelA: 1.2,
@@ -154,9 +162,12 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
         channelCount: 2,
         logicControlVoltageV: 3.3,
       },
-      assumptions: [],
+      assumptions: [
+        "Logic input levels track VCC (2.7–5.5V); assumes STBY is pulled high for active drive.",
+        "3S LiPo full charge (12.6V) leaves minimal margin below the 13.5V VM maximum; derate current without PCB thermal copper.",
+      ],
       unknownFields: [],
-      provenance: datasheetProv(DATASHEET_URL),
+      provenance: TB6612_PROV,
     },
   },
 };

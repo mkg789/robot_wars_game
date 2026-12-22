@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   getHardwareCategoryGroups,
+  getMotorDriverCatalogue,
   hardwareRegistry,
   type RemoteComponentMetadata,
 } from "../../hardware";
@@ -369,5 +370,145 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     );
 
     expect(inspectorHtml).toContain("View Component Details");
+  });
+
+  it("renders all 6 motor driver modules and subcategory chips under the motors step in Guided Steps mode", () => {
+    const foundation: FoundationConfig = {
+      modelId: "compact-square",
+      length: 0.4,
+      width: 0.3,
+      height: 0.08,
+      includeTopPlate: true,
+      includeFrontCover: false,
+      confirmed: true,
+    };
+    const drivetrain: DrivetrainConfiguration = {
+      type: "differential-2",
+      left: [null],
+      right: [null],
+      mappingCustomized: false,
+    };
+    const chassisPart: RobotPart = {
+      id: "foundation-chassis",
+      name: "Compact Square",
+      type: "Structural Block",
+      foundationModelId: "compact-square",
+      position: [0, 0.04, 0],
+      rotation: [0, 0, 0],
+      size: [0.4, 0.08, 0.3],
+      color: "#475569",
+      mass: 1.5,
+    };
+    const parts = [chassisPart];
+    const validationReport = validateRobotAssembly({
+      parts,
+      connections: [],
+      foundation,
+      drivetrain,
+    });
+    const drivetrainValidation = validateDrivetrain(
+      drivetrain,
+      parts,
+      [],
+      foundation
+    );
+
+    const panelHtml = renderToStaticMarkup(
+      createElement(WorkshopLeftPanel, {
+        stage: "motors",
+        foundation,
+        parts,
+        connections: [],
+        drivetrain,
+        selectedPart: null,
+        selectedId: null,
+        hiddenPartIdSet: new Set<string>(),
+        childrenByParent: new Map<string, RobotPart[]>(),
+        anchoredRootParts: parts,
+        unattachedRootParts: [],
+        validationReport,
+        drivetrainValidation,
+        selectedStructuralCatalogueId: "structural-rail",
+        selectedBatteryCatalogueId: "standard-lipo",
+        selectedControllerCatalogueId: "arduino-uno",
+        selectedSensorCatalogueId: "ultrasonic-hc-sr04",
+        selectedMotorCatalogueId: null,
+        selectedWheelCatalogueId: null,
+        installedBatteryDefinition: undefined,
+        installedControllerDefinition: undefined,
+        onSetStage: () => {},
+        onResetRightTabToStage: () => {},
+        onSelectHierarchyPart: () => {},
+        onTogglePartVisibility: () => {},
+        onDeletePart: () => {},
+        onSelectFoundationModel: () => {},
+        onConfigureProcedural: () => {},
+        onResetProcedural: () => {},
+        onImportFoundationStl: () => {},
+        onSelectStructuralCatalogueItem: () => {},
+        onAddStructuralPart: () => null,
+        onReplaceStructuralPart: () => {},
+        onDuplicatePart: () => null,
+        onImportStructuralStl: () => null,
+        onSelectBatteryCatalogueItem: () => {},
+        onSelectControllerCatalogueItem: () => {},
+        onSelectSensorCatalogueItem: () => {},
+        onSelectMotorCatalogueItem: () => {},
+        onSelectWheelCatalogueItem: () => {},
+      })
+    );
+
+    expect(panelHtml).toContain('aria-label="Motors step sections"');
+    expect(panelHtml).toContain("All (14)");
+    expect(panelHtml).toContain("Motors (8)");
+    expect(panelHtml).toContain("Motor Drivers (6)");
+    expect(panelHtml).toContain("MOTORS &amp; ACTUATORS (8)");
+    expect(panelHtml).toContain("MOTOR DRIVERS (6)");
+    expect(panelHtml).toContain('aria-label="Filter motor driver subcategory"');
+    expect(panelHtml).toContain(">H-Bridge<");
+    expect(panelHtml).toContain(">ESC<");
+    expect(panelHtml).toContain(">Servo Ctrl<");
+
+    const expectedDriverIds = [
+      "elec-bts7960-driver",
+      "elec-l298n-hbridge",
+      "elec-tb6612-dual-dc",
+      "elec-pca9685-servo-ctrl",
+      "elec-esc-brushed-30a",
+      "elec-esc-brushless-30a",
+    ];
+    for (const driverId of expectedDriverIds) {
+      expect(panelHtml).toContain(`data-component-id="${driverId}"`);
+    }
+
+    const driverModules = getMotorDriverCatalogue().map(
+      (d) => hardwareRegistry.get(d.id)!
+    );
+    const filterBySubcategory = (subcategory: string) =>
+      driverModules
+        .filter((mod) =>
+          matchesHardwareModuleFilters({
+            module: mod,
+            searchQuery: "",
+            subcategoryFilter: subcategory,
+            activeSpecFilters: new Set(),
+            remoteComponentIds: new Set(),
+          })
+        )
+        .map((mod) => mod.id)
+        .sort();
+
+    expect(filterBySubcategory("h-bridge")).toEqual([
+      "elec-bts7960-driver",
+      "elec-l298n-hbridge",
+      "elec-tb6612-dual-dc",
+    ]);
+    expect(filterBySubcategory("esc")).toEqual([
+      "elec-esc-brushed-30a",
+      "elec-esc-brushless-30a",
+    ]);
+    expect(filterBySubcategory("servo-controllers")).toEqual([
+      "elec-pca9685-servo-ctrl",
+    ]);
   });
 });

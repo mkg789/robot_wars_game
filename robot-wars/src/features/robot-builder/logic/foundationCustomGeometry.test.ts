@@ -12,6 +12,11 @@ import {
   registerParsedStlAsset,
   releaseMeshAsset,
 } from "./meshAssetRegistry";
+import {
+  DEFAULT_TOP_PLATE_THICKNESS_M,
+  getFoundationGeometryDescriptor,
+  TOP_PLATE_STANDOFF_GAP_M,
+} from "./geometryAdapters";
 import { resolvePartMountingInterfaces } from "./mountingInterfaces";
 import {
   generateMountingPatternPoints,
@@ -117,6 +122,150 @@ describe("Phase 4.9: Foundation Construction & Custom STL Geometry", () => {
     const badVal = validateProceduralFoundationConfig(badCfg);
     expect(badVal.isValid).toBe(false);
     expect(badVal.errors.length).toBeGreaterThan(0);
+
+    // Continuous corner riser posts + standoff alignment across framed architectures
+    for (const archId of [
+      "perimeter-frame",
+      "t-slot-frame",
+      "patterned-frame",
+      "hybrid",
+    ] as const) {
+      const cfg = createDefaultProceduralFoundationConfig(archId);
+      const foundation = {
+        modelId: "standard-rectangular" as const,
+        length: cfg.length,
+        width: cfg.width,
+        height: cfg.height,
+        includeTopPlate: archId !== "hybrid",
+        topPlateThickness: DEFAULT_TOP_PLATE_THICKNESS_M,
+        includeFrontCover: false,
+        confirmed: true,
+        mode: "procedural" as const,
+        procedural: cfg,
+      };
+      const generated = generateProceduralFoundationAssembly(foundation);
+      const leftRail = generated.memberParts.find(
+        (m) => m.id === "foundation-member-left-rail"
+      )!;
+      const railTopY = leftRail.position[1] + leftRail.size[1] * 0.5;
+      const posts = generated.memberParts.filter((m) =>
+        m.id.startsWith("foundation-member-post-")
+      );
+      expect(posts).toHaveLength(4);
+      const descriptor = getFoundationGeometryDescriptor(
+        foundation,
+        generated.memberParts
+      );
+      for (const post of posts) {
+        const postBottomY = post.position[1] - post.size[1] * 0.5;
+        const postTopY = post.position[1] + post.size[1] * 0.5;
+        expect(postBottomY).toBeCloseTo(railTopY, 5);
+        expect(Math.abs(post.position[0])).toBeCloseTo(
+          descriptor.topPlateStandoffX,
+          5
+        );
+        expect(Math.abs(post.position[2])).toBeCloseTo(
+          descriptor.topPlateStandoffZ,
+          5
+        );
+        if (archId === "hybrid") {
+          const deck = generated.memberParts.find(
+            (m) => m.id === "foundation-member-base-plate"
+          )!;
+          const deckBottomY = deck.position[1] - deck.size[1] * 0.5;
+          expect(postTopY).toBeCloseTo(deckBottomY, 5);
+          const ribs = generated.memberParts.filter((m) =>
+            m.id.startsWith("foundation-member-rib-")
+          );
+          for (const rib of ribs) {
+            expect(rib.position[1] - rib.size[1] * 0.5).toBeCloseTo(railTopY, 5);
+            expect(rib.position[1] + rib.size[1] * 0.5).toBeCloseTo(
+              deckBottomY,
+              5
+            );
+          }
+        } else {
+          expect(postTopY).toBeCloseTo(cfg.height, 5);
+          const standoffBottomY =
+            cfg.height * 0.5 +
+            descriptor.topPlateRelativeY -
+            DEFAULT_TOP_PLATE_THICKNESS_M * 0.5 -
+            TOP_PLATE_STANDOFF_GAP_M;
+          expect(standoffBottomY).toBeCloseTo(postTopY, 5);
+        }
+      }
+
+      if (cfg.includeCornerBrackets) {
+        const brackets = generated.memberParts.filter((m) =>
+          m.id.startsWith("foundation-member-bracket-")
+        );
+        expect(brackets).toHaveLength(4);
+        expect(
+          brackets.every((b) => b.structuralCatalogueId === "l-bracket")
+        ).toBe(true);
+        const yaws = new Set(
+          brackets.map((b) => Number((b.rotation?.[1] ?? 0).toFixed(4)))
+        );
+        expect(yaws.size).toBe(4);
+      }
+    }
+
+    // Sheet-metal tray flange thickness respects 6 mm default without clamping up to 8 mm
+    const trayCfg = createDefaultProceduralFoundationConfig("sheet-metal-tray");
+    expect(trayCfg.flanges.thicknessM).toBeCloseTo(0.006, 5);
+    const trayGen = generateProceduralFoundationAssembly({
+      modelId: "standard-rectangular",
+      length: trayCfg.length,
+      width: trayCfg.width,
+      height: trayCfg.height,
+      includeTopPlate: false,
+      includeFrontCover: false,
+      confirmed: true,
+      mode: "procedural",
+      procedural: trayCfg,
+    });
+    const leftFlange = trayGen.memberParts.find(
+      (m) => m.id === "foundation-member-flange-left"
+    )!;
+    expect(leftFlange.size[2]).toBeCloseTo(0.006, 5);
+
+    // Narrow 4 mm rails pass validation
+    const narrowRailVal = validateProceduralFoundationConfig({
+      ...createDefaultProceduralFoundationConfig("perimeter-frame"),
+      railWidth: 0.004,
+      railHeight: 0.004,
+    });
+    expect(narrowRailVal.isValid).toBe(true);
+
+    // Linear / t-slot patterns default to 1 row when rows is omitted
+    const linearRes = generateMountingPatternPoints({
+      id: "lin-1",
+      label: "Linear",
+      enabled: true,
+      type: "linear",
+      origin: [0, 0.06, 0],
+      orientation: "top",
+      spacingXM: 0.05,
+      spacingZM: 0.05,
+      boundsLengthM: 0.2,
+      boundsWidthM: 0.1,
+      holeDiameterM: 0.005,
+    });
+    expect(linearRes.rows).toBe(1);
+    const tSlotRes = generateMountingPatternPoints({
+      id: "tslot-1",
+      label: "T-Slot",
+      enabled: true,
+      type: "t-slot",
+      origin: [0, 0.06, 0],
+      orientation: "top",
+      spacingXM: 0.05,
+      spacingZM: 0.05,
+      boundsLengthM: 0.2,
+      boundsWidthM: 0.1,
+      holeDiameterM: 0.005,
+    });
+    expect(tSlotRes.rows).toBe(1);
   });
 
   it("resizes procedural foundations cleanly, updates mounting interfaces, preserves attachments, and supports undo/redo", () => {

@@ -20,6 +20,7 @@ import {
   getPartCylinderDimensions,
 } from "../../features/robot-builder/logic/geometryAdapters";
 import type {
+  FoundationConfig,
   RobotPart,
   TransformMode,
 } from "../../features/robot-builder/types/robot.types";
@@ -45,6 +46,7 @@ type RobotObjectProps = {
   attached: boolean;
   highlighted?: boolean;
   hasProceduralMembers?: boolean;
+  foundation?: FoundationConfig | null;
 };
 
 function FallbackPrimitiveMesh({
@@ -128,6 +130,7 @@ export default function RobotObject({
   attached,
   highlighted = false,
   hasProceduralMembers = false,
+  foundation = null,
 }: RobotObjectProps) {
   const groupRef = useRef<Group>(null);
   const isTransformingRef = useRef(false);
@@ -277,6 +280,7 @@ export default function RobotObject({
           size={boxExtents}
           color={part.color}
           selected={isSelectedOrHighlighted}
+          foundation={foundation}
         />
       ) : componentModule ? (
         <componentModule.Graphics

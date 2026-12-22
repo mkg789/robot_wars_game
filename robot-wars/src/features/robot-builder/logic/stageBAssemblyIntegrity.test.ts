@@ -387,6 +387,56 @@ describe("Stage B: Geometry & Assembly Integrity (CF-3, HP-2, CF-2)", () => {
     expect(afterOffset.position[0]).toBeCloseTo(posBeforeOffset[0] + 0.15, 4);
     expect(afterOffset.position[1]).toBeCloseTo(posBeforeOffset[1] + 0.05, 4);
     expect(afterOffset.position[2]).toBeCloseTo(posBeforeOffset[2] - 0.1, 4);
+
+    // 4. Custom multi-box collision boxes survive mode-preserving import updates, while proxy-* boxes are discarded on mode switch
+    const customBoxes = [
+      { id: "user-arm-left", center: [0, 0, 0.08] as const, size: [0.1, 0.1, 0.05] as const },
+      { id: "user-arm-right", center: [0, 0, -0.08] as const, size: [0.1, 0.1, 0.05] as const },
+    ];
+    const preservedMulti = buildCustomCollisionConfig({
+      mode: "multi-box",
+      extents: [0.2, 0.2, 0.2],
+      customBoxes,
+    });
+    expect(preservedMulti.boxes).toEqual(customBoxes);
+    const discardedStaleProxy = buildCustomCollisionConfig({
+      mode: "multi-box",
+      extents: [0.2, 0.2, 0.2],
+      customBoxes: [{ id: "proxy-primary-box", center: [0, 0, 0], size: [0.9, 0.9, 0.9] }],
+    });
+    expect(discardedStaleProxy.boxes.some((b) => b.id === "proxy-primary-box")).toBe(false);
+
+    // 5. Updating a custom mounting interface re-syncs its mounted child; removing it prunes the orphaned connection
+    const customIfaceId = "custom-deck-pad";
+    useRobotStore.getState().addCustomMountingInterface("foundation-chassis", {
+      id: customIfaceId,
+      label: "Custom Deck Pad",
+      kind: "plate-mount",
+      position: [0.05, 0.03, 0],
+      rotation: [0, 0, 0],
+      compatibleWith: ["generic-structural", "plate-mount"],
+      compatibilityStatus: "compatible",
+      isCustom: true,
+    });
+    const childId = useRobotStore.getState().addStructuralPart("l-bracket", {
+      parentId: "foundation-chassis",
+      parentInterfaceId: customIfaceId,
+    })!;
+    const beforeMoveChild = useRobotStore.getState().parts.find((p) => p.id === childId)!;
+    useRobotStore.getState().updateCustomMountingInterface("foundation-chassis", customIfaceId, {
+      position: [0.05, 0.09, 0],
+    });
+    const afterMoveChild = useRobotStore.getState().parts.find((p) => p.id === childId)!;
+    expect(afterMoveChild.position[1]).toBeCloseTo(beforeMoveChild.position[1] + 0.06, 4);
+
+    useRobotStore.getState().removeCustomMountingInterface("foundation-chassis", customIfaceId);
+    const afterRemoveState = useRobotStore.getState();
+    expect(
+      afterRemoveState.connections.some((c) => c.parentMountPointId === customIfaceId)
+    ).toBe(false);
+    expect(
+      afterRemoveState.parts.find((p) => p.id === childId)?.parentAttachmentId
+    ).toBeUndefined();
   });
 
   it("F5: reports multi-node cycles, graph integrity violations, and handles malformed graphs without breaking transform sync", () => {

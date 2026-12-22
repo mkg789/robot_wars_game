@@ -22,7 +22,7 @@ const electricalCatalogueItem = makeControllerItem({
   adcCount: 8,
   digitalCount: 14,
   protocols: ["uart", "spi", "i2c", "usb"],
-  powerConnector: "micro-usb",
+  powerConnector: "mini-usb",
   dims: { length: DIMENSIONS.length, height: DIMENSIONS.height, width: DIMENSIONS.width },
   massKg: MASS_KG,
   color: COLOR,
@@ -106,7 +106,20 @@ export const arduinoNanoSpecs: HardwareComponentSpecs = {
     mechanicalMountCategory: electricalCatalogueItem.mechanicalMountCategory,
     datasheetUrl: electricalCatalogueItem.datasheetUrl,
     provenance: electricalCatalogueItem.provenance,
-    assumptions: electricalCatalogueItem.assumptions,
-    electricalSpecTemplate: electricalCatalogueItem.electricalSpecTemplate,
+    assumptions: [
+      ...electricalCatalogueItem.assumptions,
+      "A6 and A7 are analog-input-only pins (no digital I/O buffer).",
+      "D0 (RX) and D1 (TX) share the onboard USB-to-UART bridge (CH340/FT232R).",
+      "Onboard 5V linear regulator (VIN 7–12V) is thermally derated near 12V; Mini-USB supply is limited to ~500mA via Schottky diode.",
+    ],
+    electricalSpecTemplate: {
+      ...electricalCatalogueItem.electricalSpecTemplate,
+      assumptions: [
+        ...electricalCatalogueItem.electricalSpecTemplate.assumptions,
+        "A6 and A7 are analog-input-only pins (no digital I/O buffer).",
+        "D0 (RX) and D1 (TX) share the onboard USB-to-UART bridge (CH340/FT232R).",
+        "Onboard 5V linear regulator (VIN 7–12V) is thermally derated near 12V; Mini-USB supply is limited to ~500mA via Schottky diode.",
+      ],
+    },
   },
 };

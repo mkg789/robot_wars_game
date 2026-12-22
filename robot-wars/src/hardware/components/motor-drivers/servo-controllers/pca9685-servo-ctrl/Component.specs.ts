@@ -6,6 +6,8 @@ import {
 } from "../../../../shared/electricalBuilders";
 
 const DATASHEET_URL = "https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf";
+const PCA9685_PROV = datasheetProv(DATASHEET_URL, "NXP PCA9685 datasheet");
+const PCA9685_GND = makeGroundPair("pca", PCA9685_PROV);
 
 export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
   id: "elec-pca9685-servo-ctrl",
@@ -54,14 +56,24 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
     color: "#7c3aed",
     mechanicalMountCategory: "plate-mount",
     datasheetUrl: DATASHEET_URL,
-    provenance: datasheetProv(DATASHEET_URL),
+    provenance: PCA9685_PROV,
     assumptions: [
-      "Servo actuator power draw flows through external V+ terminal, not controller VCC.",
+      "Servo actuator power draw flows through external V+ terminal, not logic VCC (VDD 2.3–5.5V).",
+      "PWM output logic level tracks VCC (VDD); OE pin is active-low (pulled low on standard breakouts); default I2C address is 0x40.",
     ],
     electricalSpecTemplate: {
       componentType: "motor-driver",
       model: "PCA9685",
       interfaces: [
+        {
+          interfaceId: "pca-vcc-in",
+          name: "Logic Power Supply (VCC / VDD)",
+          role: "power-input",
+          voltageSpec: { minV: 2.3, nominalV: 3.3, maxV: 5.5 },
+          pinIds: ["pca-vcc"],
+          groundReferenceInterfaceId: "pca-gnd",
+          provenance: PCA9685_PROV,
+        },
         {
           interfaceId: "pca-vplus-in",
           name: "Servo Power Rail (V+)",
@@ -85,7 +97,7 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
           supportedSignals: ["i2c"],
           pinIds: ["pca-i2c"],
           groundReferenceInterfaceId: "pca-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: PCA9685_PROV,
         },
         {
           interfaceId: "pca-pwm-out",
@@ -95,9 +107,9 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
           supportedSignals: ["pwm"],
           pinIds: ["pca-ch0"],
           groundReferenceInterfaceId: "pca-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: PCA9685_PROV,
         },
-        makeGroundPair("pca", datasheetProv("PCA9685 Datasheet")).iface,
+        PCA9685_GND.iface,
       ],
       pins: [
         {
@@ -108,6 +120,7 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
           role: "power-input",
           direction: "input",
           supportedVoltage: { minV: 4.5, maxV: 6.5 },
+          currentLimits: { maxContinuousA: 10 },
           signalTypes: [],
           isPower: true,
           provenance: estimatedProv("V+ rail"),
@@ -122,7 +135,7 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
           supportedVoltage: { minV: 2.3, maxV: 5.5 },
           signalTypes: ["i2c"],
           communicationCapabilities: ["i2c"],
-          provenance: datasheetProv("PCA9685 Datasheet"),
+          provenance: PCA9685_PROV,
         },
         {
           pinId: "pca-ch0",
@@ -134,19 +147,36 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
           supportedVoltage: { minV: 2.3, maxV: 5.5 },
           signalTypes: ["pwm"],
           pwmCapable: true,
-          provenance: datasheetProv("PCA9685 Datasheet"),
+          provenance: PCA9685_PROV,
         },
-        makeGroundPair("pca", datasheetProv("PCA9685 Datasheet")).pin,
+        {
+          pinId: "pca-vcc",
+          pinName: "VCC (VDD)",
+          pinNumber: 4,
+          pinType: "power",
+          role: "power-input",
+          direction: "input",
+          supportedVoltage: { minV: 2.3, nominalV: 3.3, maxV: 5.5 },
+          signalTypes: [],
+          isPower: true,
+          provenance: PCA9685_PROV,
+        },
+        PCA9685_GND.pin,
       ],
       connectors: [],
       driverOrRegulatorSpec: {
+        powerRole: "motor-driver",
+        outputTopology: "servo-pwm",
         inputVoltageRangeV: { minV: 2.3, maxV: 5.5 },
         outputVoltageRangeV: { minV: 4.5, maxV: 6.5 },
         channelCount: 16,
       },
-      assumptions: [],
+      assumptions: [
+        "Servo power flows through external V+ terminal separately from logic VCC (VDD 2.3–5.5V).",
+        "PWM output logic level tracks VCC; OE pin is active-low (enabled when grounded); default I2C address is 0x40.",
+      ],
       unknownFields: [],
-      provenance: datasheetProv(DATASHEET_URL),
+      provenance: PCA9685_PROV,
     },
   },
 };

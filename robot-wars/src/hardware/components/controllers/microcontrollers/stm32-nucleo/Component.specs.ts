@@ -4,28 +4,30 @@ import { datasheetProv, makeControllerItem } from "../../../../shared/electrical
 const DIMENSIONS = { length: 0.082, width: 0.07, height: 0.016 } as const;
 const MASS_KG = 0.036;
 const COLOR = "#2563eb";
+const NAME = "STM32 Nucleo-64";
+const DESCRIPTION =
+  "ARM Cortex-M4 3.3V development board (VIN 7–12V, timers/PWM, ADC, SPI/I2C/UART/USB).";
 const DATASHEET_URL =
   "https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf";
 
 const electricalCatalogueItem = makeControllerItem({
   id: "elec-stm32-nucleo",
-  name: "STM32 Nucleo-64",
-  description:
-    "ARM Cortex-M 3.3V development board (VIN 7–12V, timers/PWM, ADC, CAN/SPI/I2C/UART).",
+  name: NAME,
+  description: DESCRIPTION,
   boardArchitecture: "ARM Cortex-M4 32-bit",
   logicV: 3.3,
   vinMinV: 7.0,
   vinMaxV: 12.0,
   idleCurrentA: 0.05,
   maxRailA: 0.5,
-  pwmCount: 12,
+  pwmCount: 16,
   adcCount: 16,
-  digitalCount: 38,
-  protocols: ["uart", "spi", "i2c", "can", "usb"],
-  powerConnector: "pin-header",
-  dims: { length: 0.082, height: 0.016, width: 0.07 },
-  massKg: 0.036,
-  color: "#1e40af",
+  digitalCount: 50,
+  protocols: ["uart", "spi", "i2c", "usb"],
+  powerConnector: "mini-usb",
+  dims: { length: DIMENSIONS.length, height: DIMENSIONS.height, width: DIMENSIONS.width },
+  massKg: MASS_KG,
+  color: COLOR,
   datasheetUrl: DATASHEET_URL,
   prov: datasheetProv(DATASHEET_URL),
 });
@@ -33,9 +35,8 @@ const electricalCatalogueItem = makeControllerItem({
 export const stm32NucleoSpecs: HardwareComponentSpecs = {
   id: "stm32-nucleo",
   legacyIds: ["elec-stm32-nucleo"],
-  name: "STM32 Nucleo",
-  description:
-    "ARM Cortex-M 3.3V development board (VIN 7–12V, timers/PWM, ADC, CAN/SPI/I2C/UART).",
+  name: NAME,
+  description: DESCRIPTION,
   category: "controllers",
   subcategory: "microcontrollers",
   dimensions: DIMENSIONS,
@@ -71,7 +72,7 @@ export const stm32NucleoSpecs: HardwareComponentSpecs = {
         verified: true,
         source: DATASHEET_URL,
         notes:
-          "VIN external input range 7-12V recommended (6-15V limit) via on-board LDO regulator (LD39050PU33R / 500mA).",
+          "VIN external input range 7-12V recommended (6-15V limit) via cascaded dual-LDO regulators (5V LD1117S50TR -> 3.3V LD39050PU33R / 500mA); continuous 500mA draw at 12V VIN is thermally limited by the 5V LDO dissipation.",
       },
     },
     interfaces: {
@@ -85,7 +86,7 @@ export const stm32NucleoSpecs: HardwareComponentSpecs = {
       verified: true,
       source: DATASHEET_URL,
       notes:
-        "STMicroelectronics UM1724 User Manual: STM32 Nucleo-64 boards (NUCLEO-F401RE) & STM32F401xD/xE Datasheet. Morpho headers expose full pin count (50 GPIOs, 16 ADC channels) while Arduino headers expose standard Arduino subset (16 GPIOs, 6 ADC channels). Onboard micro-USB connector (CN1) connects to ST-LINK debugger/virtual COM port; native MCU USB 2.0 FS OTG peripheral requires external physical breakout hardware on PA11/PA12.",
+        "STMicroelectronics UM1724 User Manual: STM32 Nucleo-64 boards (NUCLEO-F401RE) & STM32F401xD/xE Datasheet. Morpho headers expose full pin count (50 GPIOs, 16 ADC channels) while Arduino headers expose standard Arduino subset (16 GPIOs, 6 ADC channels). Onboard Mini-USB Type-B connector (CN1) connects to ST-LINK debugger/virtual COM port; native MCU USB 2.0 FS OTG peripheral requires external physical breakout hardware on PA11/PA12. STM32F401RE has no hardware CAN peripheral.",
     },
   },
   controllerProfile: {

@@ -427,6 +427,7 @@ export default function RobotScene({
       moveAxis,
       foundation,
       chassisPart,
+      structuralParts: parts,
     });
 
     const cleanup = () => {
@@ -463,6 +464,7 @@ export default function RobotScene({
         cameraDirection,
         foundation: storeState.foundation,
         chassisPart: liveChassis,
+        parts: storeState.parts,
         snapEnabled: storeState.placementSnapEnabled,
       });
       session = projected.nextSession;
@@ -839,6 +841,7 @@ export default function RobotScene({
             )}
             transformMode={transformMode}
             hasProceduralMembers={hasProceduralMembers}
+            foundation={foundation}
             onSelect={() => setSelectedId(part.id)}
             onTransformUpdate={(position, rotation, size) =>
               updatePartTransform(part.id, position, rotation, size)
@@ -886,6 +889,14 @@ export default function RobotScene({
       {motorZones.map((zone) => {
         const occupied = occupiedZoneIds.has(zone.id);
         const isZoneSelected = selectedMountZoneId === zone.id;
+        const baseZoneRadius = foundation
+          ? Math.max(
+              0.016,
+              Math.min(0.065, Math.min(foundation.length, foundation.width) * 0.12)
+            )
+          : 0.024;
+        const zoneRadius = isZoneSelected ? baseZoneRadius * 1.2 : baseZoneRadius;
+        const zoneHeight = Math.max(0.006, Math.min(0.02, zoneRadius * 0.35));
         return (
           <group
             key={zone.id}
@@ -898,12 +909,7 @@ export default function RobotScene({
           >
             <mesh>
               <cylinderGeometry
-                args={[
-                  isZoneSelected ? 0.16 : 0.13,
-                  isZoneSelected ? 0.16 : 0.13,
-                  0.025,
-                  24,
-                ]}
+                args={[zoneRadius, zoneRadius, zoneHeight, 24]}
               />
               <meshStandardMaterial
                 color={
@@ -918,7 +924,8 @@ export default function RobotScene({
                 }
                 emissiveIntensity={isZoneSelected ? 0.32 : 0.12}
                 transparent
-                opacity={0.82}
+                opacity={isZoneSelected ? 0.58 : occupied ? 0.38 : 0.44}
+                depthWrite={false}
                 roughness={0.48}
               />
             </mesh>

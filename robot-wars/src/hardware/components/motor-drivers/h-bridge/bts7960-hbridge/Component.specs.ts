@@ -3,6 +3,8 @@ import { datasheetProv, makeGroundPair } from "../../../../shared/electricalBuil
 
 const DATASHEET_URL =
   "https://www.infineon.com/dgdl/Infineon-BTS7960-DS-v01_02-en.pdf";
+const BTS7960_PROV = datasheetProv(DATASHEET_URL, "Infineon BTS7960 datasheet");
+const BTS7960_GND = makeGroundPair("bts7960", BTS7960_PROV, "bts7960-term");
 
 export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
   id: "elec-bts7960-driver",
@@ -53,9 +55,10 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
     color: "#7f1d1d",
     mechanicalMountCategory: "plate-mount",
     datasheetUrl: DATASHEET_URL,
-    provenance: datasheetProv(DATASHEET_URL, "Infineon BTS7960 datasheet"),
+    provenance: BTS7960_PROV,
     assumptions: [
       "20A continuous rating reflects standard aluminum-heatsink IBT-2 module thermal limit.",
+      "Assumes R_EN and L_EN tied high (enabled) and 5V VCC feeding the onboard 74HC244 buffer (3.3V inputs have marginal V_IH margin); PWM capped near ~25kHz.",
     ],
     electricalSpecTemplate: {
       componentType: "motor-driver",
@@ -70,7 +73,7 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
           pinIds: ["bts7960-vm"],
           connectorId: "bts7960-term",
           groundReferenceInterfaceId: "bts7960-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
         {
           interfaceId: "bts7960-ctrl-in",
@@ -86,7 +89,7 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
           pinIds: ["bts7960-rpwm", "bts7960-lpwm"],
           connectorId: "bts7960-hdr",
           groundReferenceInterfaceId: "bts7960-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
         {
           interfaceId: "bts7960-motor-out",
@@ -95,12 +98,13 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
           voltageSpec: { minV: 6.0, nominalV: 12.0, maxV: 27.0 },
           currentSpec: { maxContinuousA: 20.0, peakOrStallA: 43.0 },
           supportedSignals: ["pwm"],
+          reversiblePolarity: true,
           pinIds: ["bts7960-mout"],
           connectorId: "bts7960-term",
           groundReferenceInterfaceId: "bts7960-gnd",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
-        makeGroundPair("bts7960", datasheetProv(DATASHEET_URL), "bts7960-term").iface,
+        BTS7960_GND.iface,
       ],
       pins: [
         {
@@ -115,7 +119,7 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
           signalTypes: [],
           isPower: true,
           connectorId: "bts7960-term",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
         {
           pinId: "bts7960-rpwm",
@@ -134,7 +138,7 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
           pwmCapable: true,
           digitalCapable: true,
           connectorId: "bts7960-hdr",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
         {
           pinId: "bts7960-lpwm",
@@ -153,7 +157,7 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
           pwmCapable: true,
           digitalCapable: true,
           connectorId: "bts7960-hdr",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
         {
           pinId: "bts7960-mout",
@@ -168,9 +172,9 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
           pwmCapable: true,
           isPower: true,
           connectorId: "bts7960-term",
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
-        makeGroundPair("bts7960", datasheetProv(DATASHEET_URL), "bts7960-term").pin,
+        BTS7960_GND.pin,
       ],
       connectors: [
         {
@@ -183,7 +187,7 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
             { pinNumber: 2, pinId: "bts7960-gnd-pin", label: "B-" },
             { pinNumber: 3, pinId: "bts7960-mout", label: "M+/M-" },
           ],
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
         {
           connectorId: "bts7960-hdr",
@@ -194,10 +198,12 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
             { pinNumber: 1, pinId: "bts7960-rpwm", label: "RPWM" },
             { pinNumber: 2, pinId: "bts7960-lpwm", label: "LPWM" },
           ],
-          provenance: datasheetProv(DATASHEET_URL),
+          provenance: BTS7960_PROV,
         },
       ],
       driverOrRegulatorSpec: {
+        powerRole: "motor-driver",
+        outputTopology: "dc-hbridge",
         inputVoltageRangeV: { minV: 6.0, maxV: 27.0 },
         outputVoltageRangeV: { minV: 6.0, maxV: 27.0 },
         continuousCurrentPerChannelA: 20.0,
@@ -205,9 +211,12 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
         channelCount: 1,
         logicControlVoltageV: 5.0,
       },
-      assumptions: [],
+      assumptions: [
+        "20A continuous rating reflects standard aluminum-heatsink IBT-2 module thermal limit.",
+        "Assumes R_EN and L_EN tied high (enabled) and 5V VCC powering the onboard 74HC244 buffer (3.3V logic has marginal V_IH margin); PWM capped near ~25kHz.",
+      ],
       unknownFields: [],
-      provenance: datasheetProv(DATASHEET_URL),
+      provenance: BTS7960_PROV,
     },
   },
 };

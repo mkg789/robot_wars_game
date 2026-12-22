@@ -322,17 +322,17 @@ describe("Reusable 3D Component Placement & Camera Presets", () => {
     const motor = state.parts.find((p) => p.type === "Motor")!;
     const f = state.foundation!;
 
-    const surfaces = resolveChassisMountingSurfaces(f, chassis);
+    const surfaces = resolveChassisMountingSurfaces(f, chassis, state.parts);
     const innerTop = surfaces.find((s) => s.id === "surface-top")!;
     const lowerDeck = surfaces.find((s) => s.id === "surface-deck")!;
-    expect(innerTop.halfSpanU).toBeCloseTo(f.length * 0.5 * 0.82, 4);
+    expect(innerTop.halfSpanU).toBeCloseTo(f.length * 0.5, 4);
     expect(lowerDeck.center[1]).toBeCloseTo(f.height, 4);
     expect(innerTop.center[1]).toBeCloseTo(
       lowerDeck.center[1] + TOP_PLATE_STANDOFF_GAP_M + DEFAULT_TOP_PLATE_THICKNESS_M,
       4
     );
 
-    // Ray in outer perimeter (between 0.82L and L) projects onto lower perimeter deck, NOT floating in air
+    // Ray in outer perimeter of a framed procedural chassis lands on the full-span top plate
     const rimX = f.length * 0.5 * 0.92;
     const rimOrigin: [number, number, number] = [rimX, 3.0, 0];
     const rimSession = beginComponentDragSession({
@@ -343,6 +343,7 @@ describe("Reusable 3D Component Placement & Camera Presets", () => {
       moveAxis: "free",
       foundation: f,
       chassisPart: chassis,
+      structuralParts: state.parts,
     });
     const rimProj = projectCursorToComponentPosition({
       session: rimSession,
@@ -352,10 +353,44 @@ describe("Reusable 3D Component Placement & Camera Presets", () => {
       cameraDirection: [0, -1, 0],
       foundation: f,
       chassisPart: chassis,
+      parts: state.parts,
       snapEnabled: false,
     });
-    expect(rimProj.activeSurfaceId).toBe("surface-deck");
-    expect(rimProj.position[1]).toBeCloseTo(f.height + battery.size[1] * 0.5, 3);
+    expect(rimProj.activeSurfaceId).toBe("surface-top");
+    expect(rimProj.position[1]).toBeCloseTo(
+      f.height +
+        TOP_PLATE_STANDOFF_GAP_M +
+        DEFAULT_TOP_PLATE_THICKNESS_M +
+        battery.size[1] * 0.5,
+      3
+    );
+
+    // Non-procedural preset top plate keeps 0.82L x 0.78W ratio and outer rim falls onto lower deck
+    const presetFoundation = { ...f, mode: undefined, procedural: undefined };
+    const presetSurfaces = resolveChassisMountingSurfaces(presetFoundation, chassis);
+    const presetInnerTop = presetSurfaces.find((s) => s.id === "surface-top")!;
+    expect(presetInnerTop.halfSpanU).toBeCloseTo(f.length * 0.5 * 0.82, 4);
+    const presetRimSession = beginComponentDragSession({
+      part: battery,
+      rayOrigin: rimOrigin,
+      rayDirection: [0, -1, 0],
+      cameraDirection: [0, -1, 0],
+      moveAxis: "free",
+      foundation: presetFoundation,
+      chassisPart: chassis,
+    });
+    const presetRimProj = projectCursorToComponentPosition({
+      session: presetRimSession,
+      part: battery,
+      rayOrigin: rimOrigin,
+      rayDirection: [0, -1, 0],
+      cameraDirection: [0, -1, 0],
+      foundation: presetFoundation,
+      chassisPart: chassis,
+      snapEnabled: false,
+    });
+    expect(presetRimProj.activeSurfaceId).toBe("surface-deck");
+    expect(presetRimProj.position[1]).toBeCloseTo(f.height + battery.size[1] * 0.5, 3);
 
     // Zoned motor inside procedural rail pocket does not false-trigger rail collision error
     const pocketEval = evaluateLiveComponentPlacement({

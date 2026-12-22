@@ -5,6 +5,23 @@ import {
   makeSimpleConnector,
 } from "../../../../shared/electricalBuilders";
 
+const ESC_PROV = datasheetProv("30A Brushed ESC w/ 5V 1A BEC Datasheet");
+const ESC_GND = makeGroundPair("esc", ESC_PROV, "esc-xt60");
+const ESC_BAT_POS_PIN = {
+  pinId: "esc-bat-pos",
+  pinName: "BAT+",
+  pinNumber: 1,
+  pinType: "power" as const,
+  role: "power-input" as const,
+  direction: "input" as const,
+  supportedVoltage: { minV: 6.0, nominalV: 11.1, maxV: 12.6 },
+  currentLimits: { maxContinuousA: 30, peakOrStallA: 45 },
+  signalTypes: [],
+  isPower: true,
+  connectorId: "esc-xt60",
+  provenance: ESC_PROV,
+};
+
 export const escBrushed30aSpecs: HardwareComponentSpecs = {
   id: "elec-esc-brushed-30a",
   legacyIds: ["esc-brushed-30a"],
@@ -52,9 +69,11 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
     massKg: 0.036,
     color: "#ea580c",
     mechanicalMountCategory: "plate-mount",
-    provenance: datasheetProv("30A Brushed ESC w/ 5V 1A BEC Datasheet"),
+    provenance: ESC_PROV,
     assumptions: [
-      "BEC current limited to 1A continuous for receiver/controller; use external BEC for high-torque servos.",
+      "BEC current limited to 1A continuous (typical linear 5V regulator) for receiver/controller; use external BEC for high-torque servos.",
+      "Controlled via standard 50Hz RC PWM (1000–2000us); internal H-bridge switching typically ~2–16kHz.",
+      "30A continuous rating requires adequate airflow over the aluminum heatsink; derate in enclosed bays.",
     ],
     electricalSpecTemplate: {
       componentType: "motor-driver",
@@ -69,7 +88,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           pinIds: ["esc-bat-pos"],
           connectorId: "esc-xt60",
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: datasheetProv("30A Brushed ESC Datasheet"),
+          provenance: ESC_PROV,
         },
         {
           interfaceId: "esc-pwm-in",
@@ -84,7 +103,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           supportedSignals: ["pwm", "ppm"],
           pinIds: ["esc-sig"],
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: datasheetProv("30A Brushed ESC Datasheet"),
+          provenance: ESC_PROV,
         },
         {
           interfaceId: "esc-motor-out",
@@ -93,9 +112,10 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           voltageSpec: { minV: 6.0, nominalV: 11.1, maxV: 12.6 },
           currentSpec: { maxContinuousA: 30, peakOrStallA: 45 },
           supportedSignals: ["pwm"],
+          reversiblePolarity: true,
           pinIds: ["esc-m-out"],
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: datasheetProv("30A Brushed ESC Datasheet"),
+          provenance: ESC_PROV,
         },
         {
           interfaceId: "esc-bec-out",
@@ -105,26 +125,12 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           currentSpec: { maxContinuousA: 1.0 },
           pinIds: ["esc-bec"],
           groundReferenceInterfaceId: "esc-gnd",
-          provenance: datasheetProv("30A Brushed ESC 5V BEC Spec"),
+          provenance: ESC_PROV,
         },
-        makeGroundPair("esc", datasheetProv("30A Brushed ESC Common Ground"), "esc-xt60")
-          .iface,
+        ESC_GND.iface,
       ],
       pins: [
-        {
-          pinId: "esc-bat-pos",
-          pinName: "BAT+",
-          pinNumber: 1,
-          pinType: "power",
-          role: "power-input",
-          direction: "input",
-          supportedVoltage: { minV: 6.0, maxV: 12.6 },
-          currentLimits: { maxContinuousA: 30, peakOrStallA: 45 },
-          signalTypes: [],
-          isPower: true,
-          connectorId: "esc-xt60",
-          provenance: datasheetProv("30A Brushed ESC Datasheet"),
-        },
+        ESC_BAT_POS_PIN,
         {
           pinId: "esc-sig",
           pinName: "PWM SIG",
@@ -135,7 +141,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           supportedVoltage: { minV: 3.0, nominalV: 5.0, maxV: 5.5 },
           signalTypes: ["pwm", "ppm"],
           pwmCapable: true,
-          provenance: datasheetProv("30A Brushed ESC Datasheet"),
+          provenance: ESC_PROV,
         },
         {
           pinId: "esc-m-out",
@@ -144,12 +150,12 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           pinType: "power",
           role: "power-output",
           direction: "output",
-          supportedVoltage: { minV: 6.0, maxV: 12.6 },
+          supportedVoltage: { minV: 6.0, nominalV: 11.1, maxV: 12.6 },
           currentLimits: { maxContinuousA: 30, peakOrStallA: 45 },
           signalTypes: ["pwm"],
           pwmCapable: true,
           isPower: true,
-          provenance: datasheetProv("30A Brushed ESC Datasheet"),
+          provenance: ESC_PROV,
         },
         {
           pinId: "esc-bec",
@@ -162,44 +168,37 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
           currentLimits: { maxContinuousA: 1.0 },
           signalTypes: [],
           isPower: true,
-          provenance: datasheetProv("30A Brushed ESC 5V BEC Spec"),
+          provenance: ESC_PROV,
         },
-        makeGroundPair("esc", datasheetProv("30A Brushed ESC Common Ground"), "esc-xt60")
-          .pin,
+        ESC_GND.pin,
       ],
       connectors: [
         makeSimpleConnector(
           "esc-xt60",
           "xt60",
           "ESC Battery XT60",
-          [
-            {
-              pinId: "esc-bat-pos",
-              pinName: "BAT+",
-              pinNumber: 1,
-              pinType: "power",
-              role: "power-input",
-              direction: "input",
-              signalTypes: [],
-              provenance: datasheetProv("XT60 Battery Input"),
-            },
-          ],
-          datasheetProv("XT60"),
+          [ESC_BAT_POS_PIN, ESC_GND.pin],
+          ESC_PROV,
           30
         ),
       ],
       driverOrRegulatorSpec: {
+        powerRole: "motor-driver",
+        outputTopology: "dc-hbridge",
         inputVoltageRangeV: { minV: 6.0, maxV: 12.6 },
         outputVoltageRangeV: { minV: 6.0, maxV: 12.6 },
         continuousCurrentPerChannelA: 30,
         peakCurrentA: 45,
         channelCount: 1,
+        logicControlVoltageV: 5.0,
       },
       assumptions: [
         "Supports 2S-3S battery chemistry; 4S exceeds voltage envelope.",
+        "Linear 5V/1A BEC is thermally limited at 3S input; avoid driving high-current servos from BEC.",
+        "Standard 50Hz RC PWM input (1000–2000us) with airflow required for sustained 30A operation.",
       ],
       unknownFields: [],
-      provenance: datasheetProv("30A Brushed ESC Datasheet"),
+      provenance: ESC_PROV,
     },
   },
 };

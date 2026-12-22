@@ -363,6 +363,11 @@ export function WorkshopStageRightPanel({
     return mod?.category === "motors" && mod.specs.motorProfile?.isDrivetrainMotor === false;
   });
 
+  const installedMotorDrivers = parts.filter((part) => {
+    const mod = hardwareRegistry.resolveForPart(part);
+    return Boolean(mod?.specs.motorDriverProfile);
+  });
+
   const installedSupportModules = parts.filter((part) => {
     const mod = hardwareRegistry.resolveForPart(part);
     return Boolean(
@@ -1569,6 +1574,15 @@ export function WorkshopStageRightPanel({
               AUXILIARY ACTUATORS ({installedAuxiliaryActuators.length})
             </div>
             {renderInstalledAccessoryRows(installedAuxiliaryActuators)}
+          </>
+        )}
+
+        {installedMotorDrivers.length > 0 && (
+          <>
+            <div className="section-label">
+              MOTOR DRIVERS ({installedMotorDrivers.length})
+            </div>
+            {renderInstalledAccessoryRows(installedMotorDrivers)}
           </>
         )}
 

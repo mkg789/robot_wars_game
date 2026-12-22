@@ -12,6 +12,8 @@ export const EscBrushless30aComponent: HardwareComponentModule = {
   subcategory: escBrushless30aSpecs.subcategory,
   description: escBrushless30aSpecs.description,
   specs: escBrushless30aSpecs,
+  // Frame XT60 input plug (-X) through 3-phase bullet/JR servo pigtail (+X) (~0.1076 m total visual span)
+  viewerDimensions: { length: 0.11, height: 0.012, width: 0.028 },
   Graphics: EscBrushless30aGraphics,
   logic: escBrushless30aLogic,
   assets: ESC_BRUSHLESS_30A_ASSET_MANIFEST,

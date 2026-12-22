@@ -85,6 +85,7 @@ export function MountingPatternOverlayContent({
   readonly markers: ReadonlyArray<{
     readonly id: string;
     readonly position: readonly [number, number, number];
+    readonly rotation?: readonly [number, number, number];
     readonly diameter: number;
   }>;
 }) {
@@ -98,6 +99,11 @@ export function MountingPatternOverlayContent({
         <mesh
           key={marker.id}
           position={[marker.position[0], marker.position[1], marker.position[2]]}
+          rotation={
+            marker.rotation
+              ? [marker.rotation[0], marker.rotation[1], marker.rotation[2]]
+              : [0, 0, 0]
+          }
           scale={[marker.diameter, 1, marker.diameter]}
           geometry={sharedResources.geometry}
           material={sharedResources.material}
@@ -110,20 +116,34 @@ export function MountingPatternOverlayContent({
 
 export function MountingPatternOverlay({
   patterns,
-  yOffset = 0.004,
+  yOffset = 0.0015,
 }: {
   readonly patterns?: readonly MountingPatternConfig[];
   readonly yOffset?: number;
 }) {
   const markers = useMemo(() => {
     if (!patterns || patterns.length === 0) return [];
-    return patterns.flatMap((pattern) =>
-      generateMountingPatternPoints(pattern).points.map((pt) => ({
-        id: pt.id,
-        position: [pt.position[0], pt.position[1] + yOffset, pt.position[2]] as const,
-        diameter: Math.max(0.008, pattern.holeDiameterM),
-      }))
-    );
+    const euler = new THREE.Euler();
+    const normalOffset = new THREE.Vector3();
+    return patterns.flatMap((pattern) => {
+      if (!Number.isFinite(pattern.holeDiameterM) || pattern.holeDiameterM <= 0) {
+        return [];
+      }
+      return generateMountingPatternPoints(pattern).points.map((pt) => {
+        euler.set(pt.rotation[0], pt.rotation[1], pt.rotation[2], "XYZ");
+        normalOffset.set(0, yOffset, 0).applyEuler(euler);
+        return {
+          id: pt.id,
+          position: [
+            pt.position[0] + normalOffset.x,
+            pt.position[1] + normalOffset.y,
+            pt.position[2] + normalOffset.z,
+          ] as const,
+          rotation: [pt.rotation[0], pt.rotation[1], pt.rotation[2]] as const,
+          diameter: pattern.holeDiameterM,
+        };
+      });
+    });
   }, [patterns, yOffset]);
 
   return <MountingPatternOverlayContent markers={markers} />;

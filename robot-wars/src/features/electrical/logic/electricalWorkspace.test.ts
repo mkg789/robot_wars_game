@@ -392,7 +392,7 @@ describe("Phase 5.2: Electrical Component Catalogue & Wiring Workspace", () => {
     const buckConn = stateAfter.connections.find((c) => c.childId === buckId)!;
 
     const expectedWorldY = Number(
-      (getFoundationTopSurfaceWorldY(foundation) + item.dimensions.height * 0.5 + 0.01).toFixed(4)
+      (getFoundationTopSurfaceWorldY(foundation) + item.dimensions.height * 0.5).toFixed(4)
     );
     expect(buckPart.position[1]).toBeCloseTo(expectedWorldY, 4);
     expect(buckConn.relativePosition?.[1]).toBeCloseTo(

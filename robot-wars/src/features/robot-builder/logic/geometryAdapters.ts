@@ -18,7 +18,7 @@ import type {
   CartesianBoundingTuple,
   ComponentGeometry,
 } from "../types/dimensions.types";
-import type { FoundationConfig } from "../types/robot.types";
+import type { FoundationConfig, RobotPart } from "../types/robot.types";
 
 /**
  * Converts canonical component geometry into Cartesian bounding extents [X, Y, Z] in meters.
@@ -80,7 +80,7 @@ export function toBoundingTuple(
 export interface PartDimensionalSource {
   readonly id?: string;
   readonly geometry?: ComponentGeometry;
-  readonly size: readonly [number, number, number] | [number, number, number];
+  readonly size: readonly [number, number, number];
   readonly rotation?: readonly [number, number, number];
   readonly meshTransform?: {
     readonly orientationRotation?: readonly [number, number, number];
@@ -96,6 +96,10 @@ function hasNonZeroEuler(rot?: readonly [number, number, number]): boolean {
     Math.abs(rot[1]) > 1e-6 ||
     Math.abs(rot[2]) > 1e-6
   );
+}
+
+function isPositiveFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 /**
@@ -161,14 +165,27 @@ export function getRawPartBoxExtents(
 /**
  * Resolves the 3D Cartesian bounding extents [X, Y, Z] in meters for a component.
  * Reads canonical part.geometry first using toBoundingBoxExtents, falling back to legacy part.size.
+ * For non-cylindrical parts whose CAD orientation is stored in `meshTransform.orientationRotation`
+ * (e.g., `foundation-chassis`), returns the oriented assembly-frame bounding extents.
  */
 export function getPartBoundingExtents(
   part: PartDimensionalSource
 ): CartesianBoundingTuple {
-  if (part.geometry) {
+  if (part.geometry?.shape === "cylinder") {
     return toBoundingBoxExtents(part.geometry);
   }
-  return [part.size[0], part.size[1], part.size[2]];
+  const rawExtents: CartesianBoundingTuple = part.geometry
+    ? toBoundingBoxExtents(part.geometry)
+    : [part.size[0], part.size[1], part.size[2]];
+  const meshOrientation = part.meshTransform?.orientationRotation;
+  if (
+    meshOrientation &&
+    hasNonZeroEuler(meshOrientation) &&
+    (part.id === "foundation-chassis" || !hasNonZeroEuler(part.rotation))
+  ) {
+    return computeOrientedBoxExtents(rawExtents, meshOrientation);
+  }
+  return rawExtents;
 }
 
 /**
@@ -197,7 +214,7 @@ export function getPartBoxExtents(
 /**
  * Resolves cylindrical dimensions (radius, diameter, width) in meters.
  * Prefers canonical cylinder geometry (diameter, axialWidth), falling back to legacy
- * wheelDiameter/wheelWidth and part.size.
+ * positive finite wheelDiameter/wheelWidth and part.size.
  */
 export function getPartCylinderDimensions(
   part: PartDimensionalSource
@@ -211,8 +228,12 @@ export function getPartCylinderDimensions(
       width,
     };
   }
-  const diameter = part.wheelDiameter ?? part.size[0];
-  const width = part.wheelWidth ?? part.size[1];
+  const diameter = isPositiveFinite(part.wheelDiameter)
+    ? part.wheelDiameter
+    : part.size[0];
+  const width = isPositiveFinite(part.wheelWidth)
+    ? part.wheelWidth
+    : part.size[1];
   return {
     radius: diameter / 2,
     diameter,
@@ -264,23 +285,15 @@ export function resolveWheelDimensions(
   const partName = part.name ?? part.id ?? "Unknown Wheel";
 
   // 1. Explicit wheelDiameter
-  if (
-    typeof part.wheelDiameter === "number" &&
-    Number.isFinite(part.wheelDiameter) &&
-    part.wheelDiameter > 0
-  ) {
-    const widthM =
-      typeof part.wheelWidth === "number" &&
-      Number.isFinite(part.wheelWidth) &&
-      part.wheelWidth > 0
-        ? part.wheelWidth
-        : part.geometry?.shape === "cylinder" &&
-          Number.isFinite(part.geometry.axialWidth) &&
-          part.geometry.axialWidth > 0
+  if (isPositiveFinite(part.wheelDiameter)) {
+    const widthM = isPositiveFinite(part.wheelWidth)
+      ? part.wheelWidth
+      : part.geometry?.shape === "cylinder" &&
+          isPositiveFinite(part.geometry.axialWidth)
         ? part.geometry.axialWidth
-        : part.size && Number.isFinite(part.size[1]) && part.size[1] > 0
-        ? part.size[1]
-        : undefined;
+        : part.size && isPositiveFinite(part.size[1])
+          ? part.size[1]
+          : undefined;
 
     return {
       isValid: true,
@@ -295,9 +308,9 @@ export function resolveWheelDimensions(
   if (part.geometry) {
     if (part.geometry.shape === "cylinder") {
       const d = part.geometry.diameter;
-      if (typeof d === "number" && Number.isFinite(d) && d > 0) {
+      if (isPositiveFinite(d)) {
         const w = part.geometry.axialWidth;
-        const widthM = typeof w === "number" && Number.isFinite(w) && w > 0 ? w : undefined;
+        const widthM = isPositiveFinite(w) ? w : undefined;
         return {
           isValid: true,
           diameterM: d,
@@ -330,9 +343,9 @@ export function resolveWheelDimensions(
   // 3. Legacy size fallback (when geometry is undefined)
   if (part.size && Array.isArray(part.size)) {
     const d = part.size[0];
-    if (typeof d === "number" && Number.isFinite(d) && d > 0) {
+    if (isPositiveFinite(d)) {
       const w = part.size[1];
-      const widthM = typeof w === "number" && Number.isFinite(w) && w > 0 ? w : undefined;
+      const widthM = isPositiveFinite(w) ? w : undefined;
       return {
         isValid: true,
         diameterM: d,
@@ -342,13 +355,13 @@ export function resolveWheelDimensions(
       };
     }
 
-    if (typeof d === "number" && (!Number.isFinite(d) || d <= 0)) {
+    if (typeof d === "number") {
       return {
         isValid: false,
         diameterM: 0,
         radiusM: 0,
         source: "none",
-        failureReason: "non-positive",
+        failureReason: Number.isFinite(d) ? "non-positive" : "invalid-geometry",
         warning: `Component "${partName}" has invalid or non-positive legacy wheel size [${d}].`,
       };
     }
@@ -386,10 +399,142 @@ export const DEFAULT_TOP_PLATE_THICKNESS_M = 0.002;
 export const MIN_TOP_PLATE_THICKNESS_M = 0.001;
 export const MAX_TOP_PLATE_THICKNESS_M = 0.12;
 export const TOP_PLATE_STANDOFF_GAP_M = 0.03;
+export const TOP_PLATE_LENGTH_RATIO = 0.82;
+export const TOP_PLATE_WIDTH_RATIO = 0.78;
+
+export type ActiveDeckSupportKind =
+  | "top-plate"
+  | "solid-deck"
+  | "frame-rails"
+  | "imported-envelope";
+
+export interface FoundationBoltDescriptor {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
+export interface FoundationStandoffDescriptor {
+  readonly x: number;
+  readonly z: number;
+  readonly outerRadius: number;
+  readonly height: number;
+}
+
+export interface FoundationEdgeRailDescriptor {
+  readonly width: number;
+  readonly height: number;
+  readonly length: number;
+  readonly zOffset: number;
+}
+
+export interface FoundationGeometryDescriptor {
+  readonly topPlateSize: readonly [number, number, number];
+  readonly topPlateRelativeY: number;
+  readonly topPlateBoltRadius: number;
+  readonly topPlateBolts: readonly FoundationBoltDescriptor[];
+  readonly topPlateStandoffs: readonly FoundationStandoffDescriptor[];
+  readonly topPlateStandoffX: number;
+  readonly topPlateStandoffZ: number;
+  readonly baseDeckBoltRadius: number;
+  readonly baseDeckBolts: readonly FoundationBoltDescriptor[];
+  readonly baseDeckEdgeRail: FoundationEdgeRailDescriptor;
+  readonly hasProceduralMembers: boolean;
+  readonly highestProceduralMemberTopLocalY: number | null;
+}
+
+export interface ActiveDeckSurfaceDescriptor {
+  readonly deckWorldY: number;
+  readonly deckLocalY: number;
+  readonly halfSpanU: number;
+  readonly halfSpanV: number;
+  readonly boltPositions: readonly FoundationBoltDescriptor[];
+  readonly supportKind: ActiveDeckSupportKind;
+  readonly mountPointId: "foundation-top-center";
+}
+
+const SOLID_TOP_PROCEDURAL_ARCHITECTURES = new Set([
+  "flat-plate",
+  "sheet-metal-tray",
+  "hybrid",
+]);
+
+const FRAMED_PROCEDURAL_ARCHITECTURES = new Set([
+  "perimeter-frame",
+  "t-slot-frame",
+  "patterned-frame",
+  "hybrid",
+]);
+
+function resolveProceduralFramedTopPlateLayout(
+  foundation: Pick<
+    FoundationConfig,
+    "length" | "width" | "height" | "mode" | "procedural"
+  >
+): {
+  readonly railW: number;
+  readonly railH: number;
+  readonly standoffX: number;
+  readonly standoffZ: number;
+  readonly plateLength: number;
+  readonly plateWidth: number;
+} | null {
+  if (foundation.mode !== "procedural" || !foundation.procedural) return null;
+  const cfg = foundation.procedural;
+  if (!FRAMED_PROCEDURAL_ARCHITECTURES.has(cfg.architecture)) return null;
+  const railH = Math.min(foundation.height, cfg.railHeight);
+  const railW = cfg.railWidth;
+  if (
+    !Number.isFinite(railH) ||
+    railH < 0.002 ||
+    !Number.isFinite(railW) ||
+    railW <= 0
+  ) {
+    return null;
+  }
+  const hasCorners =
+    (cfg.includeLeftRail || cfg.includeRightRail) &&
+    (cfg.includeFrontRail || cfg.includeRearRail);
+  if (!hasCorners) return null;
+  const halfL = foundation.length * 0.5;
+  const halfW = foundation.width * 0.5;
+  return {
+    railW,
+    railH,
+    standoffX: Math.max(0.005, halfL - railW * 0.5),
+    standoffZ: Math.max(0.005, halfW - railW * 0.5),
+    plateLength: foundation.length,
+    plateWidth: foundation.width,
+  };
+}
+
+function computeLocalHalfExtentYForRotation(
+  extents: readonly [number, number, number],
+  rotation: readonly [number, number, number]
+): number {
+  const hx = extents[0] * 0.5;
+  const hy = extents[1] * 0.5;
+  const hz = extents[2] * 0.5;
+  const [rx, ry, rz] = rotation;
+  const cx = Math.cos(rx);
+  const sx = Math.sin(rx);
+  const cy = Math.cos(ry);
+  const sy = Math.sin(ry);
+  const cz = Math.cos(rz);
+  const sz = Math.sin(rz);
+  const ae = cx * cz;
+  const af = cx * sz;
+  const be = sx * cz;
+  const bf = sx * sz;
+  const r10 = af + be * sy;
+  const r11 = ae - bf * sy;
+  const r12 = -sx * cy;
+  return Math.abs(r10) * hx + Math.abs(r11) * hy + Math.abs(r12) * hz;
+}
 
 /** Clamps a user-supplied top-plate thickness in meters to valid physical bounds. */
 export function clampTopPlateThicknessM(thicknessM?: number): number {
-  if (typeof thicknessM !== "number" || !Number.isFinite(thicknessM) || thicknessM <= 0) {
+  if (!isPositiveFinite(thicknessM)) {
     return DEFAULT_TOP_PLATE_THICKNESS_M;
   }
   return Math.max(
@@ -407,13 +552,228 @@ export function resolveTopPlateThicknessM(
 
 /** Canonical [length, thickness, width] dimensions for foundation-top-plate. */
 export function getFoundationTopPlateSize(
-  foundation: Pick<FoundationConfig, "length" | "width" | "topPlateThickness">
+  foundation: Pick<
+    FoundationConfig,
+    "length" | "width" | "height" | "topPlateThickness" | "mode" | "procedural"
+  >
 ): [number, number, number] {
+  const framedLayout = resolveProceduralFramedTopPlateLayout(foundation);
+  if (framedLayout) {
+    return [
+      framedLayout.plateLength,
+      resolveTopPlateThicknessM(foundation),
+      framedLayout.plateWidth,
+    ];
+  }
   return [
-    foundation.length * 0.82,
+    foundation.length * TOP_PLATE_LENGTH_RATIO,
     resolveTopPlateThicknessM(foundation),
-    foundation.width * 0.78,
+    foundation.width * TOP_PLATE_WIDTH_RATIO,
   ];
+}
+
+/**
+ * Shared visual, collision, and placement geometry descriptor for a robot foundation
+ * (top plate, bolts, corner standoffs, base-deck edge rails, and procedural member top).
+ */
+export function getFoundationGeometryDescriptor(
+  foundation: Pick<
+    FoundationConfig,
+    "length" | "width" | "height" | "rideHeightM" | "topPlateThickness" | "mode" | "procedural"
+  >,
+  structuralParts?: readonly RobotPart[]
+): FoundationGeometryDescriptor {
+  const safeChassisL = Math.max(0.02, foundation.length);
+  const safeChassisH = Math.max(0.01, foundation.height);
+  const safeChassisW = Math.max(0.02, foundation.width);
+  const framedLayout = resolveProceduralFramedTopPlateLayout(foundation);
+  const topPlateSize = getFoundationTopPlateSize(foundation);
+  const safePlateL = Math.max(0.01, topPlateSize[0]);
+  const safePlateW = Math.max(0.01, topPlateSize[2]);
+  const topPlateRelativeY =
+    foundation.height * 0.5 + TOP_PLATE_STANDOFF_GAP_M + topPlateSize[1] * 0.5;
+
+  const topPlateBoltRadius = Math.min(
+    0.01,
+    safePlateL * 0.012,
+    safePlateW * 0.018
+  );
+  const topPlateStandoffX = framedLayout
+    ? framedLayout.standoffX
+    : safePlateL * 0.42;
+  const topPlateStandoffZ = framedLayout
+    ? framedLayout.standoffZ
+    : safePlateW * 0.4;
+  const standoffOuterRadius = framedLayout
+    ? Math.max(
+        0.0026,
+        Math.min(
+          0.009,
+          framedLayout.railW * 0.45,
+          Math.min(safePlateL, safePlateW) * 0.028
+        )
+      )
+    : Math.max(
+        0.0026,
+        Math.min(0.009, Math.min(safePlateL, safePlateW) * 0.028)
+      );
+  const cornerFractionX = safePlateL > 0 ? topPlateStandoffX / safePlateL : 0.42;
+  const topPlateBolts: FoundationBoltDescriptor[] = ([-1, 1] as const).flatMap(
+    (zSide) =>
+      ([
+        -cornerFractionX,
+        -cornerFractionX * 0.5,
+        0,
+        cornerFractionX * 0.5,
+        cornerFractionX,
+      ] as const).map((fraction) => ({
+        x: fraction * safePlateL,
+        z: zSide * topPlateStandoffZ,
+        radius: topPlateBoltRadius,
+      }))
+  );
+  const topPlateStandoffs: FoundationStandoffDescriptor[] = (
+    [-1, 1] as const
+  ).flatMap((xSide) =>
+    ([-1, 1] as const).map((zSide) => ({
+      x: xSide * topPlateStandoffX,
+      z: zSide * topPlateStandoffZ,
+      outerRadius: standoffOuterRadius,
+      height: TOP_PLATE_STANDOFF_GAP_M,
+    }))
+  );
+
+  const edgeRailWidth = Math.min(0.04, safeChassisW * 0.048);
+  const edgeRailHeight = Math.min(0.032, safeChassisH * 0.18);
+  const baseDeckEdgeRail: FoundationEdgeRailDescriptor = {
+    width: edgeRailWidth,
+    height: edgeRailHeight,
+    length: safeChassisL * 0.94,
+    zOffset: safeChassisW * 0.5 - edgeRailWidth * 0.5,
+  };
+  const baseDeckBoltRadius = Math.min(
+    0.012,
+    safeChassisL * 0.012,
+    safeChassisW * 0.018
+  );
+  const baseDeckBolts: FoundationBoltDescriptor[] = ([-1, 1] as const).flatMap(
+    (xSide) =>
+      ([-1, 1] as const).map((zSide) => ({
+        x: xSide * safeChassisL * 0.42,
+        z: zSide * safeChassisW * 0.35,
+        radius: baseDeckBoltRadius,
+      }))
+  );
+
+  const chassisCenterY =
+    resolveFoundationRideHeightM(foundation) + foundation.height * 0.5;
+  let hasProceduralMembers = false;
+  let highestProceduralMemberTopLocalY: number | null = null;
+  if (structuralParts?.length) {
+    for (const member of structuralParts) {
+      if (!member.foundationMemberRole) continue;
+      hasProceduralMembers = true;
+      const memberHalfY = computeLocalHalfExtentYForRotation(
+        getPartBoxExtents(member),
+        member.rotation ?? [0, 0, 0]
+      );
+      const memberTopLocalY = member.position[1] - chassisCenterY + memberHalfY;
+      if (
+        highestProceduralMemberTopLocalY === null ||
+        memberTopLocalY > highestProceduralMemberTopLocalY
+      ) {
+        highestProceduralMemberTopLocalY = memberTopLocalY;
+      }
+    }
+  }
+
+  return {
+    topPlateSize,
+    topPlateRelativeY,
+    topPlateBoltRadius,
+    topPlateBolts,
+    topPlateStandoffs,
+    topPlateStandoffX,
+    topPlateStandoffZ,
+    baseDeckBoltRadius,
+    baseDeckBolts,
+    baseDeckEdgeRail,
+    hasProceduralMembers,
+    highestProceduralMemberTopLocalY,
+  };
+}
+
+/**
+ * Single source of truth for the active upper mounting deck surface elevation,
+ * usable X/Z half-spans, bolt keep-out positions, and support kind.
+ */
+export function resolveActiveDeckSurface(
+  foundation: Pick<
+    FoundationConfig,
+    | "length"
+    | "width"
+    | "height"
+    | "rideHeightM"
+    | "includeTopPlate"
+    | "topPlateThickness"
+    | "mode"
+    | "procedural"
+  >,
+  structuralParts?: readonly RobotPart[]
+): ActiveDeckSurfaceDescriptor {
+  const rideHeightM = resolveFoundationRideHeightM(foundation);
+  const chassisCenterY = rideHeightM + foundation.height * 0.5;
+  const descriptor = getFoundationGeometryDescriptor(foundation, structuralParts);
+
+  if (foundation.mode === "imported") {
+    const deckLocalY = foundation.height * 0.5;
+    return {
+      deckWorldY: chassisCenterY + deckLocalY,
+      deckLocalY,
+      halfSpanU: foundation.length * 0.5,
+      halfSpanV: foundation.width * 0.5,
+      boltPositions: [],
+      supportKind: "imported-envelope",
+      mountPointId: "foundation-top-center",
+    };
+  }
+
+  if (foundation.includeTopPlate) {
+    const deckLocalY =
+      foundation.height * 0.5 +
+      TOP_PLATE_STANDOFF_GAP_M +
+      resolveTopPlateThicknessM(foundation);
+    return {
+      deckWorldY: chassisCenterY + deckLocalY,
+      deckLocalY,
+      halfSpanU: descriptor.topPlateSize[0] * 0.5,
+      halfSpanV: descriptor.topPlateSize[2] * 0.5,
+      boltPositions: descriptor.topPlateBolts,
+      supportKind: "top-plate",
+      mountPointId: "foundation-top-center",
+    };
+  }
+
+  const isProcedural = foundation.mode === "procedural";
+  const arch = foundation.procedural?.architecture;
+  const supportKind: ActiveDeckSupportKind =
+    isProcedural && (!arch || !SOLID_TOP_PROCEDURAL_ARCHITECTURES.has(arch))
+      ? "frame-rails"
+      : "solid-deck";
+  const deckLocalY = Math.max(
+    foundation.height * 0.5,
+    descriptor.highestProceduralMemberTopLocalY ?? foundation.height * 0.5
+  );
+
+  return {
+    deckWorldY: chassisCenterY + deckLocalY,
+    deckLocalY,
+    halfSpanU: foundation.length * 0.5,
+    halfSpanV: foundation.width * 0.5,
+    boltPositions: descriptor.hasProceduralMembers ? [] : descriptor.baseDeckBolts,
+    supportKind,
+    mountPointId: "foundation-top-center",
+  };
 }
 
 /** Local position of foundation-top-plate relative to foundation-chassis center. */
@@ -443,7 +803,7 @@ export const MAX_FOUNDATION_RIDE_HEIGHT_M = 0.6;
 
 /** Clamps configured chassis vertical ride-height / ground clearance offset in meters. */
 export function clampFoundationRideHeightM(rideHeightM?: number): number {
-  if (typeof rideHeightM !== "number" || !Number.isFinite(rideHeightM) || rideHeightM <= 0) {
+  if (!isPositiveFinite(rideHeightM)) {
     return DEFAULT_FOUNDATION_RIDE_HEIGHT_M;
   }
   return Math.max(
@@ -464,13 +824,18 @@ export function getFoundationTopSurfaceWorldY(
   foundation: Pick<
     FoundationConfig,
     "height" | "rideHeightM" | "includeTopPlate" | "topPlateThickness"
-  >
+  > &
+    Partial<Pick<FoundationConfig, "length" | "width" | "mode" | "procedural">>,
+  structuralParts?: readonly RobotPart[]
 ): number {
-  return (
-    resolveFoundationRideHeightM(foundation) +
-    foundation.height +
-    getFoundationTopSurfaceOffsetFromChassisTopM(foundation)
-  );
+  return resolveActiveDeckSurface(
+    {
+      ...foundation,
+      length: foundation.length ?? 0.25,
+      width: foundation.width ?? 0.2,
+    },
+    structuralParts
+  ).deckWorldY;
 }
 
 /** Canonical [length, height, width] dimensions for foundation-front-cover. */
@@ -486,4 +851,3 @@ export function getFoundationFrontCoverRelativePosition(
 ): [number, number, number] {
   return [foundation.length * 0.5 + 0.06, 0, 0];
 }
-

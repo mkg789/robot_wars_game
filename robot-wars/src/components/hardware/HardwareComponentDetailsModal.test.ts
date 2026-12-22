@@ -210,6 +210,19 @@ describe("HardwareComponentDetailsModal & Details Formatting", () => {
       largeFraming.defaultDistance,
       4
     );
+
+    // ESCs frame their full pigtail span via viewerDimensions without altering physical specs.dimensions.length (0.045 m)
+    const brushedEsc = hardwareRegistry.get("elec-esc-brushed-30a")!;
+    const brushlessEsc = hardwareRegistry.get("elec-esc-brushless-30a")!;
+    expect(brushedEsc.specs.dimensions.length).toBe(0.045);
+    expect(brushlessEsc.specs.dimensions.length).toBe(0.045);
+    expect(brushedEsc.viewerDimensions?.length).toBeGreaterThanOrEqual(0.1296);
+    expect(brushlessEsc.viewerDimensions?.length).toBeGreaterThanOrEqual(0.1076);
+    const brushedFraming = computeHardwareViewerFraming(brushedEsc.viewerDimensions!);
+    const bodyOnlyFraming = computeHardwareViewerFraming(brushedEsc.specs.dimensions);
+    expect(brushedFraming.defaultDistance).toBeGreaterThan(
+      bodyOnlyFraming.defaultDistance
+    );
   });
 
   it("renders null when closed and renders clean fallback markup when component ID is missing", () => {

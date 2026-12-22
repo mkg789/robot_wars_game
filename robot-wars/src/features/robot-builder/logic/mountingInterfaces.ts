@@ -1,8 +1,9 @@
 import { Euler, Quaternion, Vector3 } from "three";
 import {
-  getFoundationTopSurfaceOffsetFromChassisTopM,
+  getFoundationGeometryDescriptor,
   getPartBoundingExtents,
   getPartBoxExtents,
+  resolveActiveDeckSurface,
 } from "./geometryAdapters";
 import { patternToAttachmentInterfaces } from "./mountingPatterns";
 import type { ProvenanceMeta } from "../types/engineering.types";
@@ -197,8 +198,23 @@ export function getFoundationMountingInterfaces(
   const halfL = foundation.length * 0.5;
   const halfH = foundation.height * 0.5;
   const halfW = foundation.width * 0.5;
-  const topSurfaceLocalY =
-    halfH + getFoundationTopSurfaceOffsetFromChassisTopM(foundation);
+  const activeDeck = resolveActiveDeckSurface(foundation);
+  const topSurfaceLocalY = activeDeck.deckLocalY;
+  const topDeckLength = activeDeck.halfSpanU * 2;
+  const topDeckWidth = activeDeck.halfSpanV * 2;
+  const descriptor = getFoundationGeometryDescriptor(foundation);
+  const deckMaxLengthM = foundation.includeTopPlate
+    ? descriptor.topPlateSize[0]
+    : topDeckLength * 0.9;
+  const deckMaxWidthM = foundation.includeTopPlate
+    ? descriptor.topPlateSize[2]
+    : topDeckWidth * 0.85;
+  const bayMaxLengthM = foundation.includeTopPlate
+    ? descriptor.topPlateSize[0] * 0.5
+    : topDeckLength * 0.45;
+  const bayMaxWidthM = foundation.includeTopPlate
+    ? descriptor.topPlateSize[2]
+    : topDeckWidth * 0.8;
 
   return [
     {
@@ -216,8 +232,8 @@ export function getFoundationMountingInterfaces(
       ],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
-        maxLengthM: foundation.length * 0.9,
-        maxWidthM: foundation.width * 0.85,
+        maxLengthM: deckMaxLengthM,
+        maxWidthM: deckMaxWidthM,
         maxPayloadKg: 15,
       },
       provenance: ESTIMATED_INTERFACE_PROVENANCE,
@@ -226,7 +242,7 @@ export function getFoundationMountingInterfaces(
       id: "foundation-top-front",
       label: "Front Deck Bay",
       kind: "foundation-deck",
-      position: [halfL * 0.45, topSurfaceLocalY, 0],
+      position: [activeDeck.halfSpanU * 0.45, topSurfaceLocalY, 0],
       rotation: [0, 0, 0],
       compatibleWith: [
         "plate-mount",
@@ -237,8 +253,8 @@ export function getFoundationMountingInterfaces(
       ],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
-        maxLengthM: foundation.length * 0.45,
-        maxWidthM: foundation.width * 0.8,
+        maxLengthM: bayMaxLengthM,
+        maxWidthM: bayMaxWidthM,
         maxPayloadKg: 10,
       },
       provenance: ESTIMATED_INTERFACE_PROVENANCE,
@@ -247,7 +263,7 @@ export function getFoundationMountingInterfaces(
       id: "foundation-top-rear",
       label: "Rear Deck Bay",
       kind: "foundation-deck",
-      position: [-halfL * 0.45, topSurfaceLocalY, 0],
+      position: [-activeDeck.halfSpanU * 0.45, topSurfaceLocalY, 0],
       rotation: [0, 0, 0],
       compatibleWith: [
         "plate-mount",
@@ -258,8 +274,8 @@ export function getFoundationMountingInterfaces(
       ],
       compatibilityStatus: "compatible",
       dimensionConstraint: {
-        maxLengthM: foundation.length * 0.45,
-        maxWidthM: foundation.width * 0.8,
+        maxLengthM: bayMaxLengthM,
+        maxWidthM: bayMaxWidthM,
         maxPayloadKg: 10,
       },
       provenance: ESTIMATED_INTERFACE_PROVENANCE,

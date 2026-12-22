@@ -7,6 +7,21 @@ import {
 
 const DATASHEET_URL = "30A BLHeli/SimonK Brushless ESC Commercial Datasheet";
 const ESC_PROV = datasheetProv(DATASHEET_URL);
+const BL_ESC_GND = makeGroundPair("bl-esc", ESC_PROV, "bl-esc-xt60");
+const BL_ESC_BAT_POS_PIN = {
+  pinId: "bl-esc-bat-pos",
+  pinName: "BAT+",
+  pinNumber: 1,
+  pinType: "power" as const,
+  role: "power-input" as const,
+  direction: "input" as const,
+  supportedVoltage: { minV: 6.0, nominalV: 11.1, maxV: 16.8 },
+  currentLimits: { maxContinuousA: 30, peakOrStallA: 40 },
+  signalTypes: [],
+  isPower: true,
+  connectorId: "bl-esc-xt60",
+  provenance: ESC_PROV,
+};
 
 export const escBrushless30aSpecs: HardwareComponentSpecs = {
   id: "elec-esc-brushless-30a",
@@ -58,6 +73,7 @@ export const escBrushless30aSpecs: HardwareComponentSpecs = {
     provenance: ESC_PROV,
     assumptions: [
       "3-phase output drives brushless DC motors via PWM throttle (50–400Hz); integrated linear/switching BEC supplies 5V 2A.",
+      "Typical sensorless BLHeli/SimonK commutation supports up to ~200k eRPM; sustained 30A continuous requires forced airflow over heat spreader.",
     ],
     electricalSpecTemplate: {
       componentType: "motor-driver",
@@ -110,23 +126,10 @@ export const escBrushless30aSpecs: HardwareComponentSpecs = {
           groundReferenceInterfaceId: "bl-esc-gnd",
           provenance: ESC_PROV,
         },
-        makeGroundPair("bl-esc", ESC_PROV, "bl-esc-xt60").iface,
+        BL_ESC_GND.iface,
       ],
       pins: [
-        {
-          pinId: "bl-esc-bat-pos",
-          pinName: "BAT+",
-          pinNumber: 1,
-          pinType: "power",
-          role: "power-input",
-          direction: "input",
-          supportedVoltage: { minV: 6.0, nominalV: 11.1, maxV: 16.8 },
-          currentLimits: { maxContinuousA: 30, peakOrStallA: 40 },
-          signalTypes: [],
-          isPower: true,
-          connectorId: "bl-esc-xt60",
-          provenance: ESC_PROV,
-        },
+        BL_ESC_BAT_POS_PIN,
         {
           pinId: "bl-esc-sig",
           pinName: "PWM SIG",
@@ -199,30 +202,20 @@ export const escBrushless30aSpecs: HardwareComponentSpecs = {
           isPower: true,
           provenance: ESC_PROV,
         },
-        makeGroundPair("bl-esc", ESC_PROV, "bl-esc-xt60").pin,
+        BL_ESC_GND.pin,
       ],
       connectors: [
         makeSimpleConnector(
           "bl-esc-xt60",
           "xt60",
           "ESC Battery XT60",
-          [
-            {
-              pinId: "bl-esc-bat-pos",
-              pinName: "BAT+",
-              pinNumber: 1,
-              pinType: "power",
-              role: "power-input",
-              direction: "input",
-              signalTypes: [],
-              provenance: ESC_PROV,
-            },
-          ],
+          [BL_ESC_BAT_POS_PIN, BL_ESC_GND.pin],
           ESC_PROV,
           30
         ),
       ],
       driverOrRegulatorSpec: {
+        powerRole: "motor-driver",
         outputTopology: "brushless-3phase-esc",
         inputVoltageRangeV: { minV: 6.0, maxV: 16.8 },
         outputVoltageRangeV: { minV: 6.0, maxV: 16.8 },
@@ -233,7 +226,8 @@ export const escBrushless30aSpecs: HardwareComponentSpecs = {
       },
       assumptions: [
         "3-phase output drives brushless DC motors (U/V/W) via RC PWM throttle (50–400Hz); swap any two phase leads to reverse rotation.",
-        "Integrated 5V 2A BEC supplies logic/sensor rails.",
+        "Integrated 5V 2A BEC (linear/switching depending on board revision) supplies logic/sensor rails; thermally derate at 4S.",
+        "Typical BLHeli/SimonK firmware supports high PWM switching (~16–48kHz) and requires forced airflow for sustained 30A draw.",
       ],
       unknownFields: [],
       provenance: ESC_PROV,

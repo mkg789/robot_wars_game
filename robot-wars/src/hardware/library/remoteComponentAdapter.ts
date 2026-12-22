@@ -119,6 +119,7 @@ const KNOWN_CONNECTOR_CATEGORIES = new Set<ElectricalConnectorCategory>([
   "screw-terminal",
   "barrel-jack",
   "usb-type-b",
+  "mini-usb",
   "micro-usb",
   "usb-c",
   "molex",
@@ -453,7 +454,8 @@ function mapElectricalCategory(
 }
 
 function mapElectricalComponentKind(
-  component: RemoteCanonicalComponentPayload
+  component: RemoteCanonicalComponentPayload,
+  powerModuleProfile?: PowerModuleSpecsProfile
 ): ElectricalComponentKind {
   switch (component.category) {
     case "controllers":
@@ -461,6 +463,21 @@ function mapElectricalComponentKind(
     case "sensors":
       return "sensor";
     case "batteries":
+      if (!component.electrical.batteryProfile && powerModuleProfile) {
+        switch (powerModuleProfile.powerRole) {
+          case "buck":
+          case "boost":
+          case "linear":
+            return "voltage-regulator";
+          case "switch":
+            return "switch";
+          case "fuse":
+            return "passive";
+          case "pdb":
+          default:
+            return "pdb";
+        }
+      }
       return "battery";
     case "motor-drivers":
       return "motor-driver";
@@ -475,13 +492,14 @@ function mapElectricalComponentKind(
 }
 
 function mapWorkshopPartType(
-  category: HardwareCategory
+  category: HardwareCategory,
+  hasBatteryProfile = true
 ): ElectricalCatalogueProjectionConfig["partType"] {
   switch (category) {
     case "controllers":
       return "Controller";
     case "batteries":
-      return "Battery";
+      return hasBatteryProfile ? "Battery" : "Structural Block";
     case "motors":
       return "Motor";
     default:
@@ -1128,7 +1146,7 @@ export function adaptPublishedComponentSnapshot(
 
     const elecTemplate: ElectricalCatalogueProjectionConfig["electricalSpecTemplate"] =
       {
-        componentType: mapElectricalComponentKind(component),
+        componentType: mapElectricalComponentKind(component, powerModuleProfile),
         model: component.name,
         interfaces: mappedInterfaces,
         pins: mappedPins,
@@ -1241,7 +1259,10 @@ export function adaptPublishedComponentSnapshot(
       name: component.name,
       category: mapElectricalCategory(component.category),
       description: component.description,
-      partType: mapWorkshopPartType(component.category),
+      partType: mapWorkshopPartType(
+        component.category,
+        Boolean(remoteBatteryProfile)
+      ),
       dimensions: { ...component.mechanical.dimensions },
       massKg: component.mechanical.massKg,
       color: component.graphics.primaryColor,

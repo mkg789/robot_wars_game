@@ -352,6 +352,8 @@ export interface HardwareComponentModule {
   readonly subcategory: string;
   readonly description: string;
   readonly specs: HardwareComponentSpecs;
+  /** Optional visual framing bounds (e.g. for ESCs with pigtails) without altering physical body specs.dimensions. */
+  readonly viewerDimensions?: HardwareDimensions;
   readonly Graphics: ComponentType<HardwareGraphicsProps>;
   readonly logic: HardwareComponentLogic;
   readonly assets: HardwareAssetManifest;

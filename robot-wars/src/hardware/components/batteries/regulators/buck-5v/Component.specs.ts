@@ -1,6 +1,9 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
 import { datasheetProv, makeRegulatorItem } from "../../../../shared/electricalBuilders";
 
+const DIMENSIONS = { length: 0.044, height: 0.014, width: 0.024 } as const;
+const MASS_KG = 0.018;
+const COLOR = "#15803d";
 const DATASHEET_URL = "https://www.ti.com/lit/ds/symlink/lm2596.pdf";
 
 const electricalCatalogueItem = makeRegulatorItem({
@@ -19,11 +22,16 @@ const electricalCatalogueItem = makeRegulatorItem({
   efficiency: 0.85,
   dropoutVoltageV: 2.0,
   quiescentA: 0.005,
+  dims: DIMENSIONS,
+  massKg: MASS_KG,
+  color: COLOR,
   datasheetUrl: DATASHEET_URL,
   prov: datasheetProv(DATASHEET_URL, "TI LM2596 step-down datasheet"),
   assumptions: [
     "Continuous 3A rating assumes adequate airflow or heatsink above ~2A.",
     "Assumes ~85% typical buck efficiency and 2.0V minimum dropout headroom.",
+    "Covers LM2596-5.0 or trimmer-adjusted LM2596-ADJ breakout modules; 35V input cap matches standard breakout electrolytic capacitors.",
+    "2S LiPo discharge below 7V enters dropout headroom margin.",
   ],
 });
 
@@ -34,14 +42,14 @@ export const buck5vSpecs: HardwareComponentSpecs = {
   description: electricalCatalogueItem.description,
   category: "batteries",
   subcategory: "regulators",
-  dimensions: { length: 0.044, height: 0.014, width: 0.024 },
-  massKg: 0.018,
-  color: "#15803d",
+  dimensions: DIMENSIONS,
+  massKg: MASS_KG,
+  color: COLOR,
   geometry: {
     shape: "box",
-    length: 0.044,
-    height: 0.014,
-    width: 0.024,
+    length: DIMENSIONS.length,
+    height: DIMENSIONS.height,
+    width: DIMENSIONS.width,
   },
   datasheetUrl: DATASHEET_URL,
   powerModuleProfile: {

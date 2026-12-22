@@ -139,6 +139,7 @@ export type ElectricalConnectorCategory =
   | "screw-terminal"
   | "barrel-jack"
   | "usb-type-b"
+  | "mini-usb"
   | "micro-usb"
   | "usb-c"
   | "molex"

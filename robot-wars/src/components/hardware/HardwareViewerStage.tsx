@@ -154,8 +154,12 @@ export function HardwareViewerStage({
 }: HardwareViewerStageProps) {
   const { specs } = module;
   const framing = useMemo(
-    () => computeHardwareViewerFraming(specs.dimensions, 40),
-    [specs.dimensions]
+    () =>
+      computeHardwareViewerFraming(
+        module.viewerDimensions ?? specs.dimensions,
+        40
+      ),
+    [module.viewerDimensions, specs.dimensions]
   );
 
   const sizeTuple = useMemo<[number, number, number]>(

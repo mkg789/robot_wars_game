@@ -8,7 +8,10 @@ import {
   syncAssemblyTransforms,
 } from "../../features/robot-builder/mechanicalApi";
 import { clearCategorySpecificPartFields } from "../../features/robot-builder/logic/assemblyGraphSanitizer";
-import { getFoundationTopSurfaceWorldY } from "../../features/robot-builder/logic/geometryAdapters";
+import {
+  getFoundationGeometryDescriptor,
+  resolveActiveDeckSurface,
+} from "../../features/robot-builder/logic/geometryAdapters";
 import {
   getElectricalCatalogueItem,
   resolvePartElectricalSpec,
@@ -399,7 +402,7 @@ export function createElectricalSlice(
                 type: "Mechanical" as const,
                 parentId: "foundation-chassis",
                 childId: newId,
-                parentMountPointId: "foundation-top",
+                parentMountPointId: "foundation-top-center",
                 childMountPointId: "component-base",
                 relativePosition: [...pos] as [number, number, number],
                 relativeRotation: [0, 0, 0] as [number, number, number],
@@ -457,30 +460,45 @@ export function createElectricalSlice(
         const offsetRow = Math.floor(elecIdx / 3) % 3 - 1;
         const deckStandOffY = isAxialBrushlessMotor
           ? dims[0] * 0.5
-          : dims[1] * 0.5 + 0.01;
-        const deckBaseY = state.foundation
-          ? getFoundationTopSurfaceWorldY(state.foundation) + deckStandOffY
-          : deckStandOffY + 0.08;
+          : dims[1] * 0.5;
         const footHalfX = (isAxialBrushlessMotor ? dims[1] : dims[0]) * 0.5;
         const footHalfZ = dims[2] * 0.5;
+        let deckBaseY = deckStandOffY + 0.08;
         let stepX = 0.085;
         let stepZ = 0.075;
         if (state.foundation) {
-          const f = state.foundation;
-          const boltRadius = Math.min(
-            0.024,
-            f.length * 0.84 * 0.012,
-            f.width * 0.8 * 0.018
+          const activeDeck = resolveActiveDeckSurface(
+            state.foundation,
+            state.parts
           );
-          const maxSafeX = f.includeTopPlate
-            ? Math.max(0, f.length * 0.84 * 0.5 - footHalfX - 0.004)
-            : Math.max(0, f.length * 0.42 - boltRadius - footHalfX - 0.004);
-          const maxSafeZ = f.includeTopPlate
-            ? Math.max(0, f.width * 0.8 * 0.39 - boltRadius - footHalfZ - 0.002)
+          const descriptor = getFoundationGeometryDescriptor(
+            state.foundation,
+            state.parts
+          );
+          deckBaseY = activeDeck.deckWorldY + deckStandOffY;
+          const maxSafeX = state.foundation.includeTopPlate
+            ? Math.max(
+                0,
+                descriptor.topPlateStandoffX -
+                  descriptor.topPlateBoltRadius -
+                  footHalfX -
+                  0.004
+              )
+            : Math.max(0, activeDeck.halfSpanU - footHalfX - 0.004);
+          const maxSafeZ = state.foundation.includeTopPlate
+            ? Math.max(
+                0,
+                descriptor.topPlateStandoffZ -
+                  descriptor.topPlateBoltRadius -
+                  footHalfZ -
+                  0.002
+              )
             : Math.max(
                 0,
-                f.width * 0.5 -
-                  Math.min(0.055, f.width * 0.045) -
+                activeDeck.halfSpanV -
+                  (descriptor.hasProceduralMembers
+                    ? 0
+                    : descriptor.baseDeckEdgeRail.width) -
                   footHalfZ -
                   0.002
               );

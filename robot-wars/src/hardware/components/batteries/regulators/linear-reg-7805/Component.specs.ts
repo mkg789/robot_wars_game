@@ -1,6 +1,9 @@
 import type { HardwareComponentSpecs } from "../../../../contracts";
 import { datasheetProv, makeRegulatorItem } from "../../../../shared/electricalBuilders";
 
+const DIMENSIONS = { length: 0.044, height: 0.014, width: 0.024 } as const;
+const MASS_KG = 0.018;
+const COLOR = "#15803d";
 const DATASHEET_URL = "https://www.st.com/resource/en/datasheet/l78.pdf";
 
 const electricalCatalogueItem = makeRegulatorItem({
@@ -18,10 +21,14 @@ const electricalCatalogueItem = makeRegulatorItem({
   maxContA: 1.0,
   dropoutVoltageV: 2.0,
   quiescentA: 0.008,
+  dims: DIMENSIONS,
+  massKg: MASS_KG,
+  color: COLOR,
   datasheetUrl: DATASHEET_URL,
   prov: datasheetProv(DATASHEET_URL, "ST L78xx linear regulator datasheet"),
   assumptions: [
-    "L78xx specifies ~2.0V dropout and ~8mA quiescent draw; dissipates (Vin - 5V)*I as heat.",
+    "L78xx specifies ~2.0V dropout and ~8mA quiescent draw; dissipates (Vin - 5V)*I as heat (~7.7W at 12.6V/1A, ~20W at 25V/1A — heatsink required).",
+    "2S LiPo discharge below 7V drops below guaranteed regulation headroom.",
   ],
 });
 
@@ -32,14 +39,14 @@ export const linearReg7805Specs: HardwareComponentSpecs = {
   description: electricalCatalogueItem.description,
   category: "batteries",
   subcategory: "regulators",
-  dimensions: { length: 0.044, height: 0.014, width: 0.024 },
-  massKg: 0.018,
-  color: "#15803d",
+  dimensions: DIMENSIONS,
+  massKg: MASS_KG,
+  color: COLOR,
   geometry: {
     shape: "box",
-    length: 0.044,
-    height: 0.014,
-    width: 0.024,
+    length: DIMENSIONS.length,
+    height: DIMENSIONS.height,
+    width: DIMENSIONS.width,
   },
   datasheetUrl: DATASHEET_URL,
   powerModuleProfile: {

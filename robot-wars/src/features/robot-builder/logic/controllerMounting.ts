@@ -1,9 +1,11 @@
 import type {
   ControllerDefinition,
   FoundationConfig,
+  RobotPart,
 } from "../types/robot.types";
 import {
-  getFoundationTopSurfaceWorldY,
+  getFoundationGeometryDescriptor,
+  resolveActiveDeckSurface,
   resolveFoundationRideHeightM,
 } from "./geometryAdapters";
 
@@ -14,27 +16,29 @@ export type ControllerMountTransform = {
 
 export function getControllerMountingTransform(
   controller: ControllerDefinition,
-  foundation: FoundationConfig
+  foundation: FoundationConfig,
+  structuralParts?: readonly RobotPart[]
 ): ControllerMountTransform {
-  const foundationTop = getFoundationTopSurfaceWorldY(foundation);
-  const centerY = foundationTop + controller.dimensions.height * 0.5;
+  const activeDeck = resolveActiveDeckSurface(foundation, structuralParts);
+  const descriptor = getFoundationGeometryDescriptor(foundation, structuralParts);
+  const centerY = activeDeck.deckWorldY + controller.dimensions.height * 0.5;
   const chassisCenterY =
     resolveFoundationRideHeightM(foundation) + foundation.height * 0.5;
   const controllerHalfW = controller.dimensions.width * 0.5;
-  const boltRadius = Math.min(
-    0.024,
-    foundation.length * 0.84 * 0.012,
-    foundation.width * 0.8 * 0.018
-  );
   const maxSafeZ = foundation.includeTopPlate
     ? Math.max(
         0,
-        foundation.width * 0.8 * 0.39 - boltRadius - controllerHalfW - 0.002
+        descriptor.topPlateStandoffZ -
+          descriptor.topPlateBoltRadius -
+          controllerHalfW -
+          0.002
       )
     : Math.max(
         0,
-        foundation.width * 0.5 -
-          Math.min(0.055, foundation.width * 0.045) -
+        activeDeck.halfSpanV -
+          (descriptor.hasProceduralMembers
+            ? 0
+            : descriptor.baseDeckEdgeRail.width) -
           controllerHalfW -
           0.002
       );

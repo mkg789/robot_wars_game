@@ -237,6 +237,31 @@ describe("geometryAdapters", () => {
       };
       expect(getPartBoundingExtents(conflictingPart)).toEqual([2.0, 0.5, 1.2]);
     });
+
+    it("applies meshTransform.orientationRotation for non-cylindrical foundation-chassis without double-rotating rotated STLs", () => {
+      const orientedChassis = {
+        id: "foundation-chassis",
+        size: [1.0, 0.2, 0.6] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+        meshTransform: {
+          orientationRotation: [-Math.PI / 2, 0, 0] as [number, number, number],
+        },
+      };
+      const extents = getPartBoundingExtents(orientedChassis);
+      expect(extents[0]).toBeCloseTo(1.0, 5);
+      expect(extents[1]).toBeCloseTo(0.6, 5);
+      expect(extents[2]).toBeCloseTo(0.2, 5);
+
+      const alreadyRotatedChild = {
+        id: "custom-stl-1",
+        size: [1.0, 0.2, 0.6] as [number, number, number],
+        rotation: [-Math.PI / 2, 0, 0] as [number, number, number],
+        meshTransform: {
+          orientationRotation: [-Math.PI / 2, 0, 0] as [number, number, number],
+        },
+      };
+      expect(getPartBoundingExtents(alreadyRotatedChild)).toEqual([1.0, 0.2, 0.6]);
+    });
   });
 
   describe("getPartBoxExtents", () => {

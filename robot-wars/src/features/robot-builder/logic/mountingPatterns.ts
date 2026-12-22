@@ -64,6 +64,11 @@ export interface GeneratedMountingPatternResult {
 
 const MAX_RENDERED_PATTERN_POINTS = 196;
 
+/**
+ * Maps a mounting face orientation to an XYZ Euler rotation that aims
+ * the local +Y normal outward in canonical robot coordinates
+ * (+X front, +Y up, +Z left, -Z right).
+ */
 export function getPatternOrientationEuler(
   orientation: MountingPatternOrientation
 ): readonly [number, number, number] {
@@ -73,14 +78,46 @@ export function getPatternOrientationEuler(
     case "bottom":
       return [Math.PI, 0, 0];
     case "left":
-      return [0, -Math.PI / 2, 0];
+      return [Math.PI / 2, 0, 0];
     case "right":
-      return [0, Math.PI / 2, 0];
+      return [-Math.PI / 2, 0, 0];
     case "front":
       return [0, 0, -Math.PI / 2];
     case "rear":
       return [0, 0, Math.PI / 2];
   }
+}
+
+/**
+ * Rotates a local XZ pattern offset (u, 0, v) by the face orientation Euler XYZ
+ * so non-top mounting patterns lie flush in the target face plane.
+ */
+function rotateLocalOffsetByOrientation(
+  u: number,
+  v: number,
+  orientation: MountingPatternOrientation
+): readonly [number, number, number] {
+  switch (orientation) {
+    case "top":
+      return [u, 0, v];
+    case "bottom":
+      return [u, 0, -v];
+    case "left":
+      return [u, -v, 0];
+    case "right":
+      return [u, v, 0];
+    case "front":
+      return [0, -u, v];
+    case "rear":
+      return [0, u, v];
+  }
+}
+
+function formatPitchMm(pitchM: number): string {
+  const mm = pitchM * 1000;
+  return Number.isInteger(Number(mm.toFixed(1)))
+    ? `${mm.toFixed(0)}mm`
+    : `${mm.toFixed(1)}mm`;
 }
 
 export function createDefaultMountingPattern(params: {
@@ -102,8 +139,8 @@ export function createDefaultMountingPattern(params: {
     orientation: "top",
     spacingXM: spacing,
     spacingZM: spacing,
-    boundsLengthM: Math.max(0.1, params.lengthM * 0.85),
-    boundsWidthM: Math.max(0.1, params.widthM * 0.85),
+    boundsLengthM: Math.max(0.04, params.lengthM * 0.85),
+    boundsWidthM: Math.max(0.04, params.widthM * 0.85),
     holeDiameterM: 0.008,
     provenance: {
       method: "estimated",
@@ -135,6 +172,10 @@ export function generateMountingPatternPoints(
     };
   }
 
+  if (!pattern.origin.every(Number.isFinite)) {
+    errors.push(`Mounting pattern "${pattern.label}" requires a finite origin.`);
+  }
+
   if (
     !Number.isFinite(pattern.boundsLengthM) ||
     !Number.isFinite(pattern.boundsWidthM) ||
@@ -144,13 +185,37 @@ export function generateMountingPatternPoints(
     errors.push(`Mounting pattern "${pattern.label}" requires positive finite bounds.`);
   }
 
+  const requestedCols =
+    typeof pattern.columns === "number" && Number.isFinite(pattern.columns)
+      ? Math.floor(pattern.columns)
+      : undefined;
+  const requestedRows =
+    typeof pattern.rows === "number" && Number.isFinite(pattern.rows)
+      ? Math.floor(pattern.rows)
+      : undefined;
+
+  const isRowPattern = pattern.type === "linear" || pattern.type === "t-slot";
+  const requiresSpacingZ =
+    pattern.type === "grid" ||
+    (isRowPattern && Math.max(1, requestedRows ?? 1) > 1);
+
   if (
-    !Number.isFinite(pattern.spacingXM) ||
-    pattern.spacingXM <= 0 ||
-    (pattern.type === "grid" &&
-      (!Number.isFinite(pattern.spacingZM) || pattern.spacingZM <= 0))
+    pattern.type !== "custom" &&
+    (!Number.isFinite(pattern.spacingXM) ||
+      pattern.spacingXM <= 0 ||
+      (requiresSpacingZ &&
+        (!Number.isFinite(pattern.spacingZM) || pattern.spacingZM <= 0)))
   ) {
     errors.push(`Mounting pattern "${pattern.label}" requires positive pitch spacing.`);
+  }
+
+  if (
+    typeof pattern.holeDiameterM === "number" &&
+    (!Number.isFinite(pattern.holeDiameterM) || pattern.holeDiameterM <= 0)
+  ) {
+    warnings.push(
+      `Mounting pattern "${pattern.label}" has a non-positive or invalid hole diameter.`
+    );
   }
 
   if (errors.length > 0) {
@@ -172,24 +237,39 @@ export function generateMountingPatternPoints(
   if (pattern.type === "custom") {
     const customList = pattern.customPoints ?? [[0, 0]];
     const totalLogicalCount = customList.length;
-    customList.slice(0, MAX_RENDERED_PATTERN_POINTS).forEach(([u, v], idx) => {
+    customList.forEach(([u, v], idx) => {
+      if (!Number.isFinite(u) || !Number.isFinite(v)) {
+        warnings.push(
+          `Custom pattern hole #${idx + 1} has non-finite coordinates and was skipped.`
+        );
+        return;
+      }
       if (
         Math.abs(u) > pattern.boundsLengthM * 0.5 + 1e-4 ||
         Math.abs(v) > pattern.boundsWidthM * 0.5 + 1e-4
       ) {
-        warnings.push(`Custom pattern hole #${idx + 1} lies outside declared pattern bounds.`);
+        warnings.push(
+          `Custom pattern hole #${idx + 1} lies outside declared pattern bounds.`
+        );
       }
-      points.push({
-        id: `${pattern.id}-pt-${idx}`,
-        row: 0,
-        col: idx,
-        position: [
-          pattern.origin[0] + u,
-          pattern.origin[1],
-          pattern.origin[2] + v,
-        ],
-        rotation,
-      });
+      if (points.length < MAX_RENDERED_PATTERN_POINTS) {
+        const [dx, dy, dz] = rotateLocalOffsetByOrientation(
+          u,
+          v,
+          pattern.orientation
+        );
+        points.push({
+          id: `${pattern.id}-pt-${idx}`,
+          row: 0,
+          col: idx,
+          position: [
+            pattern.origin[0] + dx,
+            pattern.origin[1] + dy,
+            pattern.origin[2] + dz,
+          ],
+          rotation,
+        });
+      }
     });
     return {
       isValid: true,
@@ -205,18 +285,18 @@ export function generateMountingPatternPoints(
 
   const maxCols = Math.max(
     1,
-    pattern.columns ?? Math.floor(pattern.boundsLengthM / pattern.spacingXM) + 1
+    requestedCols ?? Math.floor(pattern.boundsLengthM / pattern.spacingXM) + 1
   );
-  const maxRows =
-    pattern.type === "linear" || pattern.type === "t-slot"
-      ? Math.max(1, pattern.rows ?? 2)
-      : Math.max(
-          1,
-          pattern.rows ?? Math.floor(pattern.boundsWidthM / pattern.spacingZM) + 1
-        );
+  const maxRows = isRowPattern
+    ? Math.max(1, requestedRows ?? 1)
+    : Math.max(
+        1,
+        requestedRows ?? Math.floor(pattern.boundsWidthM / pattern.spacingZM) + 1
+      );
 
+  const spacingZ = Number.isFinite(pattern.spacingZM) ? pattern.spacingZM : 0;
   const actualSpanX = (maxCols - 1) * pattern.spacingXM;
-  const actualSpanZ = (maxRows - 1) * pattern.spacingZM;
+  const actualSpanZ = (maxRows - 1) * spacingZ;
   if (
     actualSpanX > pattern.boundsLengthM + 1e-4 ||
     actualSpanZ > pattern.boundsWidthM + 1e-4
@@ -227,30 +307,54 @@ export function generateMountingPatternPoints(
   }
 
   const totalLogicalCount = maxRows * maxCols;
-  const stride =
-    totalLogicalCount > MAX_RENDERED_PATTERN_POINTS
-      ? Math.ceil(Math.sqrt(totalLogicalCount / MAX_RENDERED_PATTERN_POINTS))
-      : 1;
+  let rowStride = 1;
+  let colStride = 1;
+  if (totalLogicalCount > MAX_RENDERED_PATTERN_POINTS) {
+    if (maxRows <= 2) {
+      colStride = Math.ceil(totalLogicalCount / MAX_RENDERED_PATTERN_POINTS);
+    } else if (maxCols <= 2) {
+      rowStride = Math.ceil(totalLogicalCount / MAX_RENDERED_PATTERN_POINTS);
+    } else {
+      const uniformStride = Math.ceil(
+        Math.sqrt(totalLogicalCount / MAX_RENDERED_PATTERN_POINTS)
+      );
+      rowStride = uniformStride;
+      colStride = uniformStride;
+    }
+  }
 
-  if (stride > 1) {
+  if (rowStride > 1 || colStride > 1) {
+    const stepLabel =
+      rowStride === colStride
+        ? `every ${colStride}× step`
+        : `every ${rowStride}× row / ${colStride}× col step`;
     warnings.push(
-      `High-density pattern (${totalLogicalCount} holes) preview-sampled at every ${stride}× step to preserve viewport performance.`
+      `High-density pattern (${totalLogicalCount} holes) preview-sampled at ${stepLabel} to preserve viewport performance.`
     );
   }
 
-  const startX = pattern.origin[0] - actualSpanX * 0.5;
-  const startZ = pattern.origin[2] - actualSpanZ * 0.5;
+  const startU = -actualSpanX * 0.5;
+  const startV = -actualSpanZ * 0.5;
 
-  for (let r = 0; r < maxRows; r += stride) {
-    for (let c = 0; c < maxCols; c += stride) {
+  for (let r = 0; r < maxRows; r += rowStride) {
+    for (let c = 0; c < maxCols; c += colStride) {
       if (points.length >= MAX_RENDERED_PATTERN_POINTS) break;
-      const x = startX + c * pattern.spacingXM;
-      const z = startZ + r * pattern.spacingZM;
+      const u = startU + c * pattern.spacingXM;
+      const v = startV + r * spacingZ;
+      const [dx, dy, dz] = rotateLocalOffsetByOrientation(
+        u,
+        v,
+        pattern.orientation
+      );
       points.push({
         id: `${pattern.id}-r${r}-c${c}`,
         row: r,
         col: c,
-        position: [x, pattern.origin[1], z],
+        position: [
+          pattern.origin[0] + dx,
+          pattern.origin[1] + dy,
+          pattern.origin[2] + dz,
+        ],
         rotation,
       });
     }
@@ -260,7 +364,7 @@ export function generateMountingPatternPoints(
     isValid: true,
     points,
     totalLogicalCount,
-    wasPreviewCapped: stride > 1,
+    wasPreviewCapped: rowStride > 1 || colStride > 1,
     rows: maxRows,
     columns: maxCols,
     warnings: Array.from(new Set(warnings)),
@@ -269,7 +373,7 @@ export function generateMountingPatternPoints(
 }
 
 /**
- * Exposes representative anchor interfaces (center + corner pattern nodes) for attachment compatibility.
+ * Exposes the primary center anchor interface for mounting pattern compatibility.
  */
 export function patternToAttachmentInterfaces(
   pattern: MountingPatternConfig
@@ -277,10 +381,17 @@ export function patternToAttachmentInterfaces(
   const result = generateMountingPatternPoints(pattern);
   if (!result.isValid || result.points.length === 0) return [];
 
+  const pitchLabel =
+    result.rows > 1 &&
+    Number.isFinite(pattern.spacingZM) &&
+    Math.abs(pattern.spacingXM - pattern.spacingZM) > 1e-6
+      ? `${formatPitchMm(pattern.spacingXM)}×${formatPitchMm(pattern.spacingZM)}`
+      : formatPitchMm(pattern.spacingXM);
+
   return [
     {
       id: `${pattern.id}-primary`,
-      label: `${pattern.label} (${result.rows}×${result.columns} @ ${(pattern.spacingXM * 1000).toFixed(0)}mm)`,
+      label: `${pattern.label} (${result.rows}×${result.columns} @ ${pitchLabel})`,
       kind: pattern.type === "t-slot" ? "rail-slot" : "plate-mount",
       position: [...pattern.origin],
       rotation: [...getPatternOrientationEuler(pattern.orientation)],
@@ -301,7 +412,10 @@ export function patternToAttachmentInterfaces(
         basis: "Generated from configurable mounting pattern",
       },
       interfaceCategory: "pattern",
-      mountingPattern: pattern,
+      mountingPattern: {
+        ...pattern,
+        origin: [...pattern.origin] as [number, number, number],
+      },
     },
   ];
 }

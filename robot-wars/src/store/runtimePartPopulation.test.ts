@@ -97,16 +97,16 @@ describe("Runtime Part Population (Phase 2.4C.4.2)", () => {
       expect(chassis?.size).toEqual([2.4, 0.4, 1.8]);
       expect(chassis?.massKg).toBe(chassis?.mass);
 
-      // Top plate derived geometry (uses configurable physically-reasonable thickness, independent of chassis height)
+      // Top plate derived geometry (full frame span on procedural perimeter frames, independent thickness)
       const topPlate = state.parts.find((p) => p.id === "foundation-top-plate");
       expect(topPlate?.geometry).toEqual({
         shape: "box",
-        length: 2.4 * 0.82,
+        length: 2.4,
         height: DEFAULT_TOP_PLATE_THICKNESS_M,
-        width: 1.8 * 0.78,
+        width: 1.8,
       });
       expect(topPlate?.massKg).toBe(topPlate?.mass);
-      expect(topPlate?.size).toEqual([2.4 * 0.82, DEFAULT_TOP_PLATE_THICKNESS_M, 1.8 * 0.78]);
+      expect(topPlate?.size).toEqual([2.4, DEFAULT_TOP_PLATE_THICKNESS_M, 1.8]);
 
       // Front cover derived geometry
       const frontCover = state.parts.find((p) => p.id === "foundation-front-cover");

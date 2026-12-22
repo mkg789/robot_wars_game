@@ -700,7 +700,8 @@ export function analyzePowerDistribution(params: {
             provenance: spec.provenance,
           });
         }
-      } else if (regInMinV !== undefined && regInEnv.maxV < regInMinV - 0.05) {
+      }
+      if (regInMinV !== undefined && regInEnv.maxV < regInMinV - 0.05) {
         pushDiag({
           id: `pwr-reg-undervin-${partId}`,
           severity: "error",

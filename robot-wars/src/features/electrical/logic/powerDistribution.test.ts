@@ -613,6 +613,54 @@ describe("Phase 5.3: Power Distribution & Voltage Regulation", () => {
     expect(report.powerAnalysis?.consumerStates[healthyBuckId]?.energized).toBe(true);
   });
 
+  it("evaluates regulator inputVoltageRangeV.minV independently of Vout + dropout", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+
+    const batId = store.installElectricalCatalogueItem("elec-battery-pack-aa")!;
+    store.updatePartElectricalProperties(batId, {
+      batterySpec: {
+        nominalVoltageV: 6.5,
+        minOperatingVoltageV: 6.2,
+        maxVoltageV: 6.6,
+        capacityMah: 2000,
+      },
+    });
+    const regId = store.installElectricalCatalogueItem("elec-buck-5v")!;
+    store.updatePartElectricalProperties(regId, {
+      driverOrRegulatorSpec: {
+        powerRole: "buck",
+        inputVoltageRangeV: { minV: 7.5, maxV: 35 },
+        outputVoltageRangeV: { minV: 4.8, maxV: 5.2 },
+        continuousCurrentPerChannelA: 2.0,
+        dropoutVoltageV: 1.0, // Vout + dropout = 6.0V <= 6.6V, yet < regInMinV (7.5V)!
+      },
+    });
+    store.addElectricalConnection({
+      sourcePartId: batId,
+      sourceInterfaceId: "bat-power-out",
+      targetPartId: regId,
+      targetInterfaceId: "elec-buck-5v-pwr-in",
+      connectionType: "power",
+      provenance: { method: "user-supplied" },
+    });
+
+    const st = useRobotStore.getState();
+    const report = validateElectricalAssembly({
+      parts: st.parts,
+      electricalConnections: st.electricalConnections,
+    });
+    expect(
+      report.diagnostics.some(
+        (d) =>
+          d.id === `pwr-reg-undervin-${regId}` &&
+          d.severity === "error" &&
+          d.code === "regulator-input-out-of-range"
+      )
+    ).toBe(true);
+  });
+
   it("evaluates 60-minute usable runtime budget and validates Battery > ESC > Motor sizing chain", () => {
     expect(estimateRuntimeMinutes({ capacityMah: 3000 }, 2.4, 0.8)).toBeCloseTo(60, 5);
     expect(estimateRuntimeMinutes(undefined, 2.4)).toBeNull();

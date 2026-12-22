@@ -166,11 +166,11 @@ export default function ComponentManipulationControls({
   const showSurfaceGuides =
     !isFoundationDatum && (transformMode === "translate" || isDragging);
   const surfaces = showSurfaceGuides
-    ? resolveChassisMountingSurfaces(foundation, chassisPart)
+    ? resolveChassisMountingSurfaces(foundation, chassisPart, parts)
     : [];
   const snapTargets =
     !isFoundationDatum && transformMode === "translate" && snapEnabled
-      ? resolveComponentSnapTargets(selectedPart, foundation, chassisPart)
+      ? resolveComponentSnapTargets(selectedPart, foundation, chassisPart, parts)
       : [];
 
   const partExtents = getPartBoxExtents(selectedPart);

@@ -108,7 +108,7 @@ export const CANONICAL_MATERIAL_PROFILES: readonly CanonicalMaterialProfile[] = 
     importedName: "ABS Plastic (solid nominal)",
     importedNote:
       "Solid ABS density (~1040 kg/m³); 3D-printed infill reduces effective density.",
-    notes: "Nominal solid ABS thermoplastics (1040 kg/m³).",
+    notes: "Nominal solid ABS thermoplastic (1040 kg/m³).",
   },
   {
     id: "pla-plastic",
@@ -146,6 +146,10 @@ export const CANONICAL_MATERIAL_PROFILES: readonly CanonicalMaterialProfile[] = 
     notes: "User-defined bulk density assumption.",
   },
 ];
+
+const CANONICAL_MATERIAL_ID_SET = new Set<string>(
+  CANONICAL_MATERIAL_PROFILES.map((m) => m.id)
+);
 
 export const STRUCTURAL_MATERIAL_PRESETS: readonly StructuralMaterialDefinition[] =
   CANONICAL_MATERIAL_PROFILES.filter(
@@ -195,7 +199,10 @@ export function normalizeCanonicalMaterialId(
     case "carbon-fiber":
       return "carbon-composite";
     default:
-      return (materialId as CanonicalMaterialId) || "aluminum-6061";
+      if (materialId && CANONICAL_MATERIAL_ID_SET.has(materialId)) {
+        return materialId as CanonicalMaterialId;
+      }
+      return DEFAULT_STRUCTURAL_MATERIAL_ID;
   }
 }
 
@@ -306,6 +313,9 @@ export function resolveStructuralMaterial(
   const normalized = normalizeCanonicalMaterialId(materialId);
   return (
     STRUCTURAL_MATERIAL_PRESETS.find((m) => m.id === normalized) ??
+    STRUCTURAL_MATERIAL_PRESETS.find(
+      (m) => m.id === DEFAULT_STRUCTURAL_MATERIAL_ID
+    ) ??
     STRUCTURAL_MATERIAL_PRESETS[0]
   );
 }
@@ -342,7 +352,7 @@ function mapPrincipalInertiaToCartesian(params: {
 }
 
 /**
- * Computes exact SI cross-sectional area, volume, mass, and centroidal principal moments of inertia
+ * Computes SI cross-sectional area, volume, mass, and centroidal principal moments of inertia
  * for a structural member from its outer Cartesian extents, extrusion axis, material, and profile.
  */
 export function calculateStructuralSectionProperties(params: {
@@ -351,7 +361,11 @@ export function calculateStructuralSectionProperties(params: {
   readonly materialId?: StructuralMaterialId | null;
   readonly profile?: StructuralProfileKind | null;
   readonly wallThicknessM?: number;
-  /** Optional area fill multiplier for cutout-relieved plates (e.g. 0.78 for weight-relief). */
+  /**
+   * Remaining solid fill fraction in (0, 1] for cutout-relieved solid bars/plates
+   * (e.g. 0.88 = 12% cutout / 88% solid, 0.78 = 22% weight-relief, 1 = solid).
+   * Ignored for hollow/channel/t-slot profiles. Values outside (0, 1] default to 1.
+   */
   readonly cutoutAreaFactor?: number;
 }): StructuralSectionProperties {
   const [lx, hy, wz] = params.size;
@@ -465,7 +479,8 @@ export function calculateStructuralSectionProperties(params: {
     iTransverseVertical = (netMass * L * L) / 12 + iAboutVertB;
     iTransverseLateral = (netMass * L * L) / 12 + iAboutLatH;
   } else if (canonicalProfile === "t-slot") {
-    // Physical T-slot extrusion model: outer envelope minus 4 side T-grooves & central bore
+    // Simplified T-slot extrusion model: outer envelope minus 4 side T-grooves & central bore.
+    // Inertia uses a uniform-mass solid-cuboid approximation for the remaining net mass.
     const minDim = Math.min(sectionWidthM, sectionHeightM);
     effectiveWallThicknessM = Math.min(requestedWallM, minDim * 0.45);
     const coreBoreArea = Math.PI * Math.pow(minDim * 0.14, 2);
@@ -482,7 +497,7 @@ export function calculateStructuralSectionProperties(params: {
     iTransverseVertical = approxSolid.vert;
     iTransverseLateral = approxSolid.lat;
   } else {
-    // Solid rectangular bar or flat plate (with optional cutout relief factor)
+    // Solid rectangular bar or flat plate (with optional fill factor for cutout relief)
     crossSectionAreaM2 = Math.max(1e-9, outerAreaM2 * areaFactor);
     innerVoidAreaM2 = Math.max(0, outerAreaM2 - crossSectionAreaM2);
     const mass = material.densityKgM3 * spanLengthM * crossSectionAreaM2;

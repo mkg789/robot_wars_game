@@ -8,10 +8,11 @@ import type {
 } from "../types/robot.types";
 import { computeObbOverlapDepth3D } from "./assemblyValidation";
 import {
-  getFoundationTopSurfaceOffsetFromChassisTopM,
+  getFoundationGeometryDescriptor,
   getFoundationTopSurfaceWorldY,
   getPartBoxExtents,
   getRawPartBoxExtents,
+  resolveActiveDeckSurface,
   resolveFoundationRideHeightM,
 } from "./geometryAdapters";
 import {
@@ -330,7 +331,6 @@ export function resolveChassisMountingSurfaces(
   );
   const rot = new Euler(...(chassisPart?.rotation ?? [0, 0, 0]), "XYZ");
   const qChassis = new Quaternion().setFromEuler(rot);
-  const qChassisInv = qChassis.clone().invert();
 
   const [effL, effH, effW] =
     foundation.mode === "imported" && chassisPart
@@ -339,33 +339,10 @@ export function resolveChassisMountingSurfaces(
   const halfL = effL * 0.5;
   const halfH = effH * 0.5;
   const halfW = effW * 0.5;
-  let topY =
-    halfH + getFoundationTopSurfaceOffsetFromChassisTopM(foundation);
-  if (!foundation.includeTopPlate && structuralParts?.length) {
-    for (const member of structuralParts) {
-      if (!member.foundationMemberRole) continue;
-      const memberCenterLocal = new Vector3(...member.position)
-        .sub(center)
-        .applyQuaternion(qChassisInv);
-      const memberQuatWorld = new Quaternion().setFromEuler(
-        new Euler(...(member.rotation ?? [0, 0, 0]), "XYZ")
-      );
-      const memberEulerLocal = new Euler().setFromQuaternion(
-        qChassisInv.clone().multiply(memberQuatWorld),
-        "XYZ"
-      );
-      const [, memberHalfY] = computeRotatedBoxHalfExtents(
-        getPartBoxExtents(member),
-        [memberEulerLocal.x, memberEulerLocal.y, memberEulerLocal.z]
-      );
-      const memberTopY = memberCenterLocal.y + memberHalfY;
-      if (memberTopY > topY) {
-        topY = memberTopY;
-      }
-    }
-  }
-  const topHalfU = foundation.includeTopPlate ? halfL * 0.82 : halfL;
-  const topHalfV = foundation.includeTopPlate ? halfW * 0.78 : halfW;
+  const activeDeck = resolveActiveDeckSurface(foundation, structuralParts);
+  const topY = activeDeck.deckLocalY;
+  const topHalfU = activeDeck.halfSpanU;
+  const topHalfV = activeDeck.halfSpanV;
 
   const localFaces: Array<{
     id: string;
@@ -580,7 +557,8 @@ function getPartSurfaceStandOff(
 export function resolveComponentSnapTargets(
   part: RobotPart,
   foundation: FoundationConfig | null,
-  chassisPart?: RobotPart
+  chassisPart?: RobotPart,
+  structuralParts?: readonly RobotPart[]
 ): readonly SnapPointTarget[] {
   if (!foundation) return [];
 
@@ -664,38 +642,44 @@ export function resolveComponentSnapTargets(
     });
   }
 
-  // Top plate mounting-hole pattern snap points for electronics / batteries / blocks
-  const topSurface = resolveChassisMountingSurfaces(foundation, chassisPart).find(
-    (s) => s.id === "surface-top"
-  );
+  // Top plate mounting-hole pattern snap points aligned to active top-plate hole matrix
+  const topSurface = resolveChassisMountingSurfaces(
+    foundation,
+    chassisPart,
+    structuralParts
+  ).find((s) => s.id === "surface-top");
   if (
     topSurface &&
     profile.compatibleSurfaceIds.includes("surface-top") &&
     part.type !== "Motor"
   ) {
-    const holeFractions = [
-      [-0.29, -0.27],
-      [-0.29, 0.27],
-      [0.29, -0.27],
-      [0.29, 0.27],
-    ] as const;
+    const descriptor = getFoundationGeometryDescriptor(
+      foundation,
+      structuralParts
+    );
+    const [plateL, , plateW] = descriptor.topPlateSize;
+    const cols = [-0.28, -0.14, 0, 0.14, 0.28] as const;
+    const rows = [-0.12, 0, 0.12] as const;
     const standOff = getPartSurfaceStandOff(part, topSurface.normal);
-    for (let idx = 0; idx < holeFractions.length; idx += 1) {
-      const [fx, fz] = holeFractions[idx];
-      const worldHole = new Vector3(...topSurface.center)
-        .addScaledVector(new Vector3(...topSurface.tangentU), fx * foundation.length)
-        .addScaledVector(new Vector3(...topSurface.tangentV), fz * foundation.width);
-      const seated = worldHole
-        .clone()
-        .addScaledVector(new Vector3(...topSurface.normal), standOff);
-      targets.push({
-        id: `hole:top-${idx}`,
-        label: `Deck Mount Hole ${idx + 1}`,
-        surfaceId: "surface-top",
-        position: [seated.x, seated.y, seated.z],
-        mountPointPosition: [worldHole.x, worldHole.y, worldHole.z],
-        kind: "hole",
-      });
+    let idx = 0;
+    for (const fx of cols) {
+      for (const fz of rows) {
+        const worldHole = new Vector3(...topSurface.center)
+          .addScaledVector(new Vector3(...topSurface.tangentU), fx * plateL)
+          .addScaledVector(new Vector3(...topSurface.tangentV), fz * plateW);
+        const seated = worldHole
+          .clone()
+          .addScaledVector(new Vector3(...topSurface.normal), standOff);
+        targets.push({
+          id: `hole:top-${idx}`,
+          label: `Deck Mount Hole ${idx + 1}`,
+          surfaceId: "surface-top",
+          position: [seated.x, seated.y, seated.z],
+          mountPointPosition: [worldHole.x, worldHole.y, worldHole.z],
+          kind: "hole",
+        });
+        idx += 1;
+      }
     }
   }
 
@@ -794,6 +778,7 @@ export function beginComponentDragSession(params: {
   readonly moveAxis: MoveAxisConstraint;
   readonly foundation: FoundationConfig | null;
   readonly chassisPart?: RobotPart;
+  readonly structuralParts?: readonly RobotPart[];
 }): ComponentDragSession {
   const {
     part,
@@ -803,6 +788,7 @@ export function beginComponentDragSession(params: {
     moveAxis,
     foundation,
     chassisPart,
+    structuralParts,
   } = params;
 
   const ray = new Ray(
@@ -819,7 +805,11 @@ export function beginComponentDragSession(params: {
   let grabPerpDelta = 0;
 
   if (moveAxis === "free") {
-    const surfaces = resolveChassisMountingSurfaces(foundation, chassisPart);
+    const surfaces = resolveChassisMountingSurfaces(
+      foundation,
+      chassisPart,
+      structuralParts
+    );
     const matching = findBestCursorSurfaceHit(ray, surfaces);
     if (matching) {
       planeNormalVec = new Vector3(...matching.surface.normal);
@@ -1116,7 +1106,12 @@ export function projectCursorToComponentPosition(params: {
 
   // 3. Optional magnetic snap to mounting holes, zones, or compatible interfaces
   if (snapEnabled) {
-    const snapTargets = resolveComponentSnapTargets(part, foundation, chassisPart);
+    const snapTargets = resolveComponentSnapTargets(
+      part,
+      foundation,
+      chassisPart,
+      parts
+    );
     let nearestTarget: { target: SnapPointTarget; dist: number } | null = null;
     for (const target of snapTargets) {
       const dist = targetPos.distanceTo(new Vector3(...target.position));
@@ -1759,34 +1754,21 @@ export function evaluateLiveComponentPlacement(params: {
     const relZ = part.position[2] - (chassisPart?.position[2] ?? 0);
     const partMinY = part.position[1] - rotatedHalfH;
     const partMaxY = part.position[1] + rotatedHalfH;
+    const descriptor = getFoundationGeometryDescriptor(foundation, parts);
+    const activeDeck = resolveActiveDeckSurface(foundation, parts);
     const surfaceTopWorldY =
-      chassisCenterY +
-      halfH +
-      getFoundationTopSurfaceOffsetFromChassisTopM(foundation);
+      chassisCenterY + activeDeck.deckLocalY;
 
     if (
       foundation.includeTopPlate &&
       partMinY < surfaceTopWorldY + 0.006 &&
       partMaxY > surfaceTopWorldY - 0.002
     ) {
-      const plateW = foundation.length * 0.84;
-      const plateD = foundation.width * 0.8;
-      const boltRadius = Math.min(0.024, plateW * 0.012, plateD * 0.018);
-      const boltXFractions = [-0.38, -0.19, 0, 0.19, 0.38];
-      const boltZPositions = [-plateD * 0.39, plateD * 0.39];
-      let hitsBolt = false;
-      for (const xf of boltXFractions) {
-        const bx = xf * plateW;
-        if (Math.abs(relX - bx) <= rotHalfX + boltRadius - 0.0005) {
-          for (const bz of boltZPositions) {
-            if (Math.abs(relZ - bz) <= rotHalfZ + boltRadius - 0.0005) {
-              hitsBolt = true;
-              break;
-            }
-          }
-        }
-        if (hitsBolt) break;
-      }
+      const hitsBolt = descriptor.topPlateBolts.some(
+        (bolt) =>
+          Math.abs(relX - bolt.x) <= rotHalfX + bolt.radius - 0.0005 &&
+          Math.abs(relZ - bolt.z) <= rotHalfZ + bolt.radius - 0.0005
+      );
       if (hitsBolt) {
         const msg = `${part.name} overlaps top-plate mounting bolt. Shift inward clear of deck fasteners.`;
         hasError = true;
@@ -1797,8 +1779,8 @@ export function evaluateLiveComponentPlacement(params: {
     }
 
     if (!foundation.includeTopPlate && !hasProceduralMembers) {
-      const edgeRailHeight = Math.min(0.09, foundation.height * 0.28);
-      const edgeRailThickness = Math.min(0.055, foundation.width * 0.045);
+      const edgeRailHeight = descriptor.baseDeckEdgeRail.height;
+      const edgeRailThickness = descriptor.baseDeckEdgeRail.width;
       const deckWorldY = chassisCenterY + halfH;
       const inXSpan =
         relX + rotHalfX > -halfL + 0.001 && relX - rotHalfX < halfL - 0.001;
@@ -1823,19 +1805,11 @@ export function evaluateLiveComponentPlacement(params: {
       }
 
       if (partMinY < deckWorldY + 0.006 && partMaxY > deckWorldY - 0.002) {
-        const boltScale = Math.min(foundation.length, foundation.width);
-        const boltRadius = Math.min(0.025, Math.max(0.006, boltScale * 0.015));
-        const baseBolts: readonly [number, number][] = [
-          [-foundation.length * 0.42, -foundation.width * 0.35],
-          [-foundation.length * 0.42, foundation.width * 0.35],
-          [foundation.length * 0.42, -foundation.width * 0.35],
-          [foundation.length * 0.42, foundation.width * 0.35],
-        ];
         if (
-          baseBolts.some(
-            ([bx, bz]) =>
-              Math.abs(relX - bx) <= rotHalfX + boltRadius - 0.0005 &&
-              Math.abs(relZ - bz) <= rotHalfZ + boltRadius - 0.0005
+          descriptor.baseDeckBolts.some(
+            (bolt) =>
+              Math.abs(relX - bolt.x) <= rotHalfX + bolt.radius - 0.0005 &&
+              Math.abs(relZ - bolt.z) <= rotHalfZ + bolt.radius - 0.0005
           )
         ) {
           const msg = `${part.name} overlaps chassis deck fastener. Move inward clear of corner bolts.`;

@@ -54,8 +54,11 @@ import {
 import {
   getFoundationFrontCoverRelativePosition,
   getFoundationFrontCoverSize,
+  getFoundationGeometryDescriptor,
   getFoundationTopPlateRelativePosition,
   getFoundationTopPlateSize,
+  getPartBoxExtents,
+  resolveActiveDeckSurface,
   resolveFoundationRideHeightM,
   toBoundingBoxExtents,
 } from "../features/robot-builder/logic/geometryAdapters";
@@ -68,6 +71,41 @@ import type {
   AssemblyHistorySnapshot,
   RobotStore,
 } from "./robotStore.types";
+
+function resolveFoundationDeckTopRelY(
+  foundation: FoundationConfig,
+  structuralParts?: readonly RobotPart[]
+): number {
+  return resolveActiveDeckSurface(foundation, structuralParts).deckLocalY;
+}
+
+function isDeckAnchoredElectronicPart(part: RobotPart): boolean {
+  if (part.type === "Motor" || part.type === "Wheel") {
+    return false;
+  }
+  if (
+    part.id.startsWith("foundation-") ||
+    Boolean(part.foundationMemberRole)
+  ) {
+    return false;
+  }
+  return Boolean(
+    part.type === "Battery" ||
+      part.type === "Controller" ||
+      part.type === "Sensor" ||
+      part.type === "Motor Driver" ||
+      part.type === "Power Module" ||
+      part.type === "Communication Module" ||
+      part.batteryCatalogueId ||
+      part.controllerCatalogueId ||
+      part.sensorCatalogueId ||
+      part.motorDriverCatalogueId ||
+      part.powerModuleCatalogueId ||
+      part.communicationCatalogueId ||
+      part.electricalCatalogueId ||
+      part.electricalSpec
+  );
+}
 
 export function createEmptyDrivetrain(
   type: DrivetrainType = "differential-2"
@@ -107,12 +145,13 @@ export function hasCircularAttachment(
 ): boolean {
   if (parentId === childId) return true;
 
-  let currentId = childId;
+  // Walk ancestors starting at proposed parentId to detect if childId is already above it.
+  let currentId = parentId;
   const visited = new Set<string>();
   while (currentId) {
     if (visited.has(currentId)) return true;
     visited.add(currentId);
-    if (currentId === parentId) return true;
+    if (currentId === childId) return true;
 
     const attachment = connections.find(
       (connection) =>
@@ -143,8 +182,8 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
       extrusionAxis: "y",
       materialId: material.id,
       profile: "flat-plate",
-      // Perforated / slotted weight-relieved electronics mounting grid (~12% fill factor)
-      cutoutAreaFactor: 0.12,
+      // Perforated / slotted weight-relieved electronics mounting grid (~12% cutout / 88% solid fill)
+      cutoutAreaFactor: 0.88,
     });
     const topPlateMass = Number(section.massKg.toFixed(4));
     const connId = "conn-foundation-top-plate";
@@ -354,12 +393,18 @@ export function createFoundationPartsAndConnections(config: FoundationConfig): {
     };
   }
 
-  const parts = createFoundationParts(config);
+  const baseParts = createFoundationParts(config, false);
   const overlay = createFoundationOverlayPartsAndConnections(config);
-  return { parts, connections: overlay.connections };
+  return {
+    parts: [...baseParts, ...overlay.parts],
+    connections: overlay.connections,
+  };
 }
 
-export function createFoundationParts(config: FoundationConfig): RobotPart[] {
+export function createFoundationParts(
+  config: FoundationConfig,
+  includeOverlay = true
+): RobotPart[] {
   const model = getFoundationModels().find((m) => m.id === config.modelId);
   const material = resolveStructuralMaterial(
     config.procedural?.materialId ?? config.materialId
@@ -404,6 +449,9 @@ export function createFoundationParts(config: FoundationConfig): RobotPart[] {
     },
   });
 
+  if (!includeOverlay) {
+    return [chassis];
+  }
   return [chassis, ...createFoundationOverlayPartsAndConnections(config).parts];
 }
 
@@ -661,28 +709,34 @@ export function createSensorPart(
   id: string,
   foundation: FoundationConfig,
   connectionId: string,
-  existingSensorCount = 0
+  existingSensorCount = 0,
+  structuralParts?: readonly RobotPart[]
 ): RobotPart {
-  const rideHeightM = resolveFoundationRideHeightM(foundation);
-  const topPlateThickness = foundation.includeTopPlate
-    ? (foundation.topPlateThickness ?? 0.006)
-    : 0;
-  const topY =
-    rideHeightM +
-    foundation.height +
-    topPlateThickness +
-    definition.dimensions.height * 0.5;
+  const activeDeck = resolveActiveDeckSurface(foundation, structuralParts);
+  const topY = activeDeck.deckWorldY + definition.dimensions.height * 0.5;
 
+  const maxSafeX = Math.max(
+    0,
+    activeDeck.halfSpanU - definition.dimensions.length * 0.5 - 0.004
+  );
   const frontX = Math.max(
     0,
-    foundation.length * 0.5 - definition.dimensions.length * 0.5 - 0.015
+    Math.min(
+      maxSafeX,
+      foundation.length * 0.5 - definition.dimensions.length * 0.5 - 0.015
+    )
   );
-  const zOffset =
+  const rawZOffset =
     existingSensorCount === 0
       ? 0
       : (existingSensorCount % 2 === 1 ? 1 : -1) *
         Math.ceil(existingSensorCount / 2) *
         0.045;
+  const maxSafeZ = Math.max(
+    0,
+    activeDeck.halfSpanV - definition.dimensions.width * 0.5 - 0.004
+  );
+  const zOffset = Math.max(-maxSafeZ, Math.min(maxSafeZ, rawZOffset));
 
   return snapshotRemotePartMetadata(definition.id, {
     id,
@@ -715,14 +769,18 @@ export function createSensorPart(
 function isParametricElectronicDefaultMount(
   part: RobotPart,
   connection: RobotConnection | undefined,
-  foundation: FoundationConfig | null
+  foundation: FoundationConfig | null,
+  structuralParts?: readonly RobotPart[]
 ): boolean {
   if (!foundation || !connection) return false;
   const parentId = connection.parentId ?? connection.sourceId;
+  const validParentMount =
+    connection.parentMountPointId === "foundation-chassis" ||
+    connection.parentMountPointId === "foundation-top-center";
   if (
     connection.type !== "Mechanical" ||
     parentId !== "foundation-chassis" ||
-    connection.parentMountPointId !== "foundation-chassis"
+    !validParentMount
   ) {
     return false;
   }
@@ -734,7 +792,7 @@ function isParametricElectronicDefaultMount(
     if (!def) return false;
     return tupleNearlyEqual(
       part.position,
-      getBatteryMountingTransform(def, foundation).position,
+      getBatteryMountingTransform(def, foundation, structuralParts).position,
       0.002
     );
   }
@@ -743,21 +801,21 @@ function isParametricElectronicDefaultMount(
     if (!def) return false;
     return tupleNearlyEqual(
       part.position,
-      getControllerMountingTransform(def, foundation).position,
+      getControllerMountingTransform(def, foundation, structuralParts).position,
       0.002
     );
   }
   if (part.type === "Sensor" && part.sensorCatalogueId) {
     const def = getSensorCatalogue().find((s) => s.id === part.sensorCatalogueId);
     if (!def) return false;
-    const prevTopPlate = foundation.includeTopPlate
-      ? (foundation.topPlateThickness ?? 0.006)
-      : 0;
     const expectedY =
-      resolveFoundationRideHeightM(foundation) +
-      foundation.height +
-      prevTopPlate +
+      resolveActiveDeckSurface(foundation, structuralParts).deckWorldY +
       def.dimensions.height * 0.5;
+    return Math.abs(part.position[1] - expectedY) <= 0.002;
+  }
+  if (isDeckAnchoredElectronicPart(part)) {
+    const prevDeck = resolveActiveDeckSurface(foundation, structuralParts);
+    const expectedY = prevDeck.deckWorldY + getPartBoxExtents(part)[1] * 0.5;
     return Math.abs(part.position[1] - expectedY) <= 0.002;
   }
   return false;
@@ -844,29 +902,23 @@ export function preserveMountedComponents(
       if (
         definition &&
         connection &&
-        isParametricElectronicDefaultMount(part, connection, prevFoundation)
+        isParametricElectronicDefaultMount(
+          part,
+          connection,
+          prevFoundation,
+          existingParts
+        )
       ) {
-        const freshPart = createBatteryPart(
+        const mount = getBatteryMountingTransform(
           definition,
-          part.id,
           foundation,
-          connection.id
+          foundationParts
         );
         return {
-          ...freshPart,
-          name: part.name,
-          mass: part.mass,
-          massKg: part.massKg ?? freshPart.massKg,
-          color: part.color,
-          customMountingInterfaces: part.customMountingInterfaces
-            ? structuredClone(part.customMountingInterfaces)
-            : undefined,
-          electrical: part.electrical
-            ? structuredClone(part.electrical)
-            : freshPart.electrical,
-          engineeringSpec: part.engineeringSpec
-            ? structuredClone(part.engineeringSpec)
-            : freshPart.engineeringSpec,
+          ...part,
+          position: mount.position,
+          rotation: [0, 0, 0] as [number, number, number],
+          parentAttachmentId: connection.id,
         };
       }
       return part;
@@ -882,29 +934,23 @@ export function preserveMountedComponents(
       if (
         definition &&
         connection &&
-        isParametricElectronicDefaultMount(part, connection, prevFoundation)
+        isParametricElectronicDefaultMount(
+          part,
+          connection,
+          prevFoundation,
+          existingParts
+        )
       ) {
-        const freshPart = createControllerPart(
+        const mount = getControllerMountingTransform(
           definition,
-          part.id,
           foundation,
-          connection.id
+          foundationParts
         );
         return {
-          ...freshPart,
-          name: part.name,
-          mass: part.mass,
-          massKg: part.massKg ?? freshPart.massKg,
-          color: part.color,
-          customMountingInterfaces: part.customMountingInterfaces
-            ? structuredClone(part.customMountingInterfaces)
-            : undefined,
-          electrical: part.electrical
-            ? structuredClone(part.electrical)
-            : freshPart.electrical,
-          engineeringSpec: part.engineeringSpec
-            ? structuredClone(part.engineeringSpec)
-            : freshPart.engineeringSpec,
+          ...part,
+          position: mount.position,
+          rotation: [0, 0, 0] as [number, number, number],
+          parentAttachmentId: connection.id,
         };
       }
       return part;
@@ -920,34 +966,60 @@ export function preserveMountedComponents(
       if (
         definition &&
         connection &&
-        isParametricElectronicDefaultMount(part, connection, prevFoundation)
+        isParametricElectronicDefaultMount(
+          part,
+          connection,
+          prevFoundation,
+          existingParts
+        )
       ) {
-        const freshPart = createSensorPart(
-          definition,
-          part.id,
-          foundation,
-          connection.id
-        );
+        const nextY =
+          resolveActiveDeckSurface(foundation, foundationParts).deckWorldY +
+          definition.dimensions.height * 0.5;
         return {
-          ...freshPart,
-          name: part.name,
-          position: [part.position[0], freshPart.position[1], part.position[2]] as [
+          ...part,
+          position: [part.position[0], nextY, part.position[2]] as [
             number,
             number,
             number,
           ],
-          mass: part.mass,
-          massKg: part.massKg ?? freshPart.massKg,
-          color: part.color,
-          customMountingInterfaces: part.customMountingInterfaces
-            ? structuredClone(part.customMountingInterfaces)
-            : undefined,
-          electrical: part.electrical
-            ? structuredClone(part.electrical)
-            : freshPart.electrical,
-          engineeringSpec: part.engineeringSpec
-            ? structuredClone(part.engineeringSpec)
-            : freshPart.engineeringSpec,
+          rotation: [0, 0, 0] as [number, number, number],
+          parentAttachmentId: connection.id,
+        };
+      }
+      return part;
+    });
+
+  const preservedDeckElectronics = existingParts
+    .filter(
+      (part) =>
+        isDeckAnchoredElectronicPart(part) &&
+        part.type !== "Battery" &&
+        part.type !== "Controller" &&
+        part.type !== "Sensor"
+    )
+    .map((part) => {
+      const connection = incomingConnectionByChildId.get(part.id);
+      if (
+        connection &&
+        isParametricElectronicDefaultMount(
+          part,
+          connection,
+          prevFoundation,
+          existingParts
+        )
+      ) {
+        const nextY =
+          resolveActiveDeckSurface(foundation, foundationParts).deckWorldY +
+          getPartBoxExtents(part)[1] * 0.5;
+        return {
+          ...part,
+          position: [part.position[0], nextY, part.position[2]] as [
+            number,
+            number,
+            number,
+          ],
+          parentAttachmentId: connection.id,
         };
       }
       return part;
@@ -961,9 +1033,7 @@ export function preserveMountedComponents(
       !part.foundationMemberRole &&
       part.type !== "Motor" &&
       part.type !== "Wheel" &&
-      part.type !== "Battery" &&
-      part.type !== "Controller" &&
-      part.type !== "Sensor"
+      !isDeckAnchoredElectronicPart(part)
   );
 
   return [
@@ -974,6 +1044,7 @@ export function preserveMountedComponents(
     ...preservedBatteries,
     ...preservedControllers,
     ...preservedSensors,
+    ...preservedDeckElectronics,
     ...existingCustomStructural,
   ];
 }
@@ -1007,11 +1078,16 @@ export function remapFoundationConnections(
       );
       if (
         !definition ||
-        !isParametricElectronicDefaultMount(prevChild, connection, prevFoundation)
+        !isParametricElectronicDefaultMount(
+          prevChild,
+          connection,
+          prevFoundation,
+          prevParts
+        )
       ) {
         return connection;
       }
-      const mount = getBatteryMountingTransform(definition, foundation);
+      const mount = getBatteryMountingTransform(definition, foundation, parts);
       return {
         ...connection,
         relativePosition: mount.relativePosition,
@@ -1028,11 +1104,16 @@ export function remapFoundationConnections(
       );
       if (
         !definition ||
-        !isParametricElectronicDefaultMount(prevChild, connection, prevFoundation)
+        !isParametricElectronicDefaultMount(
+          prevChild,
+          connection,
+          prevFoundation,
+          prevParts
+        )
       ) {
         return connection;
       }
-      const mount = getControllerMountingTransform(definition, foundation);
+      const mount = getControllerMountingTransform(definition, foundation, parts);
       return {
         ...connection,
         relativePosition: mount.relativePosition,
@@ -1048,16 +1129,17 @@ export function remapFoundationConnections(
       );
       if (
         !definition ||
-        !isParametricElectronicDefaultMount(prevChild, connection, prevFoundation)
+        !isParametricElectronicDefaultMount(
+          prevChild,
+          connection,
+          prevFoundation,
+          prevParts
+        )
       ) {
         return connection;
       }
-      const nextTopPlate = foundation.includeTopPlate
-        ? (foundation.topPlateThickness ?? 0.006)
-        : 0;
       const relY =
-        foundation.height * 0.5 +
-        nextTopPlate +
+        resolveFoundationDeckTopRelY(foundation, parts) +
         definition.dimensions.height * 0.5;
       const curRel = connection.relativePosition ?? [0, relY, 0];
       return {
@@ -1065,6 +1147,28 @@ export function remapFoundationConnections(
         relativePosition: [curRel[0], relY, curRel[2]],
         relativeRotation: [0, 0, 0],
         childMountPointId: `sensor-mount:${childId}`,
+      };
+    }
+
+    if (isDeckAnchoredElectronicPart(childPart)) {
+      const prevChild = prevById.get(childId) ?? childPart;
+      if (
+        !isParametricElectronicDefaultMount(
+          prevChild,
+          connection,
+          prevFoundation,
+          prevParts
+        )
+      ) {
+        return connection;
+      }
+      const relY =
+        resolveFoundationDeckTopRelY(foundation, parts) +
+        getPartBoxExtents(childPart)[1] * 0.5;
+      const curRel = connection.relativePosition ?? [0, relY, 0];
+      return {
+        ...connection,
+        relativePosition: [curRel[0], relY, curRel[2]],
       };
     }
 
@@ -1254,7 +1358,7 @@ export function tupleNearlyEqual(
 }
 
 /**
- * Restore an assembly history snapshot into sanitized, transform-synchronized store fields.
+- Restore an assembly history snapshot into sanitized, transform-synchronized store fields.
  */
 export function restoreAssemblySnapshot(
   state: RobotStore,
@@ -1281,7 +1385,7 @@ export function restoreAssemblySnapshot(
 }
 
 /**
- * Ensures motor output shaft (+X local) faces laterally (±Z) outward for differential drive.
+- Ensures motor output shaft (+X local) faces laterally (±Z) outward for differential drive.
  */
 export function resolveMotorShaftOutwardRotation(
   parentRotation: readonly [number, number, number],
@@ -1307,8 +1411,8 @@ export function resolveMotorShaftOutwardRotation(
 }
 
 /**
- * Places a new RobotPart onto a target parent (defaulting to foundation-chassis),
- * resolving interface attachment or staggered deck coordinates, and synchronizes transforms.
+- Places a new RobotPart onto a target parent (defaulting to foundation-chassis),
+- resolving interface attachment or staggered deck coordinates, and synchronizes transforms.
  */
 export function mountPartOnAssemblyParent(params: {
   readonly state: Pick<RobotStore, "parts" | "connections" | "foundation">;
@@ -1359,23 +1463,60 @@ export function mountPartOnAssemblyParent(params: {
     let relPos: [number, number, number];
     let relRot: [number, number, number];
 
-    const isElectronicsDraft =
-      nextPart.type !== "Motor" &&
-      (nextPart.type === "Battery" ||
-        nextPart.type === "Controller" ||
-        nextPart.type === "Sensor" ||
-        nextPart.type === "Motor Driver" ||
-        nextPart.type === "Power Module" ||
-        nextPart.type === "Communication Module" ||
-        Boolean(
-          nextPart.batteryCatalogueId ||
-            nextPart.controllerCatalogueId ||
-            nextPart.sensorCatalogueId ||
-            nextPart.electricalCatalogueId ||
-            nextPart.electricalSpec
-        ));
+    const isElectronicsDraft = isDeckAnchoredElectronicPart(nextPart);
+    const activeDeck =
+      parentPart.id === "foundation-chassis" && state.foundation
+        ? resolveActiveDeckSurface(state.foundation, state.parts)
+        : null;
+    const isTopCenterDeckMount =
+      parentPart.id === "foundation-chassis" &&
+      Boolean(activeDeck) &&
+      (!parentInterfaceId || parentInterfaceId === "foundation-top-center");
 
-    if (
+    if (isTopCenterDeckMount && activeDeck && !explicitPosition && isElectronicsDraft) {
+      const partExtents = getPartBoxExtents(nextPart);
+      const safeWorldRotation: [number, number, number] = [
+        0,
+        nextPart.rotation[1],
+        0,
+      ];
+      const descriptor = state.foundation
+        ? getFoundationGeometryDescriptor(state.foundation, state.parts)
+        : null;
+      const edgeInset =
+        state.foundation?.includeTopPlate && descriptor
+          ? descriptor.topPlateBoltRadius + 0.002
+          : descriptor && !descriptor.hasProceduralMembers
+            ? descriptor.baseDeckEdgeRail.width + 0.002
+            : 0.002;
+      const maxX = Math.max(
+        0,
+        activeDeck.halfSpanU - partExtents[0] * 0.5 - edgeInset
+      );
+      const maxZ = Math.max(
+        0,
+        activeDeck.halfSpanV - partExtents[2] * 0.5 - edgeInset
+      );
+      const clampedX = Math.max(-maxX, Math.min(maxX, nextPart.position[0]));
+      const clampedZ = Math.max(-maxZ, Math.min(maxZ, nextPart.position[2]));
+      const seatedPos: [number, number, number] = [
+        clampedX,
+        Number((activeDeck.deckWorldY + partExtents[1] * 0.5).toFixed(4)),
+        clampedZ,
+      ];
+      const rel = computeRelativeTransformBetweenParts(
+        parentPart,
+        seatedPos,
+        safeWorldRotation
+      );
+      relPos = rel.relativePosition;
+      relRot = rel.relativeRotation;
+      nextPart = {
+        ...nextPart,
+        position: seatedPos,
+        rotation: safeWorldRotation,
+      };
+    } else if (
       chosenParentIface &&
       !explicitPosition &&
       (parentPart.id !== "foundation-chassis" || Boolean(parentInterfaceId))
@@ -1414,9 +1555,17 @@ export function mountPartOnAssemblyParent(params: {
         rotation: worldRotation,
       };
     } else {
-      const safeWorldRotation: [number, number, number] = isElectronicsDraft
-        ? [0, nextPart.rotation[1], 0]
-        : nextPart.rotation;
+      const isHorizontalDeckFallback =
+        parentPart.id === "foundation-chassis" &&
+        (!chosenParentIface ||
+          ((chosenParentIface.kind === "foundation-deck" ||
+            chosenParentIface.id.includes("top")) &&
+            Math.abs(chosenParentIface.rotation[0]) < 0.1 &&
+            Math.abs(chosenParentIface.rotation[2]) < 0.1));
+      const safeWorldRotation: [number, number, number] =
+        isElectronicsDraft && isHorizontalDeckFallback
+          ? [0, nextPart.rotation[1], 0]
+          : nextPart.rotation;
       nextPart =
         safeWorldRotation !== nextPart.rotation
           ? { ...nextPart, rotation: safeWorldRotation }
@@ -1444,7 +1593,7 @@ export function mountPartOnAssemblyParent(params: {
         type: "Mechanical",
         parentId: parentPart.id,
         childId: nextPart.id,
-        parentMountPointId: chosenParentIface?.id ?? "foundation-top",
+        parentMountPointId: chosenParentIface?.id ?? "foundation-top-center",
         childMountPointId: chosenChildIface?.id ?? "component-base",
         relativePosition: relPos,
         relativeRotation: relRot,
