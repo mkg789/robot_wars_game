@@ -1102,8 +1102,8 @@ describe("Phase 5: Robot Wars <-> Hardware Library Integration", () => {
       expect(panelHtml).toContain("5V, GND, D2 (PWM)");
     });
 
-    it("validates driver/communication/structural profiles, snapshot consistency, and built-in 61-module regression", () => {
-      expect(builtInHardwareComponents).toHaveLength(61);
+    it("validates driver/communication/structural profiles, snapshot consistency, and built-in 63-module regression", () => {
+      expect(builtInHardwareComponents).toHaveLength(63);
       for (const builtIn of builtInHardwareComponents) {
         expect(hardwareRegistry.has(builtIn.id)).toBe(true);
       }

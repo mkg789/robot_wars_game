@@ -77,6 +77,7 @@ const CATEGORY_SUBCATEGORY_CHIPS: Readonly<
     { id: "adapters", label: "Adapters" },
     { id: "bus", label: "Bus" },
     { id: "harnesses", label: "Harnesses" },
+    { id: "prototyping", label: "Prototyping" },
   ],
   "structural-components": [
     { id: "all", label: "All" },

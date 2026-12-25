@@ -144,7 +144,141 @@ const ELECTRICAL_ADVICE_BY_CODE: Readonly<
     consequence:
       "Incompatible interface roles or ratings prevent reliable power or signal transfer.",
   },
+  "breadboard-high-current-load": {
+    category: "Power Distribution",
+    consequence:
+      "Solderless breadboard spring clips overheat, drop voltage, or melt above ~1.0A continuous or under motor stall currents.",
+  },
+  "breadboard-vibration-retention": {
+    category: "Wiring & Grounding",
+    consequence:
+      "Mobile/combat robot vibration can dislodge friction-fit breadboard jumpers, causing intermittent shorts or resets.",
+  },
+  "jumper-wire-current-exceeded": {
+    category: "Wiring & Grounding",
+    consequence:
+      "26–28 AWG Dupont jumper leads heat up and drop excessive voltage above ~2.0A continuous.",
+  },
 };
+
+export interface ConnectivityGuidanceEntry {
+  readonly id: string;
+  readonly category: "component" | "connector";
+  readonly summary: string;
+  readonly safeLimitNote: string;
+  readonly bestPractice: string;
+}
+
+export const CONNECTIVITY_AND_CONNECTOR_GUIDANCE: Readonly<
+  Record<string, ConnectivityGuidanceEntry>
+> = {
+  "elec-xt60-adapter": {
+    id: "elec-xt60-adapter",
+    category: "component",
+    summary: "Passive XT60-to-screw-terminal transition adapter.",
+    safeLimitNote: "Rated up to 30A / 60V DC continuous.",
+    bestPractice:
+      "Verify positive/negative polarity before tightening terminals; never bypass fuse/switch protection on LiPo packs.",
+  },
+  "elec-passive-pullup": {
+    id: "elec-passive-pullup",
+    category: "component",
+    summary: "Passive 4.7kΩ I2C pull-up and signal conditioning network.",
+    safeLimitNote: "Signal bus only (1.8–5.5V logic); not for power distribution.",
+    bestPractice:
+      "Match pull-up voltage strictly to the lowest logic rail on the shared I2C bus (3.3V vs 5V) to avoid damaging 3.3V MCUs.",
+  },
+  "elec-terminal-block": {
+    id: "elec-terminal-block",
+    category: "component",
+    summary: "4-position barrier-strip screw terminal for common GND or +V bus.",
+    safeLimitNote: "Rated up to 20A / 48V DC continuous.",
+    bestPractice:
+      "Terminate stranded wires with insulated ferrules or fork lugs, torque clamp screws firmly, and shield exposed +V bars with an insulating cover.",
+  },
+  "elec-jumper-wires": {
+    id: "elec-jumper-wires",
+    category: "component",
+    summary: "2.54mm Dupont jumper ribbon harness for low-current logic/signal.",
+    safeLimitNote: "Typical safe limit ~1–2A depending on gauge (26–28 AWG) and plating.",
+    bestPractice:
+      "Use standard color coding (red +V, black GND, yellow/orange PWM, blue/green I2C/data), bundle parallel leads, and add strain relief.",
+  },
+  "elec-breadboard-170": {
+    id: "elec-breadboard-170",
+    category: "component",
+    summary: "Mini 17-row solderless breadboard (a–e / f–j) with NO side power rails.",
+    safeLimitNote: "Typical spring-clip safe guideline ~1.0A continuous.",
+    bestPractice:
+      "Use for compact sensor/logic breakouts only; choose elec-breadboard-400 if dual red/blue + / - edge power rails are needed.",
+  },
+  "elec-breadboard-400": {
+    id: "elec-breadboard-400",
+    category: "component",
+    summary: "Half-size 30-row solderless breadboard with dual red (+) / blue (-) power rails.",
+    safeLimitNote: "Typical rail guideline ~1.0A continuous; no motor/stall loads.",
+    bestPractice:
+      "Migrate power distribution to elec-pdb-xt60 or elec-terminal-block for >1.0A, motors, or high-vibration mobile robots.",
+  },
+  xt60: {
+    id: "xt60",
+    category: "connector",
+    summary: "Polarized high-current yellow nylon battery/PDB connector.",
+    safeLimitNote: "Typically 30–60A continuous depending on wire gauge and solder joint.",
+    bestPractice: "Use heat-shrink over solder cups and inspect pin tension regularly.",
+  },
+  "jst-xh": {
+    id: "jst-xh",
+    category: "connector",
+    summary: "2.5mm pitch polarized balance/signal connector (2S–6S LiPo taps).",
+    safeLimitNote: "Low-current (~3A max per contact); balance/sensing only.",
+    bestPractice: "Never draw main drivetrain current through a JST-XH balance plug.",
+  },
+  "dupont-header": {
+    id: "dupont-header",
+    category: "connector",
+    summary: "0.1 in (2.54mm) unlatched friction-fit pin header.",
+    safeLimitNote: "Typically ~1–2A per pin; low mechanical retention.",
+    bestPractice: "Secure with hot-glue/tape or upgrade to latching JST/screw terminals for mobile builds.",
+  },
+  "jr-3pin": {
+    id: "jr-3pin",
+    category: "connector",
+    summary: "Standard 3-pin servo plug (GND / +5–6V / PWM signal).",
+    safeLimitNote: "Low-to-moderate current; check polarity stripe (brown/black = GND).",
+    bestPractice: "Route servo power from a dedicated 5–6V BEC/buck rail rather than MCU 5V pins.",
+  },
+  ferrule: {
+    id: "ferrule",
+    category: "connector",
+    summary: "Crimped bootlace sleeve for stranded wire inside screw terminals.",
+    safeLimitNote: "Matches wire AWG and terminal strip ampacity.",
+    bestPractice: "Prevents stray whisker shorts and cold-flow loosening under screw cages.",
+  },
+  "solder-pad": {
+    id: "solder-pad",
+    category: "connector",
+    summary: "Direct copper-clad PCB landing pad (PDB, ESC, or motor leads).",
+    safeLimitNote: "Highest current & vibration reliability when properly wetted.",
+    bestPractice: "Pre-tin pads, use strain relief, and insulate exposed high-current joints.",
+  },
+};
+
+export function isSolderlessBreadboardPart(part: RobotPart): boolean {
+  return (
+    part.electricalCatalogueId === "elec-breadboard-170" ||
+    part.electricalCatalogueId === "elec-breadboard-400" ||
+    part.id === "elec-breadboard-170" ||
+    part.id === "elec-breadboard-400"
+  );
+}
+
+export function isJumperHarnessPart(part: RobotPart): boolean {
+  return (
+    part.electricalCatalogueId === "elec-jumper-wires" ||
+    part.id === "elec-jumper-wires"
+  );
+}
 
 export function resolveElectricalDiagnosticMetadata(
   diag: ElectricalDiagnostic
@@ -276,6 +410,67 @@ export function evaluatePowerDistributionAdvice(params: {
 
     const category =
       rail.kind === "source-bus" ? "Battery & Supply" : "Power Distribution";
+
+    // 3b. Solderless breadboard motor / high-current load & vibration retention guidance
+    if (isSolderlessBreadboardPart(sourcePart)) {
+      const feedsMotorOrDriver = rail.consumerPartIds.some((cid) => {
+        const cSpec = specsByPartId.get(cid);
+        return (
+          cSpec?.componentType === "motor" ||
+          cSpec?.componentType === "motor-driver"
+        );
+      });
+      if (feedsMotorOrDriver || rail.totalKnownLoadA > 1.0) {
+        const reasonParts: string[] = [];
+        if (feedsMotorOrDriver) {
+          reasonParts.push("feeds a motor or motor driver path");
+        }
+        if (rail.totalKnownLoadA > 1.0) {
+          reasonParts.push(
+            `carries ${rail.totalKnownLoadA.toFixed(2)}A continuous (above ~1.0A breadboard guideline)`
+          );
+        }
+        findings.push({
+          id: `elec:advisor:breadboard-load:${rail.railId}`,
+          code: "breadboard-high-current-load",
+          domain: "electrical",
+          kind: "warning",
+          verificationStatus: rail.hasUnknownLoadCurrent
+            ? "unverified"
+            : "verified",
+          category: "Power Distribution",
+          title: `High-current / motor load on solderless breadboard (${sourcePart.name})`,
+          explanation: `${sourcePart.name} ${reasonParts.join(" and ")}. Solderless spring clips are intended for <=1.0A prototyping, not motor drive or main power distribution.`,
+          consequence:
+            ELECTRICAL_ADVICE_BY_CODE["breadboard-high-current-load"].consequence,
+          correctiveAction:
+            "Replace the solderless breadboard with elec-pdb-xt60 (up to 40A) or elec-terminal-block (up to 20A) for power distribution.",
+          target: {
+            partId: sourcePart.id,
+            interfaceId: rail.sourceInterfaceId,
+          },
+        });
+      }
+
+      findings.push({
+        id: `elec:advisor:breadboard-retention:${sourcePart.id}`,
+        code: "breadboard-vibration-retention",
+        domain: "electrical",
+        kind: "suggestion",
+        verificationStatus: "verified",
+        category: "Wiring & Grounding",
+        title: `Prototype retention advisory (${sourcePart.name})`,
+        explanation:
+          "Solderless breadboards use friction-fit spring clips that can loosen under mobile or combat robot vibration.",
+        consequence:
+          ELECTRICAL_ADVICE_BY_CODE["breadboard-vibration-retention"].consequence,
+        correctiveAction:
+          "Use the breadboard for benchtop testing, then migrate final wiring to soldered perfboard, PCB, locking connectors, or elec-terminal-block / elec-pdb-xt60.",
+        target: {
+          partId: sourcePart.id,
+        },
+      });
+    }
 
     // 1. Tight continuous current headroom (80%+ without duplicating overload diagnostics)
     if (
@@ -453,6 +648,45 @@ export function evaluatePowerDistributionAdvice(params: {
         target: {
           partId,
           interfaceId: inIface?.interfaceId,
+        },
+      });
+    }
+  }
+
+  // 3c. Jumper-wire harness current check (>2.0A continuous on any upstream/downstream rail)
+  for (const part of parts) {
+    if (!isJumperHarnessPart(part)) continue;
+    const touchesHighCurrentRail = powerAnalysis.rails.some((rail) => {
+      if (rail.totalKnownLoadA <= 2.0) return false;
+      if (rail.sourcePartId === part.id) return true;
+      if (rail.consumerPartIds.includes(part.id)) return true;
+      return electricalConnections.some(
+        (c) =>
+          (c.sourcePartId === part.id &&
+            (c.targetPartId === rail.sourcePartId ||
+              rail.consumerPartIds.includes(c.targetPartId))) ||
+          (c.targetPartId === part.id &&
+            (c.sourcePartId === rail.sourcePartId ||
+              rail.consumerPartIds.includes(c.sourcePartId)))
+      );
+    });
+    if (touchesHighCurrentRail) {
+      findings.push({
+        id: `elec:advisor:jumper-current:${part.id}`,
+        code: "jumper-wire-current-exceeded",
+        domain: "electrical",
+        kind: "warning",
+        verificationStatus: "verified",
+        category: "Wiring & Grounding",
+        title: `Jumper harness ${part.name} in high-current path (>2.0A)`,
+        explanation:
+          "A connected power rail carries more than 2.0A continuous. Standard 26–28 AWG Dupont jumper wires are intended for low-current signal or <=2A logic paths.",
+        consequence:
+          ELECTRICAL_ADVICE_BY_CODE["jumper-wire-current-exceeded"].consequence,
+        correctiveAction:
+          "Replace jumper leads on power paths with thicker silicone wire (e.g. 16–18 AWG), elec-xt60-adapter, elec-terminal-block, or elec-pdb-xt60.",
+        target: {
+          partId: part.id,
         },
       });
     }

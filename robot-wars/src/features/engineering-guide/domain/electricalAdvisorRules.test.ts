@@ -6,9 +6,11 @@ import type {
 import type { RobotPart } from "../../robot-builder/mechanicalApi";
 import {
   analyzeRobotEngineering,
+  CONNECTIVITY_AND_CONNECTOR_GUIDANCE,
   electricalGuideAdapter,
   type EngineeringGuideInput,
 } from "../engineeringGuideApi";
+import { useRobotStore } from "../../../store/robotStore";
 
 const VERIFIED_PROV = {
   method: "datasheet" as const,
@@ -1548,5 +1550,100 @@ describe("EG-3 Electrical Engineering Advisor", () => {
           f.category === "Battery & Supply"
       )
     ).toBe(true);
+  });
+
+  it("flags solderless breadboard motor/high-current loads, jumper >2A paths, and exposes connectivity/connector guidance", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+    const batId = store.installBattery("compact-lipo")!;
+    const bbId = store.installHardwareComponent("elec-breadboard-400")!;
+    const motorId = store.installHardwareComponent("elec-dc-motor-actuator")!;
+    const motor2Id = store.installHardwareComponent("elec-dc-motor-actuator")!;
+    const jmpId = store.installHardwareComponent("elec-jumper-wires")!;
+    const state1 = useRobotStore.getState();
+    const batPart = state1.parts.find((p) => p.id === batId || p.type === "Battery")!;
+    const bbPart = state1.parts.find((p) => p.id === bbId)!;
+    const motorPart = state1.parts.find((p) => p.id === motorId)!;
+    const motor2Part = state1.parts.find((p) => p.id === motor2Id)!;
+    const jmpPart = state1.parts.find((p) => p.id === jmpId)!;
+
+    const findings = electricalGuideAdapter.analyze(
+      makeGuideInput(
+        [batPart, bbPart, motorPart, motor2Part, jmpPart],
+        [
+          {
+            id: "c-bat-bb",
+            sourcePartId: batPart.id,
+            sourceInterfaceId: "bat-power-out",
+            targetPartId: bbPart.id,
+            targetInterfaceId: "bb400-pwr-in",
+            connectionType: "power",
+            provenance: VERIFIED_PROV,
+          },
+          {
+            id: "c-bb-motor",
+            sourcePartId: bbPart.id,
+            sourceInterfaceId: "bb400-pwr-out",
+            targetPartId: motorPart.id,
+            targetInterfaceId: "motor-drive-input",
+            connectionType: "power",
+            provenance: VERIFIED_PROV,
+          },
+          {
+            id: "c-bb-motor-2",
+            sourcePartId: bbPart.id,
+            sourceInterfaceId: "bb400-pwr-out",
+            targetPartId: motor2Part.id,
+            targetInterfaceId: "motor-drive-input",
+            connectionType: "power",
+            provenance: VERIFIED_PROV,
+          },
+          {
+            id: "c-jmp-bb",
+            sourcePartId: jmpPart.id,
+            sourceInterfaceId: "jmp-in",
+            targetPartId: motorPart.id,
+            targetInterfaceId: "motor-drive-input",
+            connectionType: "signal",
+            provenance: VERIFIED_PROV,
+          },
+        ]
+      )
+    );
+
+    expect(
+      findings.some(
+        (f) => f.code === "breadboard-high-current-load" && f.kind === "warning"
+      )
+    ).toBe(true);
+    expect(
+      findings.some(
+        (f) =>
+          f.code === "breadboard-vibration-retention" && f.kind === "suggestion"
+      )
+    ).toBe(true);
+    expect(
+      findings.some(
+        (f) => f.code === "jumper-wire-current-exceeded" && f.kind === "warning"
+      )
+    ).toBe(true);
+
+    for (const key of [
+      "elec-xt60-adapter",
+      "elec-passive-pullup",
+      "elec-terminal-block",
+      "elec-jumper-wires",
+      "elec-breadboard-170",
+      "elec-breadboard-400",
+      "xt60",
+      "jst-xh",
+      "dupont-header",
+      "jr-3pin",
+      "ferrule",
+      "solder-pad",
+    ]) {
+      expect(CONNECTIVITY_AND_CONNECTOR_GUIDANCE[key]).toBeDefined();
+    }
   });
 });

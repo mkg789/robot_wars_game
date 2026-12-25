@@ -1024,6 +1024,82 @@ export default function ElectricalWiringPanel({
                 }}
               />
             </label>
+            <label className="inspector-inline-field">
+              <span>Wire Color</span>
+              <input
+                type="color"
+                aria-label="Wire color picker"
+                value={
+                  selectedConn.wireMetadata?.color?.startsWith("#")
+                    ? selectedConn.wireMetadata.color
+                    : "#dc2626"
+                }
+                onChange={(e) =>
+                  onUpdateConnection(selectedConn.id, {
+                    wireMetadata: {
+                      ...selectedConn.wireMetadata,
+                      color: e.target.value,
+                    },
+                  })
+                }
+              />
+            </label>
+          </div>
+          <div
+            className="workshop-filter-chips"
+            role="group"
+            aria-label="Wire color swatches"
+            style={{ marginTop: 4, flexWrap: "wrap" }}
+          >
+            {(
+              [
+                { label: "Auto", value: undefined, hex: null },
+                { label: "Red", value: "#dc2626", hex: "#dc2626" },
+                { label: "Black", value: "#18181b", hex: "#18181b" },
+                { label: "Yellow", value: "#eab308", hex: "#eab308" },
+                { label: "Orange", value: "#f59e0b", hex: "#f59e0b" },
+                { label: "Blue", value: "#2563eb", hex: "#2563eb" },
+                { label: "Green", value: "#16a34a", hex: "#16a34a" },
+                { label: "White", value: "#f1f5f9", hex: "#f1f5f9" },
+              ] as const
+            ).map((swatch) => {
+              const active =
+                (swatch.value === undefined && !selectedConn.wireMetadata?.color) ||
+                selectedConn.wireMetadata?.color?.toLowerCase() === swatch.value;
+              return (
+                <button
+                  key={swatch.label}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`Wire color ${swatch.label}`}
+                  className={`workshop-chip ${active ? "active" : ""}`}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                  onClick={() =>
+                    onUpdateConnection(selectedConn.id, {
+                      wireMetadata: {
+                        ...selectedConn.wireMetadata,
+                        color: swatch.value,
+                      },
+                    })
+                  }
+                >
+                  {swatch.hex && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: "50%",
+                        background: swatch.hex,
+                        border: "1px solid rgba(148,163,184,0.6)",
+                        display: "inline-block",
+                      }}
+                    />
+                  )}
+                  {swatch.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Pin Reassignment */}

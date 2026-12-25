@@ -48,7 +48,9 @@ export const jumperWiresSpecs: HardwareComponentSpecs = {
     mechanicalMountCategory: "inline-harness",
     provenance: estimatedProv("26 AWG / 28 AWG Dupont jumper rating (~2A ceiling)"),
     assumptions: [
-      "Not suitable for motor drive or battery high-current paths (>2A).",
+      "Standard hobby wire color coding: red (+V power), black (GND), orange/yellow (PWM/servo signal), blue/green (I2C/UART/SPI data).",
+      "Typical safe limit is ~1–2A depending on wire gauge (26–28 AWG) and pin plating; not suitable for motor drive or battery high-current paths (>2A).",
+      "Bundle parallel leads neatly with zip-ties or braided sleeves and use locking connectors or strain relief on vibrating mobile/combat robots.",
     ],
     electricalSpecTemplate: {
       componentType: "passive",

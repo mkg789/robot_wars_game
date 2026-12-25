@@ -1930,5 +1930,81 @@ describe("EA-1: Engineering Actions Foundation", () => {
         vi.useRealTimers();
       }
     });
+
+    it("supports cross-partType drop-in replacement of overloaded elec-breadboard-400 with elec-pdb-xt60 or elec-terminal-block preserving attached wires", () => {
+      const registry = createDefaultEngineeringActionRegistry();
+      const port = createRobotStoreActionPort();
+      const store = useRobotStore.getState();
+      store.startNewBuild();
+      store.confirmFoundation();
+      store.installBattery("compact-lipo");
+      const bbId = store.installHardwareComponent("elec-breadboard-400")!;
+      const servoA = store.installHardwareComponent("elec-servo-actuator")!;
+      const servoB = store.installHardwareComponent("elec-servo-actuator")!;
+      const servoC = store.installHardwareComponent("elec-servo-actuator")!;
+      const batId = useRobotStore
+        .getState()
+        .parts.find((p) => p.type === "Battery")!.id;
+
+      store.addElectricalConnection({
+        sourcePartId: batId,
+        sourceInterfaceId: "bat-power-out",
+        targetPartId: bbId,
+        targetInterfaceId: "bb400-pwr-in",
+        connectionType: "power",
+        provenance: { method: "user-supplied" },
+      });
+      for (const servoId of [servoA, servoB, servoC]) {
+        store.addElectricalConnection({
+          sourcePartId: bbId,
+          sourceInterfaceId: "bb400-pwr-out",
+          targetPartId: servoId,
+          targetInterfaceId: "servo-pwr-in",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        });
+      }
+
+      const ctx = getStoreContext();
+      const report = analyzeRobotEngineering(ctx);
+      const overloadFinding = report.findings.find(
+        (f) =>
+          (f.code === "breadboard-high-current-load" ||
+            f.code === "rail-current-exceeded") &&
+          f.target?.partId === bbId
+      );
+      expect(overloadFinding).toBeDefined();
+
+      const actions = registry.resolveActionsForFinding(overloadFinding!, ctx);
+      expect(actions.length).toBeGreaterThan(0);
+
+      const proposal = registry.planProposalForFinding(
+        overloadFinding!,
+        actions[0]!.actionId,
+        ctx
+      );
+      expect(proposal).not.toBeNull();
+      const replacement = proposal!.changes.find(
+        (c) => c.kind === "electrical-component-replacement"
+      );
+      expect(replacement?.kind).toBe("electrical-component-replacement");
+      if (replacement?.kind === "electrical-component-replacement") {
+        expect(["elec-pdb-xt60", "elec-terminal-block"]).toContain(
+          replacement.afterCatalogueId
+        );
+        expect(
+          replacement.affectedConnections.every((c) => c.outcome !== "disconnected")
+        ).toBe(true);
+      }
+
+      const outcome = executeApprovedEngineeringAction({
+        proposal: proposal!,
+        approved: true,
+        port,
+        registry,
+      });
+      expect(outcome.status).toBe("applied");
+      expect(useRobotStore.getState().electricalConnections).toHaveLength(4);
+    });
   });
 });

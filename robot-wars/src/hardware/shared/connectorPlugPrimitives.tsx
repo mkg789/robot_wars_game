@@ -1,0 +1,157 @@
+import { useMemo } from "react";
+import { Quaternion, Vector3 } from "three";
+import type { ConnectorPlugKind, Vec3 } from "../../features/electrical/logic/connectorAnchors";
+
+const UP = new Vector3(0, 1, 0);
+
+function orientToNormal(normal: Vec3): Quaternion {
+  const n = new Vector3(normal[0], normal[1], normal[2]);
+  if (n.lengthSq() < 1e-8) return new Quaternion();
+  n.normalize();
+  return new Quaternion().setFromUnitVectors(UP, n);
+}
+
+export interface ConnectorPlugProps {
+  readonly plugKind: ConnectorPlugKind;
+  readonly position: Vec3;
+  readonly exitNormal: Vec3;
+  readonly color?: string;
+  readonly highlighted?: boolean;
+}
+
+/**
+ * Lightweight procedural mating plug mesh oriented along the anchor `exitNormal` (+Y local -> exitNormal).
+ */
+export function ConnectorPlugMesh({
+  plugKind,
+  position,
+  exitNormal,
+  color = "#1e293b",
+  highlighted = false,
+}: ConnectorPlugProps) {
+  const quaternion = useMemo(() => orientToNormal(exitNormal), [exitNormal]);
+  const emissive = highlighted ? "#38bdf8" : "#000000";
+  const emissiveIntensity = highlighted ? 0.65 : 0;
+
+  return (
+    <group position={[position[0], position[1], position[2]]} quaternion={quaternion}>
+      {plugKind === "xt60" && (
+        <group>
+          <mesh position={[0, 0.0045, 0]}>
+            <boxGeometry args={[0.011, 0.009, 0.007]} />
+            <meshStandardMaterial
+              color="#eab308"
+              roughness={0.42}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+          <mesh position={[-0.0024, 0.0105, 0]}>
+            <cylinderGeometry args={[0.0018, 0.002, 0.0045, 10]} />
+            <meshStandardMaterial color="#dc2626" roughness={0.6} />
+          </mesh>
+          <mesh position={[0.0024, 0.0105, 0]}>
+            <cylinderGeometry args={[0.0018, 0.002, 0.0045, 10]} />
+            <meshStandardMaterial color="#18181b" roughness={0.6} />
+          </mesh>
+        </group>
+      )}
+
+      {plugKind === "jst-xh" && (
+        <mesh position={[0, 0.003, 0]}>
+          <boxGeometry args={[0.009, 0.006, 0.004]} />
+          <meshStandardMaterial
+            color="#f1f5f9"
+            roughness={0.48}
+            emissive={emissive}
+            emissiveIntensity={emissiveIntensity}
+          />
+        </mesh>
+      )}
+
+      {plugKind === "dupont" && (
+        <group>
+          <mesh position={[0, 0.004, 0]}>
+            <boxGeometry args={[0.0028, 0.008, 0.0028]} />
+            <meshStandardMaterial
+              color="#111827"
+              roughness={0.6}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+          <mesh position={[0, 0.0084, 0]}>
+            <cylinderGeometry args={[0.0009, 0.0011, 0.0016, 8]} />
+            <meshStandardMaterial color={color} roughness={0.5} />
+          </mesh>
+        </group>
+      )}
+
+      {plugKind === "jr-3pin" && (
+        <group>
+          <mesh position={[0, 0.0045, 0]}>
+            <boxGeometry args={[0.0076, 0.009, 0.0028]} />
+            <meshStandardMaterial
+              color="#0f172a"
+              roughness={0.56}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+          <mesh position={[0, 0.0095, 0]}>
+            <boxGeometry args={[0.006, 0.0016, 0.0018]} />
+            <meshStandardMaterial color="#f59e0b" roughness={0.5} />
+          </mesh>
+        </group>
+      )}
+
+      {plugKind === "ferrule" && (
+        <group>
+          <mesh position={[0, 0.002, 0]}>
+            <cylinderGeometry args={[0.0012, 0.0012, 0.004, 10]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 0.0055, 0]}>
+            <cylinderGeometry args={[0.0019, 0.0015, 0.0035, 10]} />
+            <meshStandardMaterial
+              color={color}
+              roughness={0.48}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+        </group>
+      )}
+
+      {plugKind === "solder-pad" && (
+        <group>
+          <mesh position={[0, 0.0012, 0]}>
+            <sphereGeometry args={[0.0022, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
+            <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.0032, 0]}>
+            <cylinderGeometry args={[0.0014, 0.0016, 0.0024, 10]} />
+            <meshStandardMaterial
+              color={color}
+              roughness={0.48}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+        </group>
+      )}
+
+      {(plugKind === "usb" || plugKind === "bare-lead") && (
+        <mesh position={[0, 0.0028, 0]}>
+          <cylinderGeometry args={[0.0015, 0.0019, 0.0056, 10]} />
+          <meshStandardMaterial
+            color={plugKind === "usb" ? "#334155" : color}
+            roughness={0.55}
+            emissive={emissive}
+            emissiveIntensity={emissiveIntensity}
+          />
+        </mesh>
+      )}
+    </group>
+  );
+}

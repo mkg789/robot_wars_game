@@ -186,6 +186,17 @@ function buildManualSteps(
         "Open Electrical Workspace and wire the battery power output, switches/fuses, motor drivers, motors, and common ground."
       );
     } else if (
+      finding.code === "breadboard-high-current-load" ||
+      finding.code === "jumper-wire-current-exceeded" ||
+      (finding.code === "rail-current-exceeded" &&
+        (finding.target?.partId?.includes("breadboard") ||
+          primaryTarget.toLowerCase().includes("breadboard") ||
+          primaryTarget.toLowerCase().includes("jumper")))
+    ) {
+      steps.push(
+        `Replace ${primaryTarget} with a high-current power distribution board (elec-pdb-xt60, up to 40A) or barrier screw terminal block (elec-terminal-block, up to 20A) and use appropriately gauged wire.`
+      );
+    } else if (
       finding.code === "voltage-mismatch" ||
       finding.code === "current-limit-exceeded" ||
       finding.code === "rail-current-exceeded"
@@ -528,6 +539,7 @@ function explainUnavailability(params: {
       finding.code === "voltage-mismatch" ||
       finding.code === "current-limit-exceeded" ||
       finding.code === "rail-current-exceeded" ||
+      finding.code === "breadboard-high-current-load" ||
       finding.code === "driver-peak-current-exceeded" ||
       finding.code === "rail-peak-current-demand" ||
       finding.code === "rail-current-headroom-tight"

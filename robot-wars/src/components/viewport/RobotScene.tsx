@@ -18,8 +18,12 @@ import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 
 import RobotObject from "./RobotObject";
 import ComponentManipulationControls from "./ComponentManipulationControls";
+import { WireHarnessLayer } from "./WireHarnessLayer";
+import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
+import type { WireDisplayMode } from "../../features/electrical/logic/wireRouting";
 
 import type {
+  FoundationConfig,
   MoveAxisConstraint,
   RobotPart,
   TransformMode,
@@ -70,6 +74,13 @@ type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
 
 type RobotSceneProps = {
   parts: RobotPart[];
+  foundation?: FoundationConfig | null;
+  electricalConnections?: readonly ElectricalConnection[];
+  selectedElectricalConnectionId?: string | null;
+  selectedElectricalPinId?: string | null;
+  wireDisplayMode?: WireDisplayMode;
+  showOpenPins?: boolean;
+  onSelectElectricalConnection?: (connectionId: string | null) => void;
   selectedId: string | null;
   setSelectedId: (id: string | null) => void;
   transformMode: TransformMode;
@@ -193,6 +204,13 @@ function UndersideFloorObserver({
 
 export default function RobotScene({
   parts,
+  foundation: foundationProp,
+  electricalConnections = [],
+  selectedElectricalConnectionId = null,
+  selectedElectricalPinId = null,
+  wireDisplayMode = "realistic",
+  showOpenPins = true,
+  onSelectElectricalConnection,
   selectedId,
   setSelectedId,
   transformMode,
@@ -1083,6 +1101,17 @@ export default function RobotScene({
           />
         </group>
       )}
+
+      <WireHarnessLayer
+        parts={parts}
+        electricalConnections={electricalConnections}
+        foundation={foundationProp ?? foundation}
+        displayMode={wireDisplayMode}
+        selectedConnectionId={selectedElectricalConnectionId}
+        selectedPinId={selectedElectricalPinId}
+        showUnconnectedPins={showOpenPins}
+        onSelectConnection={onSelectElectricalConnection}
+      />
 
       <CameraFocus
         request={cameraFocusRequest}

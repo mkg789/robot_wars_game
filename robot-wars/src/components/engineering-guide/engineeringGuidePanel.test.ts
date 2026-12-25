@@ -521,4 +521,39 @@ describe("EngineeringGuidePanel & EngineeringGuideFindingCard", () => {
     expect(html).toContain("Preview Fix");
     expect(html).toContain("Ask for Preview Fix or manual steps.");
   });
+
+  it("renders collapsible Wiring, Prototyping & Connector Reference with all 12 entries", () => {
+    const report = createSampleReport();
+    const collapsedHtml = renderToStaticMarkup(
+      createElement(EngineeringGuidePanel, { report })
+    );
+    expect(collapsedHtml).toContain('data-testid="wiring-connector-reference"');
+    expect(collapsedHtml).toContain("Wiring, Prototyping &amp; Connector Reference (12)");
+    expect(collapsedHtml).not.toContain('data-guidance-id="elec-breadboard-400"');
+
+    const expandedHtml = renderToStaticMarkup(
+      createElement(EngineeringGuidePanel, {
+        report,
+        defaultWiringRefExpanded: true,
+      })
+    );
+    for (const id of [
+      "elec-breadboard-170",
+      "elec-breadboard-400",
+      "elec-terminal-block",
+      "elec-jumper-wires",
+      "elec-xt60-adapter",
+      "elec-passive-pullup",
+      "xt60",
+      "jst-xh",
+      "dupont-header",
+      "jr-3pin",
+      "ferrule",
+      "solder-pad",
+    ]) {
+      expect(expandedHtml).toContain(`data-guidance-id="${id}"`);
+    }
+    expect(expandedHtml).toContain("NO side power rails");
+    expect(expandedHtml).toContain("dual red (+) / blue (-) power rails");
+  });
 });

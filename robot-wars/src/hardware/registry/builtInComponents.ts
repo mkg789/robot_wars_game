@@ -61,6 +61,8 @@ import { Xt60AdapterComponent } from "../components/communication-modules/adapte
 import { I2cPullupComponent } from "../components/communication-modules/bus/i2c-pullup";
 import { TerminalBlockComponent } from "../components/communication-modules/bus/terminal-block";
 import { JumperWiresComponent } from "../components/communication-modules/harnesses/jumper-wires";
+import { Breadboard170Component } from "../components/communication-modules/prototyping/breadboard-170";
+import { Breadboard400Component } from "../components/communication-modules/prototyping/breadboard-400";
 
 // Structural Components
 import { BoxBeamComponent } from "../components/structural-components/beams/box-beam";
@@ -140,6 +142,8 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   Xt60AdapterComponent,
   TerminalBlockComponent,
   I2cPullupComponent,
+  Breadboard170Component,
+  Breadboard400Component,
 
   // Structural Components & Chassis Foundations
   CompactSquareComponent,

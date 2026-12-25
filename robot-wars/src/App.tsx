@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import type { WireDisplayMode } from "./features/electrical/logic/wireRouting";
 import ElectricalWorkspaceView from "./components/electrical/ElectricalWorkspaceView";
 import { HardwareComponentDetailsModal } from "./components/hardware/HardwareComponentDetailsModal";
 import { EngineeringGuidePanel } from "./components/engineering-guide/EngineeringGuidePanel";
@@ -62,6 +63,8 @@ function App() {
   const [mountCandidate, setMountCandidate] = useState<MountCandidate | null>(
     null
   );
+  const [wireDisplayMode, setWireDisplayMode] =
+    useState<WireDisplayMode>("realistic");
   const [cameraFocusRequest, setCameraFocusRequest] =
     useState<CameraFocusRequest>({
       key: 0,
@@ -751,6 +754,12 @@ function App() {
           <WorkshopViewport
             parts={store.parts}
             connections={store.connections}
+            electricalConnections={store.electricalConnections}
+            selectedElectricalConnectionId={store.selectedElectricalConnectionId}
+            selectedElectricalPinId={store.selectedElectricalPinId}
+            wireDisplayMode={wireDisplayMode}
+            onSetWireDisplayMode={setWireDisplayMode}
+            onSelectElectricalConnection={store.setSelectedElectricalConnection}
             visibleParts={derived.visibleParts}
             foundation={store.foundation}
             selectedId={store.selectedId}

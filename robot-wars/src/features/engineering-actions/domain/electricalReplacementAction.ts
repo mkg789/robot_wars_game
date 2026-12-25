@@ -27,10 +27,18 @@ const SUPPORTED_ELECTRICAL_CODES = new Set<string>([
   "voltage-mismatch",
   "current-limit-exceeded",
   "rail-current-exceeded",
+  "breadboard-high-current-load",
   "driver-peak-current-exceeded",
   "rail-peak-current-demand",
   "rail-current-headroom-tight",
 ]);
+
+function isDistributionHardwareItem(item: ElectricalCatalogueItem): boolean {
+  const role = item.electricalSpecTemplate.driverOrRegulatorSpec?.powerRole;
+  return (
+    item.componentType === "pdb" || role === "pass-through" || role === "pdb"
+  );
+}
 
 interface ExplicitInterfaceTargetMapping {
   readonly targetInterfaceId: string;
@@ -72,6 +80,86 @@ const EXPLICIT_CATALOGUE_INTERFACE_REMAPPINGS: Readonly<
     "elec-buck-5v-gnd": {
       targetInterfaceId: "elec-reg-7805-gnd",
       pinMap: { "elec-buck-5v-gnd-pin": "elec-reg-7805-gnd-pin" },
+    },
+  },
+  "elec-breadboard-400->elec-pdb-xt60": {
+    "bb400-pwr-in": {
+      targetInterfaceId: "pdb-pwr-in",
+      pinMap: { "bb400-rail-in": "pdb-vin" },
+    },
+    "bb400-pwr-out": {
+      targetInterfaceId: "pdb-bus-out",
+      pinMap: {
+        "bb400-rail-out-1": "pdb-vout-1",
+        "bb400-rail-out-2": "pdb-vout-2",
+      },
+    },
+    "bb400-gnd": {
+      targetInterfaceId: "pdb-gnd",
+      pinMap: {
+        "bb400-gnd-1": "pdb-gnd-a",
+        "bb400-gnd-2": "pdb-gnd-b",
+      },
+    },
+  },
+  "elec-breadboard-400->elec-terminal-block": {
+    "bb400-pwr-in": {
+      targetInterfaceId: "tb-pwr-in",
+      pinMap: { "bb400-rail-in": "tb-vin" },
+    },
+    "bb400-pwr-out": {
+      targetInterfaceId: "tb-pwr-out",
+      pinMap: {
+        "bb400-rail-out-1": "tb-vout-1",
+        "bb400-rail-out-2": "tb-vout-2",
+      },
+    },
+    "bb400-gnd": {
+      targetInterfaceId: "tb-gnd-bus",
+      pinMap: {
+        "bb400-gnd-1": "tb-g1",
+        "bb400-gnd-2": "tb-g2",
+      },
+    },
+  },
+  "elec-breadboard-170->elec-pdb-xt60": {
+    "bb170-pwr-in": {
+      targetInterfaceId: "pdb-pwr-in",
+      pinMap: { "bb170-bus-in": "pdb-vin" },
+    },
+    "bb170-pwr-out": {
+      targetInterfaceId: "pdb-bus-out",
+      pinMap: {
+        "bb170-bus-out-1": "pdb-vout-1",
+        "bb170-bus-out-2": "pdb-vout-2",
+      },
+    },
+    "bb170-gnd": {
+      targetInterfaceId: "pdb-gnd",
+      pinMap: {
+        "bb170-gnd-1": "pdb-gnd-a",
+        "bb170-gnd-2": "pdb-gnd-b",
+      },
+    },
+  },
+  "elec-breadboard-170->elec-terminal-block": {
+    "bb170-pwr-in": {
+      targetInterfaceId: "tb-pwr-in",
+      pinMap: { "bb170-bus-in": "tb-vin" },
+    },
+    "bb170-pwr-out": {
+      targetInterfaceId: "tb-pwr-out",
+      pinMap: {
+        "bb170-bus-out-1": "tb-vout-1",
+        "bb170-bus-out-2": "tb-vout-2",
+      },
+    },
+    "bb170-gnd": {
+      targetInterfaceId: "tb-gnd-bus",
+      pinMap: {
+        "bb170-gnd-1": "tb-g1",
+        "bb170-gnd-2": "tb-g2",
+      },
     },
   },
 };
@@ -519,11 +607,14 @@ export const electricalReplacementActionHandler: EngineeringActionHandler = {
       const currentItem = getElectricalCatalogueItem(part.electricalCatalogueId);
       if (!currentItem) continue;
 
+      const allowCrossPartTypeDistribution = isDistributionHardwareItem(currentItem);
       const alternatives = getElectricalCatalogue().filter(
         (item) =>
           item.id !== currentItem.id &&
           item.componentType === currentItem.componentType &&
-          item.partType === currentItem.partType &&
+          (item.partType === currentItem.partType ||
+            (allowCrossPartTypeDistribution &&
+              isDistributionHardwareItem(item))) &&
           item.provenance.method !== "unknown"
       );
 

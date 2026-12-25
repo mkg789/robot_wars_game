@@ -7,6 +7,7 @@ import type {
   EngineeringFindingSolution,
 } from "../../features/engineering-actions/engineeringActionsApi";
 import {
+  CONNECTIVITY_AND_CONNECTOR_GUIDANCE,
   ENGINEERING_GUIDE_FILTERS,
   filterEngineeringFindings,
   getEngineeringGuideFilterCount,
@@ -22,6 +23,7 @@ export interface EngineeringGuidePanelProps {
   readonly isAnalyzing?: boolean;
   readonly error?: string | null;
   readonly initialFilter?: EngineeringGuideFilter;
+  readonly defaultWiringRefExpanded?: boolean;
   readonly onRefresh?: () => void;
   readonly onInspectTarget?: (finding: EngineeringFinding) => void;
   readonly actionsByFindingId?: Readonly<
@@ -91,6 +93,7 @@ export function EngineeringGuidePanel({
   isAnalyzing = false,
   error = null,
   initialFilter = "all",
+  defaultWiringRefExpanded = false,
   onRefresh,
   onInspectTarget,
   actionsByFindingId = {},
@@ -112,6 +115,14 @@ export function EngineeringGuidePanel({
 }: EngineeringGuidePanelProps) {
   const [activeFilter, setActiveFilter] =
     useState<EngineeringGuideFilter>(initialFilter);
+  const [showWiringRef, setShowWiringRef] = useState(defaultWiringRefExpanded);
+  const guidanceEntries = Object.values(CONNECTIVITY_AND_CONNECTOR_GUIDANCE);
+  const componentGuidance = guidanceEntries.filter(
+    (entry) => entry.category === "component"
+  );
+  const connectorGuidance = guidanceEntries.filter(
+    (entry) => entry.category === "connector"
+  );
 
   const visibleFindings = report
     ? filterEngineeringFindings(report.findings, activeFilter)
@@ -276,6 +287,69 @@ export function EngineeringGuidePanel({
           ))}
         </div>
       )}
+
+      <div
+        className="eng-guide-reference"
+        data-testid="wiring-connector-reference"
+        style={{
+          marginTop: 12,
+          borderTop: "1px solid rgba(148, 163, 184, 0.2)",
+          paddingTop: 8,
+        }}
+      >
+        <button
+          type="button"
+          className="stage-back-button"
+          aria-expanded={showWiringRef}
+          onClick={() => setShowWiringRef((prev) => !prev)}
+          style={{ width: "100%", textAlign: "left" }}
+        >
+          {showWiringRef ? "▾" : "▸"} Wiring, Prototyping &amp; Connector Reference (
+          {guidanceEntries.length})
+        </button>
+        {showWiringRef && (
+          <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="section-label">
+              PROTOTYPING &amp; CONNECTIVITY ({componentGuidance.length})
+            </div>
+            {componentGuidance.map((entry) => (
+              <div
+                key={entry.id}
+                className="workshop-diag-item info"
+                data-guidance-id={entry.id}
+              >
+                <strong>{entry.id}</strong>
+                <span>{entry.summary}</span>
+                <small className="workshop-diag-meta">
+                  Limit: {entry.safeLimitNote}
+                </small>
+                <small className="workshop-diag-action">
+                  Tip: {entry.bestPractice}
+                </small>
+              </div>
+            ))}
+            <div className="section-label" style={{ marginTop: 4 }}>
+              CONNECTOR PLUG TYPES ({connectorGuidance.length})
+            </div>
+            {connectorGuidance.map((entry) => (
+              <div
+                key={entry.id}
+                className="workshop-diag-item info"
+                data-guidance-id={entry.id}
+              >
+                <strong>{entry.id}</strong>
+                <span>{entry.summary}</span>
+                <small className="workshop-diag-meta">
+                  Limit: {entry.safeLimitNote}
+                </small>
+                <small className="workshop-diag-action">
+                  Tip: {entry.bestPractice}
+                </small>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

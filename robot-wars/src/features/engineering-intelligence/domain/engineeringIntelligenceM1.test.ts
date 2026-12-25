@@ -533,4 +533,55 @@ describe("Engineering Intelligence M1 — Deduplication & Shared Whole-Robot Con
     expect(sensorsSpy).toHaveBeenCalledTimes(1);
     expect(simConfigSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("surfaces solderless breadboard rail-current-exceeded through buildWholeRobotEngineeringContext", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+    store.installBattery("compact-lipo");
+    const bbId = store.installHardwareComponent("elec-breadboard-400")!;
+    const servoA = store.installHardwareComponent("elec-servo-actuator")!;
+    const servoB = store.installHardwareComponent("elec-servo-actuator")!;
+    const servoC = store.installHardwareComponent("elec-servo-actuator")!;
+    const batId = useRobotStore
+      .getState()
+      .parts.find((p) => p.type === "Battery")!.id;
+    const prov = { method: "user-supplied" as const };
+    store.addElectricalConnection({
+      sourcePartId: batId,
+      sourceInterfaceId: "bat-power-out",
+      targetPartId: bbId,
+      targetInterfaceId: "bb400-pwr-in",
+      connectionType: "power",
+      provenance: prov,
+    });
+    for (const sId of [servoA, servoB, servoC]) {
+      store.addElectricalConnection({
+        sourcePartId: bbId,
+        sourceInterfaceId: "bb400-pwr-out",
+        targetPartId: sId,
+        targetInterfaceId: "servo-pwr-in",
+        connectionType: "power",
+        provenance: prov,
+      });
+    }
+
+    const s = useRobotStore.getState();
+    const ctx = buildWholeRobotEngineeringContext({
+      parts: s.parts,
+      connections: s.connections,
+      electricalConnections: s.electricalConnections,
+      foundation: s.foundation,
+      drivetrain: s.drivetrain,
+      visualProgram: null,
+    });
+    expect(
+      ctx.electricalReport.diagnostics.some(
+        (d) =>
+          d.code === "rail-current-exceeded" &&
+          d.severity === "warning" &&
+          d.partId === bbId
+      )
+    ).toBe(true);
+  });
 });

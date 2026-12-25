@@ -1108,8 +1108,62 @@ describe("Phase 5.3: Power Distribution & Voltage Regulation", () => {
       "3-phase brushless ESC"
     );
     expect(badReport.connectionResults[blEscToDcId]?.status).toBe("incompatible");
+    expect(blEscToDcId?.length).toBeGreaterThan(0);
     expect(badReport.connectionResults[blEscToDcId]?.reason).toContain(
       "brushed DC motor"
     );
+  });
+
+  it("aggregates multi-consumer fan-out through elec-breadboard-400 and warns above 1.0A", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+    store.installBattery("compact-lipo");
+    const bbId = store.installHardwareComponent("elec-breadboard-400")!;
+    const servoA = store.installHardwareComponent("elec-servo-actuator")!;
+    const servoB = store.installHardwareComponent("elec-servo-actuator")!;
+    const servoC = store.installHardwareComponent("elec-servo-actuator")!;
+    const batId = useRobotStore
+      .getState()
+      .parts.find((p) => p.type === "Battery")!.id;
+    const prov = { method: "user-supplied" as const };
+
+    store.addElectricalConnection({
+      sourcePartId: batId,
+      sourceInterfaceId: "bat-power-out",
+      targetPartId: bbId,
+      targetInterfaceId: "bb400-pwr-in",
+      connectionType: "power",
+      provenance: prov,
+    });
+    for (const sId of [servoA, servoB, servoC]) {
+      store.addElectricalConnection({
+        sourcePartId: bbId,
+        sourceInterfaceId: "bb400-pwr-out",
+        targetPartId: sId,
+        targetInterfaceId: "servo-pwr-in",
+        connectionType: "power",
+        provenance: prov,
+      });
+    }
+
+    const report = validateElectricalAssembly({
+      parts: useRobotStore.getState().parts,
+      electricalConnections: useRobotStore.getState().electricalConnections,
+    });
+    const bbRail = report.powerAnalysis?.rails.find(
+      (r) => r.sourcePartId === bbId && r.sourceInterfaceId === "bb400-pwr-out"
+    );
+    expect(bbRail).toBeDefined();
+    expect(bbRail?.consumerPartIds).toHaveLength(3);
+    expect(bbRail?.totalKnownLoadA ?? 0).toBeGreaterThan(1.0);
+    expect(
+      report.diagnostics.some(
+        (d) =>
+          d.code === "rail-current-exceeded" &&
+          d.severity === "warning" &&
+          d.partId === bbId
+      )
+    ).toBe(true);
   });
 });

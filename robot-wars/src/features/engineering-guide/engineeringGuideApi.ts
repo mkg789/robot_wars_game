@@ -12,7 +12,9 @@ export {
   PROGRAMMING_ADVISOR_THRESHOLDS,
 } from "./domain/programmingAdvisorRules";
 export {
+  CONNECTIVITY_AND_CONNECTOR_GUIDANCE,
   ELECTRICAL_ADVISOR_THRESHOLDS,
+  type ConnectivityGuidanceEntry,
 } from "./domain/electricalAdvisorRules";
 export {
   MECHANICAL_ADVISOR_THRESHOLDS,

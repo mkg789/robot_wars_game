@@ -21,11 +21,19 @@ import type {
   RobotPart,
   TransformMode,
 } from "../../features/robot-builder/types/robot.types";
+import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
+import type { WireDisplayMode } from "../../features/electrical/logic/wireRouting";
 import RobotScene from "../viewport/RobotScene";
 
 export interface WorkshopViewportProps {
   readonly parts: RobotPart[];
   readonly connections?: RobotConnection[];
+  readonly electricalConnections?: readonly ElectricalConnection[];
+  readonly selectedElectricalConnectionId?: string | null;
+  readonly selectedElectricalPinId?: string | null;
+  readonly wireDisplayMode?: WireDisplayMode;
+  readonly onSetWireDisplayMode?: (mode: WireDisplayMode) => void;
+  readonly onSelectElectricalConnection?: (connectionId: string | null) => void;
   readonly visibleParts: RobotPart[];
   readonly foundation: FoundationConfig | null;
   readonly selectedId: string | null;
@@ -53,6 +61,12 @@ const RAD_TO_DEG = 180 / Math.PI;
 export function WorkshopViewport({
   parts,
   connections = [],
+  electricalConnections = [],
+  selectedElectricalConnectionId = null,
+  selectedElectricalPinId = null,
+  wireDisplayMode = "realistic",
+  onSetWireDisplayMode,
+  onSelectElectricalConnection,
   visibleParts,
   foundation,
   selectedId,
@@ -77,6 +91,7 @@ export function WorkshopViewport({
   const suppressMissUntilRef = useRef(0);
   const [isManipulating, setIsManipulating] = useState(false);
   const [isHoveringControl, setIsHoveringControl] = useState(false);
+  const [showOpenPins, setShowOpenPins] = useState(true);
   const [activeSurfaceId, setActiveSurfaceId] = useState<string | undefined>();
   const [blockedNotice, setBlockedNotice] = useState<{
     partId: string | null;
@@ -171,6 +186,13 @@ export function WorkshopViewport({
 
         <RobotScene
           parts={parts}
+          foundation={foundation}
+          electricalConnections={electricalConnections}
+          selectedElectricalConnectionId={selectedElectricalConnectionId}
+          selectedElectricalPinId={selectedElectricalPinId}
+          wireDisplayMode={wireDisplayMode}
+          showOpenPins={showOpenPins}
+          onSelectElectricalConnection={onSelectElectricalConnection}
           selectedId={selectedId}
           setSelectedId={onSetSelectedId}
           transformMode={transformMode}
@@ -427,6 +449,43 @@ export function WorkshopViewport({
         >
           Reset Transform
         </button>
+        {onSetWireDisplayMode && (
+          <div
+            role="group"
+            aria-label="3D wire display mode"
+            style={{ display: "inline-flex", gap: 2, marginLeft: 6 }}
+          >
+            {(
+              [
+                { id: "realistic", label: "Wires: Real" },
+                { id: "diagnostic", label: "Diag" },
+                { id: "hidden", label: "Off" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={wireDisplayMode === opt.id}
+                className={wireDisplayMode === opt.id ? "tool-active" : ""}
+                onClick={() => onSetWireDisplayMode(opt.id)}
+                title={`3D wire display: ${opt.id}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            {wireDisplayMode === "diagnostic" && (
+              <button
+                type="button"
+                aria-pressed={showOpenPins}
+                className={showOpenPins ? "tool-active" : ""}
+                onClick={() => setShowOpenPins((prev) => !prev)}
+                title="Show or hide unconnected pin hint dots in diagnostic mode"
+              >
+                Open Pins
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {!foundation && (
