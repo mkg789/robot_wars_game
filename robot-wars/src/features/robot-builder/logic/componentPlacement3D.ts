@@ -1,5 +1,6 @@
 import { Euler, Plane, Quaternion, Ray, Vector3 } from "three";
 
+import { hardwareRegistry } from "../../../hardware";
 import type {
   FoundationConfig,
   MoveAxisConstraint,
@@ -8,12 +9,14 @@ import type {
 } from "../types/robot.types";
 import { computeObbOverlapDepth3D } from "./assemblyValidation";
 import {
+  evaluateDeckFootprintOverhang,
   getFoundationGeometryDescriptor,
   getFoundationTopSurfaceWorldY,
   getPartBoxExtents,
   getRawPartBoxExtents,
   resolveActiveDeckSurface,
   resolveFoundationRideHeightM,
+  TOP_PLATE_STANDOFF_GAP_M,
 } from "./geometryAdapters";
 import {
   evaluateComponentAttachmentCompatibility,
@@ -189,6 +192,54 @@ export function resolveParentInterfaceIdForSurface(params: {
   return ifaces.find((i) => i.id === candidateId)?.id;
 }
 
+function resolvePartMountCategory(part: RobotPart): string | undefined {
+  const mod = hardwareRegistry.resolveForPart(part);
+  return (
+    mod?.specs.workshopProfile?.mountCategory ??
+    mod?.specs.electricalCatalogueProfile?.mechanicalMountCategory
+  );
+}
+
+function resolveBracketFaceWallRotation(
+  surfaceNormal: readonly [number, number, number]
+): [number, number, number] {
+  const [nx, ny, nz] = surfaceNormal;
+  if (Math.abs(nx) >= Math.abs(nz) && Math.abs(nx) >= Math.abs(ny)) {
+    return nx >= 0 ? [0, 0, 0] : [0, Math.PI, 0];
+  }
+  if (Math.abs(nz) >= Math.abs(ny)) {
+    return nz >= 0 ? [0, -Math.PI / 2, 0] : [0, Math.PI / 2, 0];
+  }
+  return [0, 0, 0];
+}
+
+function findNearestSurfaceIdForPosition(
+  pos: readonly [number, number, number],
+  surfaces: readonly MountingSurfacePlane[]
+): string | undefined {
+  let best: { id: string; dist: number } | null = null;
+  const p = new Vector3(...pos);
+  for (const s of surfaces) {
+    const c = new Vector3(...s.center);
+    const n = new Vector3(...s.normal).normalize();
+    const u = new Vector3(...s.tangentU).normalize();
+    const v = new Vector3(...s.tangentV).normalize();
+    const rel = p.clone().sub(c);
+    const uCoord = rel.dot(u);
+    const vCoord = rel.dot(v);
+    if (
+      Math.abs(uCoord) <= s.halfSpanU + 0.06 &&
+      Math.abs(vCoord) <= s.halfSpanV + 0.06
+    ) {
+      const dist = Math.abs(rel.dot(n));
+      if (!best || dist < best.dist) {
+        best = { id: s.id, dist };
+      }
+    }
+  }
+  return best?.id;
+}
+
 /**
  * Classifies movability and compatible chassis mounting surfaces for any catalogue
  * or structural component so all parts share one manipulation system.
@@ -243,7 +294,40 @@ export function resolveComponentPlacementProfile(
     };
   }
 
-  if (part.type === "Battery" || part.type === "Controller" || part.electricalCatalogueId) {
+  const mountCategory = resolvePartMountCategory(part);
+  if (mountCategory === "bracket-face") {
+    return {
+      isMovable: true,
+      isRotatable: true,
+      roleLabel:
+        part.type === "Power Module"
+          ? "Wall / Bracket Power Module"
+          : "Bracket-Face Actuator",
+      compatibleSurfaceIds: PERIMETER_SURFACE_IDS,
+      restrictedSurfaceIds: TOP_BOTTOM_SURFACES,
+      restrictionHint:
+        `${part.name} is designed for outer perimeter walls (bracket-face mount). Top-deck placement is allowed with caution.`,
+    };
+  }
+
+  if (mountCategory === "inline-harness") {
+    return {
+      isMovable: true,
+      isRotatable: true,
+      roleLabel: "Inline Harness Component",
+      compatibleSurfaceIds: ALL_SURFACE_IDS,
+      restrictedSurfaceIds: [],
+    };
+  }
+
+  if (
+    part.type === "Battery" ||
+    part.type === "Controller" ||
+    part.type === "Motor Driver" ||
+    part.type === "Power Module" ||
+    part.type === "Communication Module" ||
+    part.electricalCatalogueId
+  ) {
     return {
       isMovable: true,
       isRotatable: true,
@@ -252,7 +336,13 @@ export function resolveComponentPlacementProfile(
           ? "Battery Pack"
           : part.type === "Controller"
             ? "Controller / Compute"
-            : "Electronics Module",
+            : part.type === "Motor Driver"
+              ? "Motor Driver"
+              : part.type === "Power Module"
+                ? "Power Module"
+                : part.type === "Communication Module"
+                  ? "Communication Module"
+                  : "Electronics Module",
       compatibleSurfaceIds: ELECTRONICS_DECK_SURFACES,
       restrictedSurfaceIds: ELECTRONICS_RESTRICTED_SURFACES,
       restrictionHint:
@@ -994,11 +1084,21 @@ export function projectCursorToComponentPosition(params: {
 
     const nextPos: [number, number, number] = [...session.baselinePosition];
     nextPos[axisIndex] = snappedCoord;
+    const axisSurfaces = resolveChassisMountingSurfaces(
+      foundation,
+      chassisPart,
+      parts
+    );
+    const axisActiveSurfaceId = findNearestSurfaceIdForPosition(
+      nextPos,
+      axisSurfaces
+    );
     return {
       position: nextPos,
+      activeSurfaceId: axisActiveSurfaceId,
       nextSession: {
         ...session,
-        activeSurfaceId: undefined,
+        activeSurfaceId: axisActiveSurfaceId,
       },
     };
   }
@@ -1016,6 +1116,11 @@ export function projectCursorToComponentPosition(params: {
   if (surfaceHit) {
     activeSurfaceId = surfaceHit.surface.id;
     const isHorizontalTopSurface = surfaceHit.surface.normal[1] > 0.9;
+    const isPerimeterWall =
+      Math.abs(surfaceHit.surface.normal[1]) < 0.2 &&
+      (Math.abs(surfaceHit.surface.normal[0]) > 0.8 ||
+        Math.abs(surfaceHit.surface.normal[2]) > 0.8);
+    const mountCategory = resolvePartMountCategory(part);
     const effectivePartForStandOff = isAxialFaceMountMotor(part)
       ? (() => {
           nextRotation = resolveAxialMotorSurfaceRotation(
@@ -1023,12 +1128,19 @@ export function projectCursorToComponentPosition(params: {
           );
           return { ...part, rotation: nextRotation };
         })()
-      : isHorizontalTopSurface && isUprightElectronicsComponent(part)
+      : mountCategory === "bracket-face" && isPerimeterWall
         ? (() => {
-            nextRotation = [0, session.baselineRotation[1], 0];
+            nextRotation = resolveBracketFaceWallRotation(
+              surfaceHit.surface.normal
+            );
             return { ...part, rotation: nextRotation };
           })()
-        : part;
+        : isHorizontalTopSurface && isUprightElectronicsComponent(part)
+          ? (() => {
+              nextRotation = [0, session.baselineRotation[1], 0];
+              return { ...part, rotation: nextRotation };
+            })()
+          : part;
     const isInitialSurface = surfaceHit.surface.id === session.initialSurfaceId;
     const standOff = getPartSurfaceStandOff(
       effectivePartForStandOff,
@@ -1654,16 +1766,53 @@ export function evaluateLiveComponentPlacement(params: {
     }
   }
 
-  // Overhang envelope warning
-  if (foundation) {
-    if (
-      Math.abs(part.position[0]) > foundation.length * 0.5 + 0.45 ||
-      Math.abs(part.position[2]) > foundation.width * 0.5 + 0.85
-    ) {
-      hasWarning = true;
-      issues.push(
-        `${part.name} extends beyond recommended chassis mounting envelope.`
-      );
+  // Proportional active-deck overhang check (exempts motors, wheels, bumpers, wall/inline parts)
+  if (foundation && foundation.mode !== "imported" && !part.foundationMemberRole) {
+    const resolvedMod = hardwareRegistry.resolveForPart(part);
+    const mountCat =
+      resolvedMod?.specs.workshopProfile?.mountCategory ??
+      resolvedMod?.specs.electricalCatalogueProfile?.mechanicalMountCategory;
+    const exemptFromOverhang =
+      part.type === "Motor" ||
+      part.type === "Wheel" ||
+      part.type === "Front Bumper" ||
+      mountCat === "bracket-face" ||
+      mountCat === "inline-harness";
+    const isElectronic =
+      part.type === "Battery" ||
+      part.type === "Controller" ||
+      part.type === "Motor Driver" ||
+      part.type === "Power Module" ||
+      part.type === "Communication Module";
+    if (!exemptFromOverhang) {
+      const overhang = evaluateDeckFootprintOverhang({
+        part,
+        foundation,
+        structuralParts: parts,
+        chassisCenter: chassisPart?.position,
+      });
+      if (overhang.overhangFraction > 0.005) {
+        const isSideSurface =
+          activeSurfaceId === "surface-left" ||
+          activeSurfaceId === "surface-right" ||
+          activeSurfaceId === "surface-front" ||
+          activeSurfaceId === "surface-rear";
+        const isUnsupportedElectronic =
+          !isSideSurface &&
+          isElectronic &&
+          (overhang.overhangFraction > 0.5 || overhang.cogOutsideDeck);
+        if (isUnsupportedElectronic) {
+          hasError = true;
+          issues.push(
+            `${part.name} overhangs the active deck edge by ${(overhang.overhangFraction * 100).toFixed(0)}% (center of gravity unsupported past deck edge).`
+          );
+        } else {
+          hasWarning = true;
+          issues.push(
+            `${part.name} overhangs the active deck edge by ${(overhang.overhangFraction * 100).toFixed(0)}%.`
+          );
+        }
+      }
     }
   }
 
@@ -1775,6 +1924,52 @@ export function evaluateLiveComponentPlacement(params: {
         hardBlocked = true;
         hardBlockReason ??= msg;
         issues.push(msg);
+      }
+    }
+
+    // Under-plate vertical bay clearance check (lower deck vs top-plate underside & stiffener ribs)
+    if (foundation.includeTopPlate && !part.foundationMemberRole) {
+      const resolvedModForBay = hardwareRegistry.resolveForPart(part);
+      const bayMountCat =
+        resolvedModForBay?.specs.workshopProfile?.mountCategory ??
+        resolvedModForBay?.specs.electricalCatalogueProfile
+          ?.mechanicalMountCategory;
+      const exemptFromBayCheck =
+        part.type === "Motor" ||
+        part.type === "Front Bumper" ||
+        bayMountCat === "bracket-face" ||
+        bayMountCat === "inline-harness";
+      const chassisTopWorldY = chassisCenterY + halfH;
+      const plateBottomWorldY = chassisTopWorldY + TOP_PLATE_STANDOFF_GAP_M;
+      const plateHalfL = descriptor.topPlateSize[0] * 0.5;
+      const plateHalfW = descriptor.topPlateSize[2] * 0.5;
+      const underPlateXZ =
+        Math.abs(relX) < plateHalfL + rotHalfX - 0.001 &&
+        Math.abs(relZ) < plateHalfW + rotHalfZ - 0.001;
+      const seatedBelowPlate =
+        partMinY < plateBottomWorldY - 0.002 &&
+        partMaxY > chassisTopWorldY - 0.005;
+      if (!exemptFromBayCheck && underPlateXZ && seatedBelowPlate) {
+        const ribHalfL = descriptor.topPlateRibLengthM * 0.5;
+        const ribHalfW = descriptor.topPlateRibWidthM * 0.5;
+        const hitsRibXZ =
+          Math.abs(relX) < ribHalfL + rotHalfX - 0.001 &&
+          ([-1, 1] as const).some(
+            (side) =>
+              Math.abs(relZ - side * descriptor.topPlateRibZOffset) <
+              ribHalfW + rotHalfZ - 0.001
+          );
+        const ceilingWorldY = hitsRibXZ
+          ? chassisCenterY + descriptor.topPlateClearCeilingLocalY
+          : plateBottomWorldY;
+        if (partMaxY > ceilingWorldY + 0.001) {
+          const intrusionMm = (partMaxY - ceilingWorldY) * 1000;
+          const msg = `${part.name} intrudes ${intrusionMm.toFixed(1)} mm into the top-plate ${hitsRibXZ ? "stiffener ribs" : "underside"}. Move to the upper plate or use a lower-profile part.`;
+          hasError = true;
+          hardBlocked = true;
+          hardBlockReason ??= msg;
+          issues.push(msg);
+        }
       }
     }
 

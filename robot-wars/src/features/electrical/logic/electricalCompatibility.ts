@@ -72,6 +72,20 @@ function isThreePhaseBrushlessEsc(
   return model.includes("brushless") || ifaceName.includes("3-phase");
 }
 
+function isServoActuator(component: ElectricalComponentSpec): boolean {
+  return (
+    component.componentType === "servo" ||
+    component.motorSpec?.phaseTopology === "servo"
+  );
+}
+
+function isServoPwmDriver(component: ElectricalComponentSpec): boolean {
+  return (
+    component.componentType === "motor-driver" &&
+    component.driverOrRegulatorSpec?.outputTopology === "servo-pwm"
+  );
+}
+
 function resolveEffectiveEndpointRole(
   iface: ElectricalInterfaceSpec,
   pin?: ElectricalPinSpec | null
@@ -729,18 +743,32 @@ export function evaluateElectricalCompatibility(params: {
     supplyPowerRole === "pdb" ||
     supplyPowerRole === "pass-through";
 
-  // 1b. Motor driver topology check (3-phase brushless ESC vs brushed DC H-bridge)
+  // 1b. Motor driver topology check (3-phase brushless ESC vs brushed DC H-bridge vs servo PWM)
+  let emittedDriverTopologyMismatch = false;
   if (roleValid && isPowerPair && loadComponent.componentType === "motor") {
     const loadIs3Phase = isThreePhaseBrushlessMotor(loadComponent, loadInterface);
     const supplyIs3PhaseEsc = isThreePhaseBrushlessEsc(
       supplyComponent,
       supplyInterface
     );
-    if (
+    const supplyIsServoPwm = isServoPwmDriver(supplyComponent);
+    if (supplyIsServoPwm && !supplyInterface.interfaceId.includes("bec")) {
+      emittedDriverTopologyMismatch = true;
+      conditionsEvaluated.push("driver-topology");
+      checks.push({
+        id: "driver-topology-mismatch",
+        aspect: "interface-role",
+        status: "error",
+        message: `Incompatible motor driver topology: servo PWM controller "${supplyComponent.model ?? "Servo controller"}" cannot power or drive "${loadComponent.model ?? "motor"}".`,
+        correctiveAction:
+          "Use an H-bridge / brushed DC ESC for brushed motors or a 3-phase brushless ESC for brushless motors; reserve servo-PWM outputs for servo actuators.",
+      });
+    } else if (
       loadIs3Phase &&
       supplyComponent.componentType === "motor-driver" &&
       !supplyIs3PhaseEsc
     ) {
+      emittedDriverTopologyMismatch = true;
       conditionsEvaluated.push("driver-topology");
       checks.push({
         id: "driver-topology-mismatch",
@@ -755,6 +783,7 @@ export function evaluateElectricalCompatibility(params: {
       supplyIs3PhaseEsc &&
       !supplyInterface.interfaceId.includes("bec")
     ) {
+      emittedDriverTopologyMismatch = true;
       conditionsEvaluated.push("driver-topology");
       checks.push({
         id: "driver-topology-mismatch",
@@ -763,6 +792,48 @@ export function evaluateElectricalCompatibility(params: {
         message: `Incompatible motor driver topology: 3-phase brushless ESC "${supplyComponent.model ?? "Brushless ESC"}" cannot drive brushed DC motor "${loadComponent.model ?? "DC motor"}".`,
         correctiveAction:
           "Use a brushed DC ESC or H-bridge motor driver for brushed DC motors, or pair this ESC with a 3-phase brushless motor.",
+      });
+    }
+  } else if (
+    roleValid &&
+    isPowerPair &&
+    isServoActuator(loadComponent) &&
+    supplyComponent.componentType === "motor-driver" &&
+    !isServoPwmDriver(supplyComponent) &&
+    !supplyInterface.interfaceId.includes("bec")
+  ) {
+    emittedDriverTopologyMismatch = true;
+    conditionsEvaluated.push("driver-topology");
+    checks.push({
+      id: "driver-topology-mismatch",
+      aspect: "interface-role",
+      status: "error",
+      message: `Incompatible motor driver topology: "${supplyComponent.model ?? "Motor driver"}" cannot directly drive servo actuator "${loadComponent.model ?? "Servo"}".`,
+      correctiveAction:
+        "Power servos from a regulated 5–6 V rail or ESC BEC and drive their control pin from a servo-PWM output (e.g. PCA9685 or MCU PWM).",
+    });
+  }
+
+  // Catch servo-PWM signal outputs (e.g. PCA9685 pca-pwm-out) wired directly to DC/brushless motors
+  if (!emittedDriverTopologyMismatch && sRole !== "ground" && tRole !== "ground") {
+    const srcIsServoPwm = isServoPwmDriver(sourceComponent);
+    const tgtIsServoPwm = isServoPwmDriver(targetComponent);
+    const srcIsMotor = sourceComponent.componentType === "motor";
+    const tgtIsMotor = targetComponent.componentType === "motor";
+    if (
+      (srcIsServoPwm && tgtIsMotor && !sourceInterface.interfaceId.includes("bec")) ||
+      (tgtIsServoPwm && srcIsMotor && !targetInterface.interfaceId.includes("bec"))
+    ) {
+      const driver = srcIsServoPwm ? sourceComponent : targetComponent;
+      const motor = srcIsServoPwm ? targetComponent : sourceComponent;
+      conditionsEvaluated.push("driver-topology");
+      checks.push({
+        id: "driver-topology-mismatch",
+        aspect: "interface-role",
+        status: "error",
+        message: `Incompatible motor driver topology: servo PWM controller "${driver.model ?? "Servo controller"}" cannot drive ${isThreePhaseBrushlessMotor(motor, srcIsServoPwm ? targetInterface : sourceInterface) ? "3-phase brushless" : "brushed DC"} motor "${motor.model ?? "motor"}".`,
+        correctiveAction:
+          "Use an H-bridge / brushed DC ESC for brushed motors or a 3-phase brushless ESC for brushless motors; reserve servo-PWM outputs for servo actuators.",
       });
     }
   }

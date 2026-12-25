@@ -48,7 +48,7 @@ export const l298nHbridgeSpecs: HardwareComponentSpecs = {
     category: "motor-control",
     description:
       "Dual full-bridge driver for 2 brushed DC motors (VM 5–35V, 2A cont/ch, 5V logic).",
-    partType: "Structural Block",
+    partType: "Motor Driver",
     dimensions: { length: 0.043, height: 0.027, width: 0.043 },
     massKg: 0.026,
     color: "#b91c1c",

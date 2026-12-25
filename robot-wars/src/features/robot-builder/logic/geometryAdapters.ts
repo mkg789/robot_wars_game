@@ -436,6 +436,11 @@ export interface FoundationGeometryDescriptor {
   readonly topPlateStandoffs: readonly FoundationStandoffDescriptor[];
   readonly topPlateStandoffX: number;
   readonly topPlateStandoffZ: number;
+  readonly topPlateRibHeightM: number;
+  readonly topPlateRibWidthM: number;
+  readonly topPlateRibLengthM: number;
+  readonly topPlateRibZOffset: number;
+  readonly topPlateClearCeilingLocalY: number;
   readonly baseDeckBoltRadius: number;
   readonly baseDeckBolts: readonly FoundationBoltDescriptor[];
   readonly baseDeckEdgeRail: FoundationEdgeRailDescriptor;
@@ -592,6 +597,15 @@ export function getFoundationGeometryDescriptor(
   const safePlateW = Math.max(0.01, topPlateSize[2]);
   const topPlateRelativeY =
     foundation.height * 0.5 + TOP_PLATE_STANDOFF_GAP_M + topPlateSize[1] * 0.5;
+  const topPlateRibHeightM = Math.max(
+    0.0012,
+    Math.min(0.006, TOP_PLATE_STANDOFF_GAP_M * 0.18, topPlateSize[1] * 1.6)
+  );
+  const topPlateRibWidthM = Math.max(0.003, Math.min(0.014, safePlateW * 0.04));
+  const topPlateRibLengthM = safePlateL * 0.78;
+  const topPlateRibZOffset = safePlateW * 0.175;
+  const topPlateClearCeilingLocalY =
+    foundation.height * 0.5 + TOP_PLATE_STANDOFF_GAP_M - topPlateRibHeightM;
 
   const topPlateBoltRadius = Math.min(
     0.01,
@@ -618,6 +632,48 @@ export function getFoundationGeometryDescriptor(
         Math.min(0.009, Math.min(safePlateL, safePlateW) * 0.028)
       );
   const cornerFractionX = safePlateL > 0 ? topPlateStandoffX / safePlateL : 0.42;
+  const isCornerSupported = (xSide: -1 | 1, zSide: -1 | 1): boolean => {
+    if (!framedLayout || !foundation.procedural) return true;
+    const cfg = foundation.procedural;
+    const hasXRail = xSide > 0 ? cfg.includeFrontRail : cfg.includeRearRail;
+    const hasZRail = zSide > 0 ? cfg.includeLeftRail : cfg.includeRightRail;
+    if (!hasXRail || !hasZRail) return false;
+    if (structuralParts?.length) {
+      const hasProcedural = structuralParts.some((m) =>
+        Boolean(m.foundationMemberRole)
+      );
+      if (hasProcedural) {
+        const railH = Math.min(foundation.height, cfg.railHeight);
+        const needsPost = foundation.height > railH + 1e-4;
+        if (needsPost && cfg.architecture !== "hybrid") {
+          const key =
+            xSide > 0
+              ? zSide > 0
+                ? "fl"
+                : "fr"
+              : zSide > 0
+                ? "rl"
+                : "rr";
+          return structuralParts.some(
+            (m) => m.id === `foundation-member-post-${key}`
+          );
+        }
+      }
+    }
+    return true;
+  };
+  const topPlateStandoffs: FoundationStandoffDescriptor[] = (
+    [-1, 1] as const
+  ).flatMap((xSide) =>
+    ([-1, 1] as const)
+      .filter((zSide) => isCornerSupported(xSide, zSide))
+      .map((zSide) => ({
+        x: xSide * topPlateStandoffX,
+        z: zSide * topPlateStandoffZ,
+        outerRadius: standoffOuterRadius,
+        height: TOP_PLATE_STANDOFF_GAP_M,
+      }))
+  );
   const topPlateBolts: FoundationBoltDescriptor[] = ([-1, 1] as const).flatMap(
     (zSide) =>
       ([
@@ -626,21 +682,18 @@ export function getFoundationGeometryDescriptor(
         0,
         cornerFractionX * 0.5,
         cornerFractionX,
-      ] as const).map((fraction) => ({
-        x: fraction * safePlateL,
-        z: zSide * topPlateStandoffZ,
-        radius: topPlateBoltRadius,
-      }))
-  );
-  const topPlateStandoffs: FoundationStandoffDescriptor[] = (
-    [-1, 1] as const
-  ).flatMap((xSide) =>
-    ([-1, 1] as const).map((zSide) => ({
-      x: xSide * topPlateStandoffX,
-      z: zSide * topPlateStandoffZ,
-      outerRadius: standoffOuterRadius,
-      height: TOP_PLATE_STANDOFF_GAP_M,
-    }))
+      ] as const)
+        .filter((fraction) => {
+          if (Math.abs(fraction) === cornerFractionX) {
+            return isCornerSupported(fraction > 0 ? 1 : -1, zSide);
+          }
+          return true;
+        })
+        .map((fraction) => ({
+          x: fraction * safePlateL,
+          z: zSide * topPlateStandoffZ,
+          radius: topPlateBoltRadius,
+        }))
   );
 
   const edgeRailWidth = Math.min(0.04, safeChassisW * 0.048);
@@ -695,6 +748,11 @@ export function getFoundationGeometryDescriptor(
     topPlateStandoffs,
     topPlateStandoffX,
     topPlateStandoffZ,
+    topPlateRibHeightM,
+    topPlateRibWidthM,
+    topPlateRibLengthM,
+    topPlateRibZOffset,
+    topPlateClearCeilingLocalY,
     baseDeckBoltRadius,
     baseDeckBolts,
     baseDeckEdgeRail,
@@ -817,6 +875,70 @@ export function resolveFoundationRideHeightM(
   foundation?: Pick<FoundationConfig, "rideHeightM"> | null
 ): number {
   return clampFoundationRideHeightM(foundation?.rideHeightM);
+}
+
+export interface DeckOverhangEvaluation {
+  readonly overhangFraction: number;
+  readonly cogOutsideDeck: boolean;
+  readonly halfSpanU: number;
+  readonly halfSpanV: number;
+}
+
+/**
+ * Evaluates 2D footprint overhang fraction and center-of-geometry support against
+ * the active deck surface bounds (chassis-proportional rather than fixed padding).
+ */
+export function evaluateDeckFootprintOverhang(params: {
+  readonly part: PartDimensionalSource & {
+    readonly position: readonly [number, number, number];
+  };
+  readonly foundation: Pick<
+    FoundationConfig,
+    | "length"
+    | "width"
+    | "height"
+    | "rideHeightM"
+    | "includeTopPlate"
+    | "topPlateThickness"
+    | "mode"
+    | "procedural"
+  >;
+  readonly structuralParts?: readonly RobotPart[];
+  readonly chassisCenter?: readonly [number, number, number];
+}): DeckOverhangEvaluation {
+  const { part, foundation, structuralParts, chassisCenter } = params;
+  const activeDeck = resolveActiveDeckSurface(foundation, structuralParts);
+  const halfU = activeDeck.halfSpanU;
+  const halfV = activeDeck.halfSpanV;
+  const [rotL, , rotW] = computeOrientedBoxExtents(
+    getPartBoxExtents(part),
+    part.rotation ?? [0, 0, 0]
+  );
+  const rotHalfX = Math.max(1e-4, rotL * 0.5);
+  const rotHalfZ = Math.max(1e-4, rotW * 0.5);
+  const relX = part.position[0] - (chassisCenter?.[0] ?? 0);
+  const relZ = part.position[2] - (chassisCenter?.[2] ?? 0);
+  const overlapX = Math.max(
+    0,
+    Math.min(relX + rotHalfX, halfU) - Math.max(relX - rotHalfX, -halfU)
+  );
+  const overlapZ = Math.max(
+    0,
+    Math.min(relZ + rotHalfZ, halfV) - Math.max(relZ - rotHalfZ, -halfV)
+  );
+  const footprintArea = Math.max(1e-9, 4 * rotHalfX * rotHalfZ);
+  const overhangFraction = Math.max(
+    0,
+    Math.min(1, 1 - (overlapX * overlapZ) / footprintArea)
+  );
+  const cogOutsideDeck =
+    Math.abs(relX) > halfU + 1e-4 || Math.abs(relZ) > halfV + 1e-4;
+  return {
+    overhangFraction,
+    cogOutsideDeck,
+    halfSpanU: halfU,
+    halfSpanV: halfV,
+  };
 }
 
 /** World Y elevation of the active foundation mounting deck surface. */

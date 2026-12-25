@@ -89,7 +89,14 @@ export interface ElectricalCatalogueProjectionConfig {
   readonly name: string;
   readonly category: ElectricalCatalogueCategory;
   readonly description: string;
-  readonly partType: "Battery" | "Controller" | "Motor" | "Structural Block";
+  readonly partType:
+    | "Battery"
+    | "Controller"
+    | "Motor"
+    | "Motor Driver"
+    | "Power Module"
+    | "Communication Module"
+    | "Structural Block";
   readonly dimensions?: HardwareDimensions;
   readonly massKg?: number;
   readonly color?: string;

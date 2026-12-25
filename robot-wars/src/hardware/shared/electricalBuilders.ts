@@ -452,7 +452,7 @@ export function makeRegulatorItem(
     category: "power",
     description: bp.description,
     componentType: bp.componentType,
-    partType: "Structural Block",
+    partType: "Power Module",
     dimensions: bp.dims ?? { length: 0.044, height: 0.014, width: 0.024 },
     massKg: bp.massKg ?? 0.018,
     color: bp.color ?? "#15803d",

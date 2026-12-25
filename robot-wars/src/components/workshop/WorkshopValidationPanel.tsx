@@ -146,64 +146,109 @@ export function WorkshopValidationPanel({
         </div>
       )}
 
-      {validationReport.electricalReport && (
-        <div className="workshop-mount-target" style={{ marginTop: 12 }}>
-          <div className="section-label">
-            ELECTRICAL ARCHITECTURE HEALTH ({electricalConnectionCount} CONNECTIONS)
-          </div>
-          <div
-            className={`workshop-subsystem-card ${validationReport.electricalReport.healthStatus}`}
-          >
-            <strong>
-              Electrical Subsystem: {validationReport.electricalReport.healthStatus.toUpperCase()}
-            </strong>
-            <small>
-              {validationReport.electricalReport.errorCount} err ·{" "}
-              {validationReport.electricalReport.warningCount} warn ·{" "}
-              {validationReport.electricalReport.unknownCount} unverified specs
-            </small>
-          </div>
-          <button
-            type="button"
-            className="top-button"
-            style={{ width: "100%", marginTop: 6 }}
-            onClick={onOpenElectricalWorkspace}
-          >
-            ⚡ Open Electrical Wiring Workspace
-          </button>
-          {validationReport.electricalReport.diagnostics.length > 0 && (
-            <div className="workshop-diag-list" style={{ marginTop: 6 }}>
-              {validationReport.electricalReport.diagnostics.map((eDiag) => (
-                <button
-                  key={eDiag.id}
-                  type="button"
-                  className={`workshop-diag-item ${
-                    eDiag.severity === "unknown" ? "info" : eDiag.severity
-                  }`}
-                  onClick={() => {
-                    onFocusElectricalDiagnostic(eDiag);
-                    if (eDiag.connectionId) {
-                      onOpenElectricalWorkspace();
-                    } else if (eDiag.partId) {
-                      onOpenPartInspector();
-                    }
-                  }}
-                >
-                  <strong>
-                    [ELECTRICAL] {eDiag.title} · {eDiag.severity.toUpperCase()}
-                  </strong>
-                  <span>{eDiag.reason}</span>
-                  {eDiag.correctiveAction && (
-                    <small className="workshop-diag-action">
-                      Fix: {eDiag.correctiveAction}
-                    </small>
-                  )}
-                </button>
-              ))}
+      {validationReport.electricalReport && (() => {
+        const powerAnalysis = validationReport.electricalReport.powerAnalysis;
+        const railsCount = powerAnalysis?.rails.length ?? 0;
+        const consumerStates = powerAnalysis
+          ? Object.values(powerAnalysis.consumerStates)
+          : [];
+        const energizedCount = consumerStates.filter(
+          (state) => state.energized
+        ).length;
+        const unenergizedCount = consumerStates.filter(
+          (state) => !state.energized
+        ).length;
+        const faultedCount = consumerStates.filter(
+          (state) => state.hasPathFault
+        ).length;
+        const showPowerChain =
+          railsCount > 0 ||
+          consumerStates.length > 0 ||
+          electricalConnectionCount > 0;
+
+        return (
+          <div className="workshop-mount-target" style={{ marginTop: 12 }}>
+            <div className="section-label">
+              ELECTRICAL ARCHITECTURE HEALTH ({electricalConnectionCount} CONNECTIONS)
             </div>
-          )}
-        </div>
-      )}
+            <div
+              className={`workshop-subsystem-card ${validationReport.electricalReport.healthStatus}`}
+            >
+              <strong>
+                Electrical Subsystem: {validationReport.electricalReport.healthStatus.toUpperCase()}
+              </strong>
+              <small>
+                {validationReport.electricalReport.errorCount} err ·{" "}
+                {validationReport.electricalReport.warningCount} warn ·{" "}
+                {validationReport.electricalReport.unknownCount} unverified specs
+              </small>
+            </div>
+            {showPowerChain && (
+              <div
+                className="workshop-power-chain-summary"
+                data-testid="power-chain-summary"
+                style={{
+                  marginTop: 6,
+                  padding: "6px 8px",
+                  borderRadius: 6,
+                  background: "rgba(15, 23, 42, 0.55)",
+                  border: "1px solid rgba(148, 163, 184, 0.2)",
+                  fontSize: 11,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 2,
+                }}
+              >
+                <strong>Power Chain Continuity</strong>
+                <span>
+                  {railsCount} active rail{railsCount === 1 ? "" : "s"} ·{" "}
+                  {energizedCount} energized · {unenergizedCount} unenergized
+                  {faultedCount > 0 ? ` · ${faultedCount} faulted` : ""}
+                </span>
+              </div>
+            )}
+            <button
+              type="button"
+              className="top-button"
+              style={{ width: "100%", marginTop: 6 }}
+              onClick={onOpenElectricalWorkspace}
+            >
+              ⚡ Open Electrical Wiring Workspace
+            </button>
+            {validationReport.electricalReport.diagnostics.length > 0 && (
+              <div className="workshop-diag-list" style={{ marginTop: 6 }}>
+                {validationReport.electricalReport.diagnostics.map((eDiag) => (
+                  <button
+                    key={eDiag.id}
+                    type="button"
+                    className={`workshop-diag-item ${
+                      eDiag.severity === "unknown" ? "info" : eDiag.severity
+                    }`}
+                    onClick={() => {
+                      onFocusElectricalDiagnostic(eDiag);
+                      if (eDiag.connectionId) {
+                        onOpenElectricalWorkspace();
+                      } else if (eDiag.partId) {
+                        onOpenPartInspector();
+                      }
+                    }}
+                  >
+                    <strong>
+                      [ELECTRICAL] {eDiag.title} · {eDiag.severity.toUpperCase()}
+                    </strong>
+                    <span>{eDiag.reason}</span>
+                    {eDiag.correctiveAction && (
+                      <small className="workshop-diag-action">
+                        Fix: {eDiag.correctiveAction}
+                      </small>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

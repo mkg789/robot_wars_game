@@ -49,7 +49,7 @@ export const bts7960HbridgeSpecs: HardwareComponentSpecs = {
     category: "motor-control",
     description:
       "Half-bridge MOSFET H-bridge driver module (VM 6–27V, 20A continuous, 43A peak, 3.3–5V PWM logic).",
-    partType: "Structural Block",
+    partType: "Motor Driver",
     dimensions: { length: 0.05, height: 0.043, width: 0.05 },
     massKg: 0.066,
     color: "#7f1d1d",

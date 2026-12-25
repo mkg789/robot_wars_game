@@ -418,6 +418,9 @@ export interface ElectricalCatalogueItem {
     | "Battery"
     | "Controller"
     | "Motor"
+    | "Motor Driver"
+    | "Power Module"
+    | "Communication Module"
     | "Structural Block";
   readonly dimensions: {
     readonly length: number;

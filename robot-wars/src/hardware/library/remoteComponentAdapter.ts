@@ -499,9 +499,13 @@ function mapWorkshopPartType(
     case "controllers":
       return "Controller";
     case "batteries":
-      return hasBatteryProfile ? "Battery" : "Structural Block";
+      return hasBatteryProfile ? "Battery" : "Power Module";
     case "motors":
       return "Motor";
+    case "motor-drivers":
+      return "Motor Driver";
+    case "communication-modules":
+      return "Communication Module";
     default:
       return "Structural Block";
   }

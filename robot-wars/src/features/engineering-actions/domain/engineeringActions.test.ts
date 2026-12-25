@@ -560,7 +560,11 @@ describe("EA-1: Engineering Actions Foundation", () => {
       const port = createRobotStoreActionPort();
 
       const store = useRobotStore.getState();
-      const chassis = store.parts.find((p) => p.id === "foundation-chassis")!;
+      // Ensure the default chassis deck can physically support a 0.60 × 0.45 m flat-plate.
+      store.updateFoundationDimensions({ length: 1.0, width: 0.8, height: 0.06 });
+      const chassis = useRobotStore
+        .getState()
+        .parts.find((p) => p.id === "foundation-chassis")!;
       const parentPlateId = store.addStructuralPart("flat-plate")!;
       const childBracketId = store.addStructuralPart("l-bracket", {
         parentId: parentPlateId,

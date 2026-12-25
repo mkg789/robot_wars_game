@@ -1,6 +1,7 @@
 import type { EngineeringFinding } from "../../engineering-guide/engineeringGuideApi";
 import {
   evaluateComponentAttachmentCompatibility,
+  resolveActiveDeckSurface,
   type FoundationConfig,
   type RobotConnection,
   type RobotPart,
@@ -97,11 +98,12 @@ function computeTargetPosition(params: {
   readonly part: RobotPart;
   readonly parentPart: RobotPart | undefined;
   readonly foundation: FoundationConfig | null;
+  readonly parts: readonly RobotPart[];
 }): {
   readonly afterPosition: readonly [number, number, number];
   readonly explanation: string;
 } | null {
-  const { finding, part, parentPart, foundation } = params;
+  const { finding, part, parentPart, foundation, parts } = params;
   const [x, y, z] = part.position;
   const halfHeight = Math.max(0.005, part.size[1] * 0.5);
 
@@ -136,10 +138,28 @@ function computeTargetPosition(params: {
 
   const anchorX = parentPart ? parentPart.position[0] : 0;
   const anchorZ = parentPart ? parentPart.position[2] : 0;
-  const envelopeLength = parentPart?.size[0] ?? foundation?.length ?? 0.5;
-  const envelopeWidth = parentPart?.size[2] ?? foundation?.width ?? 0.5;
-  const maxHalfX = Math.max(0, envelopeLength * 0.5 - part.size[0] * 0.5);
-  const maxHalfZ = Math.max(0, envelopeWidth * 0.5 - part.size[2] * 0.5);
+  const useActiveDeckBounds =
+    foundation !== null &&
+    foundation.mode !== "imported" &&
+    (!parentPart || parentPart.id === "foundation-chassis");
+  const activeDeck = useActiveDeckBounds
+    ? resolveActiveDeckSurface(foundation, parts)
+    : null;
+  const envelopeLength = activeDeck
+    ? activeDeck.halfSpanU * 2
+    : (parentPart?.size[0] ?? foundation?.length ?? 0.5);
+  const envelopeWidth = activeDeck
+    ? activeDeck.halfSpanV * 2
+    : (parentPart?.size[2] ?? foundation?.width ?? 0.5);
+  const edgePad = activeDeck ? 0.002 : 0;
+  const maxHalfX = Math.max(
+    0,
+    envelopeLength * 0.5 - part.size[0] * 0.5 - edgePad
+  );
+  const maxHalfZ = Math.max(
+    0,
+    envelopeWidth * 0.5 - part.size[2] * 0.5 - edgePad
+  );
 
   if (finding.code === "outside-foundation-bounds") {
     const clampedX = roundM(
@@ -348,6 +368,7 @@ export const mechanicalPositionActionHandler: EngineeringActionHandler = {
       part,
       parentPart,
       foundation: context.foundation,
+      parts: context.parts,
     });
     if (!computed) {
       return null;

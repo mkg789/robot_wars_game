@@ -1295,7 +1295,10 @@ export function createPartsSlice(
               p.batteryCatalogueId === mod.id ||
               p.controllerCatalogueId === mod.id ||
               p.sensorCatalogueId === mod.id ||
-              p.motorCatalogueId === mod.id
+              p.motorCatalogueId === mod.id ||
+              p.motorDriverCatalogueId === mod.id ||
+              p.powerModuleCatalogueId === mod.id ||
+              p.communicationCatalogueId === mod.id
           ).length;
           const offsetCol = (existingCount % 3) - 1;
           const offsetRow = (Math.floor(existingCount / 3) % 3) - 1;
@@ -1361,11 +1364,20 @@ export function createPartsSlice(
           };
 
           const draftPart = snapshotRemotePartMetadata(mod.id, basePart);
+          const isDefaultChassisBracketFace =
+            mod.specs.workshopProfile?.mountCategory === "bracket-face" &&
+            (!options?.parentId || options.parentId === "foundation-chassis") &&
+            !options?.parentInterfaceId &&
+            !options?.position;
           const mounted = mountPartOnAssemblyParent({
             state,
             draftPart,
             parentId: options?.parentId,
-            parentInterfaceId: options?.parentInterfaceId,
+            parentInterfaceId:
+              options?.parentInterfaceId ??
+              (isDefaultChassisBracketFace
+                ? "foundation-left-rail"
+                : undefined),
             childInterfaceId: options?.childInterfaceId,
             explicitPosition: options?.position,
           });
@@ -1529,8 +1541,26 @@ export function createPartsSlice(
         mod.specs.electricalCatalogueProfile
       ) {
         const partType =
-          mod.specs.electricalCatalogueProfile?.partType ?? "Structural Block";
-        return mountViaParent({ partType });
+          mod.specs.electricalCatalogueProfile?.partType ??
+          (mod.category === "motor-drivers"
+            ? "Motor Driver"
+            : mod.category === "communication-modules"
+              ? "Communication Module"
+              : mod.specs.powerModuleProfile
+                ? "Power Module"
+                : "Structural Block");
+        const extraFields: Partial<RobotPart> = {
+          ...(mod.category === "motor-drivers"
+            ? { motorDriverCatalogueId: mod.id }
+            : {}),
+          ...(mod.category === "communication-modules"
+            ? { communicationCatalogueId: mod.id }
+            : {}),
+          ...(mod.specs.powerModuleProfile
+            ? { powerModuleCatalogueId: mod.id }
+            : {}),
+        };
+        return mountViaParent({ partType, extraFields });
       }
 
       return null;

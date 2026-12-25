@@ -49,7 +49,7 @@ export const tb6612DualDcSpecs: HardwareComponentSpecs = {
     category: "motor-control",
     description:
       "MOSFET dual motor driver (VM 2.5–13.5V, VCC 2.7–5.5V, 1.2A cont / 3.2A peak).",
-    partType: "Structural Block",
+    partType: "Motor Driver",
     dimensions: { length: 0.02, height: 0.004, width: 0.02 },
     massKg: 0.004,
     color: "#991b1b",

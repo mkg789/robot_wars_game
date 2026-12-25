@@ -50,7 +50,7 @@ export const pca9685ServoCtrlSpecs: HardwareComponentSpecs = {
     category: "motor-control",
     description:
       "I2C 16-channel PWM servo driver with separate logic VDD (2.3–5.5V) and V+ servo rail.",
-    partType: "Structural Block",
+    partType: "Motor Driver",
     dimensions: { length: 0.062, height: 0.012, width: 0.026 },
     massKg: 0.016,
     color: "#7c3aed",

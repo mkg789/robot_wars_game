@@ -199,9 +199,11 @@ function createTopPlateDeckTexture(params: {
   slotR: number;
   slotXs: readonly number[];
   slotZs: readonly number[];
-  standoffX: number;
-  standoffZ: number;
-  standoffOuterR: number;
+  standoffs: ReadonlyArray<{
+    readonly x: number;
+    readonly z: number;
+    readonly outerRadius: number;
+  }>;
 }): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const W = 512;
@@ -222,9 +224,7 @@ function createTopPlateDeckTexture(params: {
     slotR,
     slotXs,
     slotZs,
-    standoffX,
-    standoffZ,
-    standoffOuterR,
+    standoffs,
   } = params;
 
   // Plane rotated [-Math.PI/2, 0, 0]: px maps -X -> +X, py maps -Z -> +Z
@@ -298,23 +298,21 @@ function createTopPlateDeckTexture(params: {
   ctx.fillStyle = "rgba(226, 232, 240, 0.45)";
   ctx.fillText("TOP DECK", px(-length * 0.43), py(0));
 
-  // Corner standoff crosshair rings framing the 4 M3 mounting points
+  // Corner standoff crosshair rings framing only supported M3 mounting points
   ctx.strokeStyle = "rgba(226, 232, 240, 0.35)";
   ctx.lineWidth = 1.6;
-  for (const xSign of [-1, 1] as const) {
-    for (const zSign of [-1, 1] as const) {
-      ctx.beginPath();
-      ctx.ellipse(
-        px(xSign * standoffX),
-        py(zSign * standoffZ),
-        sx(standoffOuterR * 1.45),
-        sy(standoffOuterR * 1.45),
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.stroke();
-    }
+  for (const st of standoffs) {
+    ctx.beginPath();
+    ctx.ellipse(
+      px(st.x),
+      py(st.z),
+      sx(st.outerRadius * 1.45),
+      sy(st.outerRadius * 1.45),
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.stroke();
   }
 
   // Punch transparent cutouts over the machined weight-relief slots
@@ -799,20 +797,15 @@ export function TopPlateModel({
   const boltRadius = plateDescriptor.topPlateBoltRadius;
 
   // Corner standoff positions shared verbatim between corner bolts, hex standoffs, and deck markings
-  const standoffX = plateDescriptor.topPlateStandoffX;
-  const standoffZ = plateDescriptor.topPlateStandoffZ;
-  const standoffOuterR = plateDescriptor.topPlateStandoffs[0].outerRadius;
   const standoffH = TOP_PLATE_STANDOFF_GAP_M;
   const standoffWasherH = Math.min(0.0012, standoffH * 0.08);
   const standoffCenterY = -safeThickness * 0.5 - standoffH * 0.5;
 
   // Under-plate stiffener ribs tucked flush underneath the solid center spine (clear of slots)
-  const ribH = Math.max(
-    0.0012,
-    Math.min(0.006, standoffH * 0.18, safeThickness * 1.6)
-  );
-  const ribW = Math.max(0.003, Math.min(0.014, safeWidth * 0.04));
-  const ribL = safeLength * 0.78;
+  const ribH = plateDescriptor.topPlateRibHeightM;
+  const ribW = plateDescriptor.topPlateRibWidthM;
+  const ribL = plateDescriptor.topPlateRibLengthM;
+  const ribZOffset = plateDescriptor.topPlateRibZOffset;
   const ribRadius = Math.min(ribH * 0.25, ribW * 0.25, ribL * 0.05);
 
   // Machined weight-relief slots (~10% area cutout, aligned with assemblyStoreHelpers 0.88 fill)
@@ -878,6 +871,7 @@ export function TopPlateModel({
   ]);
   useDeferredDispose(plateGeo);
 
+  const standoffs = plateDescriptor.topPlateStandoffs;
   const deckTexture = useMemo(
     () =>
       createTopPlateDeckTexture({
@@ -890,9 +884,7 @@ export function TopPlateModel({
         slotR,
         slotXs: [-slotXSpan, 0, slotXSpan],
         slotZs: [-slotZOffset, slotZOffset],
-        standoffX,
-        standoffZ,
-        standoffOuterR,
+        standoffs,
       }),
     [
       cornerR,
@@ -904,9 +896,7 @@ export function TopPlateModel({
       slotW,
       slotXSpan,
       slotZOffset,
-      standoffOuterR,
-      standoffX,
-      standoffZ,
+      standoffs,
     ]
   );
   useDeferredDispose(deckTexture);
@@ -968,7 +958,7 @@ export function TopPlateModel({
           position={[
             0,
             -safeThickness * 0.5 - ribH * 0.5,
-            side * safeWidth * 0.175,
+            side * ribZOffset,
           ]}
           radius={ribRadius}
           smoothness={2}

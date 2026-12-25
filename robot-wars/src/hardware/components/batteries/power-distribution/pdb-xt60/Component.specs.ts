@@ -45,7 +45,7 @@ export const pdbXt60Specs: HardwareComponentSpecs = {
     category: "power",
     description:
       "High-current bus splitting main battery feed across drivers and regulators.",
-    partType: "Structural Block",
+    partType: "Power Module",
     dimensions: { length: 0.05, height: 0.01, width: 0.05 },
     massKg: 0.022,
     color: "#dc2626",

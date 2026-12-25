@@ -64,7 +64,7 @@ export const escBrushed30aSpecs: HardwareComponentSpecs = {
     category: "motor-control",
     description:
       "2S–3S (6–12.6V) bidirectional brushed ESC with 30A drive and integrated 5V 1A BEC.",
-    partType: "Structural Block",
+    partType: "Motor Driver",
     dimensions: { length: 0.045, height: 0.015, width: 0.028 },
     massKg: 0.036,
     color: "#ea580c",

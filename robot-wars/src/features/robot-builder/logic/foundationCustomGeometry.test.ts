@@ -266,6 +266,109 @@ describe("Phase 4.9: Foundation Construction & Custom STL Geometry", () => {
       holeDiameterM: 0.005,
     });
     expect(tSlotRes.rows).toBe(1);
+
+    // Support-aware standoffs & validation: disabling rear rail emits 2 standoffs / 8 bolts and flags error (<3 corners)
+    const noRearCfg = {
+      ...createDefaultProceduralFoundationConfig("perimeter-frame"),
+      includeRearRail: false,
+    };
+    const noRearFoundation = {
+      modelId: "standard-rectangular" as const,
+      length: noRearCfg.length,
+      width: noRearCfg.width,
+      height: noRearCfg.height,
+      includeTopPlate: true,
+      topPlateThickness: DEFAULT_TOP_PLATE_THICKNESS_M,
+      includeFrontCover: false,
+      confirmed: true,
+      mode: "procedural" as const,
+      procedural: noRearCfg,
+    };
+    const noRearGen = generateProceduralFoundationAssembly(noRearFoundation);
+    const noRearDesc = getFoundationGeometryDescriptor(
+      noRearFoundation,
+      noRearGen.memberParts
+    );
+    expect(noRearDesc.topPlateStandoffs).toHaveLength(2);
+    expect(noRearDesc.topPlateStandoffs.every((s) => s.x > 0)).toBe(true);
+    expect(noRearDesc.topPlateBolts).toHaveLength(8);
+    const noRearReport = validateRobotAssembly({
+      parts: [
+        noRearGen.rootPart,
+        ...noRearGen.memberParts,
+        {
+          id: "foundation-top-plate",
+          name: "Top Structural Plate",
+          type: "Armor Plate",
+          position: [0, noRearCfg.height + TOP_PLATE_STANDOFF_GAP_M + DEFAULT_TOP_PLATE_THICKNESS_M * 0.5, 0],
+          rotation: [0, 0, 0],
+          size: [...noRearDesc.topPlateSize] as [number, number, number],
+          color: "#64748b",
+          mass: 0.1,
+        },
+      ],
+      connections: [...noRearGen.memberConnections],
+      foundation: noRearFoundation,
+    });
+    expect(
+      noRearReport.errors.some(
+        (d) => d.code === "unsupported-top-plate-corner"
+      )
+    ).toBe(true);
+
+    // 3 supported corners (one corner post missing) emits warning (not error)
+    const fullCfg = createDefaultProceduralFoundationConfig("perimeter-frame");
+    const fullFoundation = {
+      modelId: "standard-rectangular" as const,
+      length: fullCfg.length,
+      width: fullCfg.width,
+      height: fullCfg.height,
+      includeTopPlate: true,
+      topPlateThickness: DEFAULT_TOP_PLATE_THICKNESS_M,
+      includeFrontCover: false,
+      confirmed: true,
+      mode: "procedural" as const,
+      procedural: fullCfg,
+    };
+    const fullGen = generateProceduralFoundationAssembly(fullFoundation);
+    const threeCornerMembers = fullGen.memberParts.filter(
+      (m) => m.id !== "foundation-member-post-rr"
+    );
+    const threeCornerDesc = getFoundationGeometryDescriptor(
+      fullFoundation,
+      threeCornerMembers
+    );
+    expect(threeCornerDesc.topPlateStandoffs).toHaveLength(3);
+    const threeCornerReport = validateRobotAssembly({
+      parts: [
+        fullGen.rootPart,
+        ...threeCornerMembers,
+        {
+          id: "foundation-top-plate",
+          name: "Top Structural Plate",
+          type: "Armor Plate",
+          position: [0, fullCfg.height + TOP_PLATE_STANDOFF_GAP_M + DEFAULT_TOP_PLATE_THICKNESS_M * 0.5, 0],
+          rotation: [0, 0, 0],
+          size: [...threeCornerDesc.topPlateSize] as [number, number, number],
+          color: "#64748b",
+          mass: 0.1,
+        },
+      ],
+      connections: fullGen.memberConnections.filter(
+        (c) => c.childId !== "foundation-member-post-rr"
+      ),
+      foundation: fullFoundation,
+    });
+    expect(
+      threeCornerReport.warnings.some(
+        (d) => d.code === "unsupported-top-plate-corner"
+      )
+    ).toBe(true);
+    expect(
+      threeCornerReport.errors.some(
+        (d) => d.code === "unsupported-top-plate-corner"
+      )
+    ).toBe(false);
   });
 
   it("resizes procedural foundations cleanly, updates mounting interfaces, preserves attachments, and supports undo/redo", () => {

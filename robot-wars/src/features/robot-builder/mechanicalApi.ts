@@ -21,9 +21,11 @@ export {
   computeRelativeTransformBetweenParts,
   composeEulerRotations,
   evaluateInterfaceCompatibility,
+  getMountableParentParts,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
 } from "./logic/mountingInterfaces";
+export { resolveActiveDeckSurface } from "./logic/geometryAdapters";
 export {
   buildReplacementMotorPart,
   prepareStructuralPartReplacement,

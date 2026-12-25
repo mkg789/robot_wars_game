@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import { useStructuralCatalogue } from "../../hardware";
 import { evaluateComponentAttachmentCompatibility } from "../../features/robot-builder/logic/mechanicalCompatibility";
-import { resolvePartMountingInterfaces } from "../../features/robot-builder/logic/mountingInterfaces";
+import {
+  getMountableParentParts,
+  resolvePartMountingInterfaces,
+} from "../../features/robot-builder/logic/mountingInterfaces";
 import StlImportPanel from "./StlImportPanel";
 import type {
   FoundationConfig,
@@ -83,14 +86,7 @@ export default function StructureStagePanel({
     useState<string>("");
 
   const mountableParents = useMemo(
-    () =>
-      parts.filter(
-        (p) =>
-          p.id === "foundation-chassis" ||
-          p.type === "Structural Block" ||
-          p.type === "Armor Plate" ||
-          p.type === "Front Bumper"
-      ),
+    () => getMountableParentParts(parts),
     [parts]
   );
 

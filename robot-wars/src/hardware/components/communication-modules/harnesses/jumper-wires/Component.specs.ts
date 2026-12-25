@@ -41,7 +41,7 @@ export const jumperWiresSpecs: HardwareComponentSpecs = {
     category: "connectivity",
     description:
       "Passive 2.54mm Dupont jumper wire bridge (0–24V, ≤2A signal/low-power bridge).",
-    partType: "Structural Block",
+    partType: "Communication Module",
     dimensions: { length: 0.04, height: 0.008, width: 0.02 },
     massKg: 0.008,
     color: "#38bdf8",

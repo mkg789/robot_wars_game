@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   useAllMotorsAndActuatorsCatalogue,
   useBatteryCatalogue,
+  useConnectivityCatalogue,
   useControllerCatalogue,
   useHardwareCategoryGroups,
   useHardwareLibraryStatus,
@@ -16,7 +17,10 @@ import {
 import type { AssemblyValidationReport } from "../../features/robot-builder/logic/assemblyValidation";
 import type { DrivetrainValidation } from "../../features/robot-builder/logic/drivetrain";
 import { evaluateComponentAttachmentCompatibility } from "../../features/robot-builder/logic/mechanicalCompatibility";
-import { resolvePartMountingInterfaces } from "../../features/robot-builder/logic/mountingInterfaces";
+import {
+  getMountableParentParts,
+  resolvePartMountingInterfaces,
+} from "../../features/robot-builder/logic/mountingInterfaces";
 import type {
   BatteryDefinition,
   BuildStage,
@@ -249,6 +253,7 @@ export function WorkshopLeftPanel({
   const controllerCatalogue = useControllerCatalogue();
   const allMotorsCatalogue = useAllMotorsAndActuatorsCatalogue();
   const motorDriverCatalogue = useMotorDriverCatalogue();
+  const connectivityCatalogue = useConnectivityCatalogue();
   const sensorCatalogue = useSensorCatalogue();
   const wheelCatalogue = useWheelCatalogue();
   const categoryGroups = useHardwareCategoryGroups();
@@ -265,6 +270,14 @@ export function WorkshopLeftPanel({
     "all" | "motors" | "drivers"
   >("all");
   const [selectedMotorDriverId, setSelectedMotorDriverId] = useState<
+    string | null
+  >(null);
+  const [connectivitySubcategoryFilter, setConnectivitySubcategoryFilter] =
+    useState<string>("all");
+  const [controllerSectionFilter, setControllerSectionFilter] = useState<
+    "all" | "controllers" | "connectivity"
+  >("all");
+  const [selectedConnectivityId, setSelectedConnectivityId] = useState<
     string | null
   >(null);
   const [activeSpecFilters, setActiveSpecFilters] = useState<
@@ -302,14 +315,7 @@ export function WorkshopLeftPanel({
   }, [parts]);
 
   const mountableParents = useMemo(
-    () =>
-      parts.filter(
-        (p) =>
-          p.id === "foundation-chassis" ||
-          p.type === "Structural Block" ||
-          p.type === "Armor Plate" ||
-          p.type === "Front Bumper"
-      ),
+    () => getMountableParentParts(parts),
     [parts]
   );
 
@@ -372,6 +378,11 @@ export function WorkshopLeftPanel({
       mod.specs.motorDriverProfile
     ) {
       setSelectedMotorDriverId(mod.id);
+    } else if (
+      mod.category === "communication-modules" &&
+      mod.specs.connectivityProfile
+    ) {
+      setSelectedConnectivityId(mod.id);
     } else if (mod.category === "wheels" && mod.specs.wheelProfile) {
       onSelectWheelCatalogueItem(mod.id);
     } else if (mod.category === "sensors" && mod.specs.sensorProfile) {
@@ -394,6 +405,8 @@ export function WorkshopLeftPanel({
         return selectedMotorCatalogueId === mod.id;
       case "motor-drivers":
         return selectedMotorDriverId === mod.id;
+      case "communication-modules":
+        return selectedConnectivityId === mod.id;
       case "wheels":
         return selectedWheelCatalogueId === mod.id;
       case "sensors":
@@ -618,6 +631,34 @@ export function WorkshopLeftPanel({
       guidedMotorDriverModules,
       searchQuery,
       motorDriverSubcategoryFilter,
+      activeSpecFilters,
+      remoteComponentIdSet,
+    ]
+  );
+
+  const guidedConnectivityModules = useMemo(
+    () =>
+      connectivityCatalogue
+        .map((c) => hardwareRegistry.get(c.id))
+        .filter((m): m is HardwareComponentModule => Boolean(m)),
+    [connectivityCatalogue]
+  );
+
+  const filteredGuidedConnectivityModules = useMemo(
+    () =>
+      guidedConnectivityModules.filter((mod) =>
+        matchesHardwareModuleFilters({
+          module: mod,
+          searchQuery,
+          subcategoryFilter: connectivitySubcategoryFilter,
+          activeSpecFilters,
+          remoteComponentIds: remoteComponentIdSet,
+        })
+      ),
+    [
+      guidedConnectivityModules,
+      searchQuery,
+      connectivitySubcategoryFilter,
       activeSpecFilters,
       remoteComponentIdSet,
     ]
@@ -986,24 +1027,104 @@ export function WorkshopLeftPanel({
               </>
             ) : stage === "controller" ? (
               <>
-                <div className="section-label">
-                  CONTROLLER CATALOGUE ({filteredGuidedModules.length})
+                <div
+                  className="workshop-filter-chips"
+                  role="group"
+                  aria-label="Controller step sections"
+                  style={{ marginBottom: 10 }}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={controllerSectionFilter === "all"}
+                    className={`workshop-chip ${controllerSectionFilter === "all" ? "active" : ""}`}
+                    onClick={() => setControllerSectionFilter("all")}
+                  >
+                    All ({filteredGuidedModules.length + filteredGuidedConnectivityModules.length})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={controllerSectionFilter === "controllers"}
+                    className={`workshop-chip ${controllerSectionFilter === "controllers" ? "active" : ""}`}
+                    onClick={() => setControllerSectionFilter("controllers")}
+                  >
+                    Controllers ({filteredGuidedModules.length})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={controllerSectionFilter === "connectivity"}
+                    className={`workshop-chip ${controllerSectionFilter === "connectivity" ? "active" : ""}`}
+                    onClick={() => setControllerSectionFilter("connectivity")}
+                  >
+                    Connectivity &amp; Adapters ({filteredGuidedConnectivityModules.length})
+                  </button>
                 </div>
-                <div className="ecp-card-list">
-                  {filteredGuidedModules.map((mod) =>
-                    renderModuleCard(mod, filteredGuidedModules)
-                  )}
-                  {filteredGuidedModules.length === 0 && (
-                    <p className="builder-intro">
-                      No controllers match your current filter.
-                    </p>
-                  )}
-                </div>
-                <div className="controller-install-status" role="status">
-                  {installedControllerDefinition
-                    ? `${installedControllerDefinition.name} installed`
-                    : "No controller installed"}
-                </div>
+                {controllerSectionFilter !== "connectivity" && (
+                  <>
+                    <div className="section-label">
+                      CONTROLLER CATALOGUE ({filteredGuidedModules.length})
+                    </div>
+                    <div className="ecp-card-list">
+                      {filteredGuidedModules.map((mod) =>
+                        renderModuleCard(mod, filteredGuidedModules)
+                      )}
+                      {filteredGuidedModules.length === 0 && (
+                        <p className="builder-intro">
+                          No controllers match your current filter.
+                        </p>
+                      )}
+                    </div>
+                    <div className="controller-install-status" role="status">
+                      {installedControllerDefinition
+                        ? `${installedControllerDefinition.name} installed`
+                        : "No controller installed"}
+                    </div>
+                  </>
+                )}
+                {controllerSectionFilter !== "controllers" && (
+                  <>
+                    <div
+                      className="section-label"
+                      style={{
+                        marginTop: controllerSectionFilter === "all" ? 12 : 0,
+                      }}
+                    >
+                      CONNECTIVITY &amp; ADAPTERS ({filteredGuidedConnectivityModules.length})
+                    </div>
+                    {getSubcategoryChipsForCategory("communication-modules").length > 1 && (
+                      <div
+                        className="workshop-filter-chips"
+                        role="group"
+                        aria-label="Filter connectivity subcategory"
+                      >
+                        {getSubcategoryChipsForCategory("communication-modules").map(
+                          (chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              aria-pressed={connectivitySubcategoryFilter === chip.id}
+                              className={`workshop-chip ${connectivitySubcategoryFilter === chip.id ? "active" : ""}`}
+                              onClick={() =>
+                                setConnectivitySubcategoryFilter(chip.id)
+                              }
+                            >
+                              {chip.label}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                    <div className="ecp-card-list">
+                      {filteredGuidedConnectivityModules.map((mod) =>
+                        renderModuleCard(mod, filteredGuidedConnectivityModules)
+                      )}
+                      {filteredGuidedConnectivityModules.length === 0 && (
+                        <p className="builder-intro">
+                          No connectivity modules match your current filter.
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
                 <button
                   type="button"
                   className="stage-back-button"
@@ -1263,8 +1384,9 @@ export function WorkshopLeftPanel({
                 <div className="section-label">BUILD COMPLETE</div>
                 <p className="builder-intro">
                   Your robot configuration is ready to review. Edit Motors for
-                  motor drivers, Battery for regulators, or switch to All
-                  Hardware above for adapters and the full catalogue.
+                  motor drivers, Controller for adapters &amp; connectivity,
+                  Battery for regulators, or switch to All Hardware above for
+                  the full catalogue.
                 </p>
                 <button
                   type="button"

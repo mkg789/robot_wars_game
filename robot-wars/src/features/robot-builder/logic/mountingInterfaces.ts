@@ -1,4 +1,5 @@
 import { Euler, Quaternion, Vector3 } from "three";
+import { hardwareRegistry } from "../../../hardware";
 import {
   getFoundationGeometryDescriptor,
   getPartBoundingExtents,
@@ -364,6 +365,19 @@ export function getFoundationMountingInterfaces(
   ];
 }
 
+/** Returns parts eligible to act as mechanical mounting parents in workshop pickers. */
+export function getMountableParentParts(
+  parts: readonly RobotPart[]
+): RobotPart[] {
+  return parts.filter(
+    (p) =>
+      p.id === "foundation-chassis" ||
+      p.type === "Structural Block" ||
+      p.type === "Armor Plate" ||
+      p.type === "Front Bumper"
+  );
+}
+
 /**
  * Resolves available mounting interfaces in a part's local coordinate frame
  * based on canonical component dimensions and structural category.
@@ -513,6 +527,54 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
   }
 
   if (isBoardElectronicsPart(part)) {
+    const mod = hardwareRegistry.resolveForPart(part);
+    const mountCategory =
+      mod?.specs.workshopProfile?.mountCategory ??
+      mod?.specs.electricalCatalogueProfile?.mechanicalMountCategory;
+    if (mountCategory === "bracket-face") {
+      return [
+        {
+          id: "component-base",
+          label: "Bracket / Wall Mounting Face",
+          kind: "bracket-face",
+          position: [0, -hhy, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: [
+            "foundation-rail",
+            "foundation-bumper",
+            "foundation-deck",
+            "bracket-face",
+            "plate-mount",
+            "rail-slot",
+            "generic-structural",
+          ],
+          compatibilityStatus: "compatible",
+          provenance: ESTIMATED_INTERFACE_PROVENANCE,
+        },
+      ];
+    }
+    if (mountCategory === "inline-harness") {
+      return [
+        {
+          id: "component-base",
+          label: "Inline Harness Tie-Down",
+          kind: "generic-structural",
+          position: [0, -hhy, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: [
+            "foundation-deck",
+            "foundation-rail",
+            "foundation-bumper",
+            "plate-mount",
+            "bracket-face",
+            "rail-slot",
+            "generic-structural",
+          ],
+          compatibilityStatus: "compatible",
+          provenance: ESTIMATED_INTERFACE_PROVENANCE,
+        },
+      ];
+    }
     return [
       {
         id: "component-base",

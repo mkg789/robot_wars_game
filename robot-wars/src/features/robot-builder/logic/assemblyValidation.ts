@@ -1,4 +1,5 @@
 import { Euler, Vector3 } from "three";
+import { hardwareRegistry } from "../../../hardware";
 import {
   createMotorSupportLookup,
   isDrivetrainMotorPart,
@@ -6,7 +7,13 @@ import {
   validateDrivetrain,
   type DrivetrainValidation,
 } from "./drivetrain";
-import { getPartBoundingExtents, getPartCylinderDimensions } from "./geometryAdapters";
+import {
+  evaluateDeckFootprintOverhang,
+  getFoundationGeometryDescriptor,
+  getPartBoundingExtents,
+  getPartCylinderDimensions,
+  TOP_PLATE_STANDOFF_GAP_M,
+} from "./geometryAdapters";
 import { getMeshAssetRecord } from "./meshAssetRegistry";
 import {
   analyzeRobotGroundClearance,
@@ -50,6 +57,7 @@ export type AssemblyDiagnosticCode =
   | "foundation-unconfirmed"
   | "invalid-dimension"
   | "outside-foundation-bounds"
+  | "bay-clearance-violation"
   | "below-ground"
   | "missing-parent"
   | "circular-attachment"
@@ -63,6 +71,7 @@ export type AssemblyDiagnosticCode =
   | "drivetrain-invalid"
   | "component-overlap"
   | "procedural-foundation-invalid"
+  | "unsupported-top-plate-corner"
   | "mounting-pattern-invalid"
   | "imported-mesh-invalid"
   | "imported-mesh-open"
@@ -509,6 +518,37 @@ export function validateRobotAssembly(params: {
         correctiveAction: "Enable opposing rails, crossmembers, or tray flanges where needed.",
       });
     });
+
+    const isFramedArch =
+      foundation.procedural.architecture === "perimeter-frame" ||
+      foundation.procedural.architecture === "t-slot-frame" ||
+      foundation.procedural.architecture === "patterned-frame" ||
+      foundation.procedural.architecture === "hybrid";
+    if (foundation.includeTopPlate && isFramedArch) {
+      const descriptor = getFoundationGeometryDescriptor(foundation, parts);
+      const supportedCorners = descriptor.topPlateStandoffs.length;
+      if (supportedCorners < 4) {
+        const isError = supportedCorners < 3;
+        pushDiagnostic({
+          id: "top-plate-corner-support",
+          severity: isError ? "error" : "warning",
+          code: "unsupported-top-plate-corner",
+          partId: "foundation-top-plate",
+          relatedPartId: "foundation-chassis",
+          subsystem: "foundation",
+          title: isError
+            ? "Top plate lacks 3-point support"
+            : "Unsupported top plate corner",
+          message: `Only ${supportedCorners} of 4 top-plate corners are supported by perimeter rails/posts.`,
+          reason: isError
+            ? "Top structural plate needs at least 3 supported corners for static stability."
+            : "One corner of the top structural plate is cantilevered without a supporting riser post.",
+          conditionEvaluated: "Counted supported corner standoffs from intersecting perimeter rails and corner posts.",
+          correctiveAction:
+            "Re-enable the missing perimeter rail(s) or disable the top plate.",
+        });
+      }
+    }
   }
 
   if (foundation && partMap.has("foundation-chassis")) {
@@ -825,32 +865,130 @@ export function validateRobotAssembly(params: {
       });
     }
 
-    if (foundation && part.id !== "foundation-chassis") {
-      const allowedOverhangX =
-        part.type === "Front Bumper" || part.type === "Wheel" ? 0.65 : 0.45;
-      const allowedOverhangZ =
-        part.type === "Wheel" || part.type === "Motor" ? 0.85 : 0.45;
-      if (
-        Math.abs(part.position[0]) > foundation.length * 0.5 + allowedOverhangX ||
-        Math.abs(part.position[2]) > foundation.width * 0.5 + allowedOverhangZ
-      ) {
-        pushDiagnostic({
-          id: `bounds-${part.id}`,
-          severity: "warning",
-          code: "outside-foundation-bounds",
-          partId: part.id,
-          subsystem:
-            part.type === "Wheel"
-              ? "wheelsAndDrivetrain"
-              : part.type === "Motor"
-                ? "motors"
-                : "structural",
-          title: "Outside foundation envelope",
-          message: `${part.name} is positioned noticeably outside the foundation envelope.`,
-          reason: "Component overhang exceeds conservative stability envelope margin around chassis.",
-          conditionEvaluated: "Checked |X| and |Z| against foundation half-extents + overhang allowance.",
-          correctiveAction: "Move component closer to foundation or extend chassis dimensions.",
+    if (
+      foundation &&
+      part.id !== "foundation-chassis" &&
+      part.id !== "foundation-top-plate" &&
+      part.id !== "foundation-front-cover" &&
+      !part.foundationMemberRole
+    ) {
+      const mod = hardwareRegistry.resolveForPart(part);
+      const mountCategory =
+        mod?.specs.workshopProfile?.mountCategory ??
+        mod?.specs.electricalCatalogueProfile?.mechanicalMountCategory;
+      const exemptFromDeckOverhang =
+        part.type === "Motor" ||
+        part.type === "Wheel" ||
+        part.type === "Front Bumper" ||
+        mountCategory === "bracket-face" ||
+        mountCategory === "inline-harness";
+      const isSupportedElectronic =
+        part.type === "Battery" ||
+        part.type === "Controller" ||
+        part.type === "Motor Driver" ||
+        part.type === "Power Module" ||
+        part.type === "Communication Module";
+      const chassisCenter = partMap.get("foundation-chassis")?.position;
+
+      if (!exemptFromDeckOverhang && foundation.mode !== "imported") {
+        const overhang = evaluateDeckFootprintOverhang({
+          part,
+          foundation,
+          structuralParts: parts,
+          chassisCenter,
         });
+        if (overhang.overhangFraction > 0.005) {
+          const isUnsupportedElectronic =
+            isSupportedElectronic &&
+            (overhang.overhangFraction > 0.5 || overhang.cogOutsideDeck);
+          pushDiagnostic({
+            id: `bounds-${part.id}`,
+            severity: isUnsupportedElectronic ? "error" : "warning",
+            code: "outside-foundation-bounds",
+            partId: part.id,
+            subsystem:
+              part.type === "Wheel"
+                ? "wheelsAndDrivetrain"
+                : part.type === "Motor"
+                  ? "motors"
+                  : isSupportedElectronic
+                    ? "structural"
+                    : "structural",
+            title: isUnsupportedElectronic
+              ? "Electronic CoG unsupported past deck edge"
+              : "Part overhangs active deck edge",
+            message: `${part.name} overhangs the active deck edge by ${(overhang.overhangFraction * 100).toFixed(0)}%.`,
+            reason: isUnsupportedElectronic
+              ? "More than 50% of the electronic component footprint or its center of gravity extends past the supporting plate edge."
+              : "Component footprint extends beyond the active mounting deck perimeter.",
+            conditionEvaluated:
+              "Compared rotated 2D footprint against resolveActiveDeckSurface bounds.",
+            correctiveAction:
+              "Shift component inward onto the active mounting deck or expand chassis dimensions.",
+          });
+        }
+      }
+
+      // Under-plate vertical bay clearance check (lower deck vs top-plate underside & stiffener ribs)
+      if (
+        foundation.includeTopPlate &&
+        foundation.mode !== "imported" &&
+        !exemptFromDeckOverhang
+      ) {
+        const chassisCenterY =
+          chassisCenter?.[1] ?? foundation.height * 0.5;
+        const chassisTopWorldY = chassisCenterY + foundation.height * 0.5;
+        const plateBottomWorldY = chassisTopWorldY + TOP_PLATE_STANDOFF_GAP_M;
+        const descriptor = getFoundationGeometryDescriptor(foundation, parts);
+        const relX = part.position[0] - (chassisCenter?.[0] ?? 0);
+        const relZ = part.position[2] - (chassisCenter?.[2] ?? 0);
+        const partExtents = getPartBoundingExtents(part);
+        const rotHalfX = partExtents[0] * 0.5;
+        const rotHalfY = partExtents[1] * 0.5;
+        const rotHalfZ = partExtents[2] * 0.5;
+        const partMinY = part.position[1] - rotHalfY;
+        const partMaxY = part.position[1] + rotHalfY;
+        const plateHalfL = descriptor.topPlateSize[0] * 0.5;
+        const plateHalfW = descriptor.topPlateSize[2] * 0.5;
+        const underPlateXZ =
+          Math.abs(relX) < plateHalfL + rotHalfX - 0.001 &&
+          Math.abs(relZ) < plateHalfW + rotHalfZ - 0.001;
+        const seatedBelowPlate =
+          partMinY < plateBottomWorldY - 0.002 &&
+          partMaxY > chassisTopWorldY - 0.005;
+        if (underPlateXZ && seatedBelowPlate) {
+          const ribHalfL = descriptor.topPlateRibLengthM * 0.5;
+          const ribHalfW = descriptor.topPlateRibWidthM * 0.5;
+          const hitsRibXZ =
+            Math.abs(relX) < ribHalfL + rotHalfX - 0.001 &&
+            ([-1, 1] as const).some(
+              (side) =>
+                Math.abs(relZ - side * descriptor.topPlateRibZOffset) <
+                ribHalfW + rotHalfZ - 0.001
+            );
+          const ceilingWorldY = hitsRibXZ
+            ? chassisCenterY + descriptor.topPlateClearCeilingLocalY
+            : plateBottomWorldY;
+          if (partMaxY > ceilingWorldY + 0.001) {
+            const intrusionMm = (partMaxY - ceilingWorldY) * 1000;
+            pushDiagnostic({
+              id: `bay-clearance-${part.id}`,
+              severity: "error",
+              code: "bay-clearance-violation",
+              partId: part.id,
+              relatedPartId: "foundation-top-plate",
+              subsystem: "structural",
+              title: "Under-plate bay clearance violation",
+              message: `${part.name} intrudes ${intrusionMm.toFixed(1)} mm into the top-plate ${hitsRibXZ ? "stiffener ribs" : "underside"}.`,
+              reason:
+                "Lower-deck component height exceeds available clearance beneath foundation-top-plate.",
+              conditionEvaluated:
+                "Compared lower-deck part top elevation against top-plate underside minus stiffener rib height.",
+              correctiveAction:
+                "Move component to the upper top plate, choose a lower-profile part, or increase standoff gap.",
+            });
+          }
+        }
       }
 
       if (!isAnchoredToFoundation(part.id) && part.type !== "Motor") {

@@ -39,7 +39,7 @@ export const xt60AdapterSpecs: HardwareComponentSpecs = {
     category: "connectivity",
     description:
       "Passive high-current power connector adapter bridging XT60 leads to screw terminals.",
-    partType: "Structural Block",
+    partType: "Communication Module",
     dimensions: { length: 0.036, height: 0.016, width: 0.022 },
     massKg: 0.018,
     color: "#f59e0b",

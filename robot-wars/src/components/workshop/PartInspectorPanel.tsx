@@ -18,6 +18,7 @@ import {
   evaluateMotorWheelCompatibility,
 } from "../../features/robot-builder/logic/mechanicalCompatibility";
 import {
+  getMountableParentParts,
   hasAttachmentCycle,
   resolvePartMountingInterfaces,
 } from "../../features/robot-builder/logic/mountingInterfaces";
@@ -245,20 +246,19 @@ export default function PartInspectorPanel({
     ? parts.find((p) => p.id === (activeConnection.parentId ?? activeConnection.sourceId))
     : undefined;
 
-  const validAttachParents = useMemo(
-    () =>
-      parts.filter(
-        (candidate) =>
-          candidate.id !== part.id &&
-          candidate.type !== "Wheel" &&
-          !hasAttachmentCycle(
-            connections.filter((c) => (c.childId ?? c.targetId) !== part.id),
-            candidate.id,
-            part.id
-          )
-      ),
-    [parts, connections, part.id]
-  );
+  const validAttachParents = useMemo(() => {
+    const cycleSafe = (candidate: RobotPart) =>
+      candidate.id !== part.id &&
+      candidate.type !== "Wheel" &&
+      !hasAttachmentCycle(
+        connections.filter((c) => (c.childId ?? c.targetId) !== part.id),
+        candidate.id,
+        part.id
+      );
+    const structural = getMountableParentParts(parts).filter(cycleSafe);
+    if (structural.length > 0) return structural;
+    return parts.filter(cycleSafe);
+  }, [parts, connections, part.id]);
 
   const [targetParentId, setTargetParentId] = useState<string>(
     currentParent?.id ?? validAttachParents[0]?.id ?? "foundation-chassis"
@@ -903,6 +903,13 @@ export default function PartInspectorPanel({
                 : "Unattached (Free)"}
             </span>
           </div>
+          {!currentParent && validAttachParents.length > 0 && part.type !== "Wheel" && (
+            <div className="workshop-compat-check-row warning" role="status">
+              <span>
+                Detached — select a structural parent below to re-attach {part.name}.
+              </span>
+            </div>
+          )}
           {validAttachParents.length > 0 && part.type !== "Wheel" && (
             <>
               <label className="sim-select-field">

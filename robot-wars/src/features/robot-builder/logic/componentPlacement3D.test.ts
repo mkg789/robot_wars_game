@@ -21,9 +21,11 @@ import {
   getPresetCameraFocusFrame,
   shouldAllowPartGizmo,
 } from "./viewportFocus";
+import { validateRobotAssembly } from "./assemblyValidation";
 import {
   DEFAULT_TOP_PLATE_THICKNESS_M,
   TOP_PLATE_STANDOFF_GAP_M,
+  getFoundationGeometryDescriptor,
   getFoundationTopSurfaceWorldY,
   getPartBoxExtents,
 } from "./geometryAdapters";
@@ -1225,5 +1227,252 @@ describe("Reusable 3D Component Placement & Camera Presets", () => {
       state.foundation!.width * 0.5 + motorHalfLengthX,
       4
     );
+  });
+
+  it("Phase B: enforces bracket-face and inline-harness mountCategory rules and detaches children on parent delete", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.confirmFoundation();
+
+    const switchId = store.installHardwareComponent("elec-power-switch")!;
+    const fuseId = store.installHardwareComponent("elec-inline-fuse-20a")!;
+    let state = useRobotStore.getState();
+    const powerSwitch = state.parts.find((p) => p.id === switchId)!;
+    const inlineFuse = state.parts.find((p) => p.id === fuseId)!;
+    expect(powerSwitch.type).toBe("Power Module");
+    expect(inlineFuse.type).toBe("Power Module");
+
+    const switchProfile = resolveComponentPlacementProfile(
+      powerSwitch,
+      state.connections
+    );
+    expect(switchProfile.compatibleSurfaceIds).toContain("surface-left");
+    expect(switchProfile.restrictedSurfaceIds).toContain("surface-top");
+
+    // Default bracket-face mount attaches to perimeter rail wall facing outward
+    const swConn = state.connections.find((c) => c.childId === switchId)!;
+    expect(swConn.parentMountPointId).toBe("foundation-left-rail");
+    // Top-deck placement warns but does NOT hard-block
+    const topDeckY = getFoundationTopSurfaceWorldY(state.foundation!, state.parts);
+    const swDeckPart = {
+      ...powerSwitch,
+      position: [0, topDeckY + powerSwitch.size[1] * 0.5, 0] as [number, number, number],
+      rotation: [0, 0, 0] as [number, number, number],
+    };
+    const swDeckEval = evaluateLiveComponentPlacement({
+      part: swDeckPart,
+      parts: state.parts.map((p) => (p.id === switchId ? swDeckPart : p)),
+      connections: state.connections,
+      foundation: state.foundation,
+      activeSurfaceId: "surface-top",
+    });
+    expect(swDeckEval.status).toBe("warning");
+    expect(swDeckEval.hardBlocked).toBe(false);
+
+    // Inline-harness relaxes deck-only restriction
+    const fuseProfile = resolveComponentPlacementProfile(
+      inlineFuse,
+      state.connections
+    );
+    expect(fuseProfile.restrictedSurfaceIds).toEqual([]);
+
+    // Deleting a structural bracket detaches (does NOT delete) child electronics
+    const bracketId = store.addStructuralPart("l-bracket")!;
+    const childDriverId = store.installHardwareComponent("elec-l298n-hbridge", {
+      parentId: bracketId,
+    })!;
+    expect(
+      useRobotStore.getState().parts.find((p) => p.id === childDriverId)?.type
+    ).toBe("Motor Driver");
+    expect(
+      useRobotStore.getState().parts.find((p) => p.id === childDriverId)
+        ?.motorDriverCatalogueId
+    ).toBe("elec-l298n-hbridge");
+
+    store.deletePartById(bracketId);
+    state = useRobotStore.getState();
+    expect(state.parts.some((p) => p.id === bracketId)).toBe(false);
+    const detachedDriver = state.parts.find((p) => p.id === childDriverId);
+    expect(detachedDriver).toBeDefined();
+    expect(detachedDriver?.parentAttachmentId).toBeUndefined();
+  });
+
+  it("Phase C: enforces proportional overhang warning vs >50% CoG error on 0.25x0.20 m deck with exemptions", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.updateFoundationDimensions({
+      length: 0.25,
+      width: 0.2,
+      height: 0.08,
+    });
+    store.confirmFoundation();
+
+    const driverId = store.installHardwareComponent("elec-l298n-hbridge")!;
+    const switchId = store.installHardwareComponent("elec-power-switch")!;
+    const bumperId = store.addStructuralPart("front-bumper")!;
+    const state = useRobotStore.getState();
+    const foundation = state.foundation!;
+    const topDeckY = getFoundationTopSurfaceWorldY(foundation, state.parts);
+    const descriptor = getFoundationGeometryDescriptor(foundation, state.parts);
+    const plateHalfL = descriptor.topPlateSize[0] * 0.5;
+
+    const driver = state.parts.find((p) => p.id === driverId)!;
+    // Partial overhang (~25% past edge, CoG still inside deck) => warning only
+    const partialDriver = {
+      ...driver,
+      position: [
+        plateHalfL - driver.size[0] * 0.25,
+        topDeckY + driver.size[1] * 0.5,
+        0,
+      ] as [number, number, number],
+      rotation: [0, 0, 0] as [number, number, number],
+    };
+    const partialParts = state.parts.map((p) =>
+      p.id === driverId ? partialDriver : p
+    );
+    const partialEval = evaluateLiveComponentPlacement({
+      part: partialDriver,
+      parts: partialParts,
+      connections: state.connections,
+      foundation,
+      activeSurfaceId: "surface-top",
+    });
+    expect(partialEval.status).toBe("warning");
+    expect(partialEval.hardBlocked).toBe(false);
+    const partialReport = validateRobotAssembly({
+      foundation,
+      parts: partialParts,
+      connections: state.connections,
+      drivetrain: state.drivetrain,
+    });
+    const partialDiag = partialReport.diagnostics.find(
+      (d) => d.code === "outside-foundation-bounds" && d.partId === driverId
+    );
+    expect(partialDiag?.severity).toBe("warning");
+
+    // >50% CoG overhang past deck edge => error (hardBlocked stays false during drag)
+    const unsupportedDriver = {
+      ...driver,
+      position: [
+        plateHalfL + driver.size[0] * 0.25,
+        topDeckY + driver.size[1] * 0.5,
+        0,
+      ] as [number, number, number],
+      rotation: [0, 0, 0] as [number, number, number],
+    };
+    const unsupportedParts = state.parts.map((p) =>
+      p.id === driverId ? unsupportedDriver : p
+    );
+    const unsupportedEval = evaluateLiveComponentPlacement({
+      part: unsupportedDriver,
+      parts: unsupportedParts,
+      connections: state.connections,
+      foundation,
+      activeSurfaceId: "surface-top",
+    });
+    expect(unsupportedEval.status).toBe("error");
+    expect(unsupportedEval.hardBlocked).toBe(false);
+    const unsupportedReport = validateRobotAssembly({
+      foundation,
+      parts: unsupportedParts,
+      connections: state.connections,
+      drivetrain: state.drivetrain,
+    });
+    const unsupportedDiag = unsupportedReport.diagnostics.find(
+      (d) => d.code === "outside-foundation-bounds" && d.partId === driverId
+    );
+    expect(unsupportedDiag?.severity).toBe("error");
+
+    // Exempt: front bumper and bracket-face side-wall switch do NOT trigger outside-foundation-bounds
+    const bumper = state.parts.find((p) => p.id === bumperId)!;
+    const sw = state.parts.find((p) => p.id === switchId)!;
+    const movedBumper = {
+      ...bumper,
+      position: [plateHalfL + 0.12, topDeckY, 0] as [number, number, number],
+    };
+    const movedSwitch = {
+      ...sw,
+      position: [0, foundation.height * 0.5, foundation.width * 0.5 + 0.03] as [
+        number,
+        number,
+        number,
+      ],
+    };
+    const exemptReport = validateRobotAssembly({
+      foundation,
+      parts: state.parts.map((p) =>
+        p.id === bumperId ? movedBumper : p.id === switchId ? movedSwitch : p
+      ),
+      connections: state.connections,
+      drivetrain: state.drivetrain,
+    });
+    expect(
+      exemptReport.diagnostics.some(
+        (d) =>
+          d.code === "outside-foundation-bounds" &&
+          (d.partId === bumperId || d.partId === switchId)
+      )
+    ).toBe(false);
+  });
+
+  it("Phase C: flags lower-deck tall component violating under-plate bay clearance beneath stiffener ribs", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.updateFoundationDimensions({
+      length: 0.25,
+      width: 0.2,
+      height: 0.08,
+    });
+    store.confirmFoundation();
+
+    const state = useRobotStore.getState();
+    const foundation = state.foundation!;
+    const chassis = state.parts.find((p) => p.id === "foundation-chassis")!;
+    const descriptor = getFoundationGeometryDescriptor(foundation, state.parts);
+    const chassisTopY = chassis.position[1] + foundation.height * 0.5;
+    // Choose a part height that clears the underside gap slightly less than rib clearance
+    // so it specifically hits the stiffener ribs ceiling.
+    const ribClearance =
+      TOP_PLATE_STANDOFF_GAP_M - descriptor.topPlateRibHeightM;
+    const tallHeight = ribClearance + 0.003;
+    const tallPart = {
+      id: "tall-lower-bay-part",
+      name: "Tall Lower Bay Module",
+      type: "Structural Block" as const,
+      position: [
+        0,
+        chassisTopY + tallHeight * 0.5,
+        descriptor.topPlateRibZOffset,
+      ] as [number, number, number],
+      rotation: [0, 0, 0] as [number, number, number],
+      size: [0.04, tallHeight, 0.03] as [number, number, number],
+      color: "#334155",
+      mass: 0.1,
+      parentAttachmentId: "foundation-chassis",
+    };
+    const nextParts = [...state.parts, tallPart];
+    const report = validateRobotAssembly({
+      foundation,
+      parts: nextParts,
+      connections: state.connections,
+      drivetrain: state.drivetrain,
+    });
+    const bayDiag = report.diagnostics.find(
+      (d) => d.code === "bay-clearance-violation" && d.partId === tallPart.id
+    );
+    expect(bayDiag).toBeDefined();
+    expect(bayDiag?.severity).toBe("error");
+    expect(bayDiag?.message).toContain("stiffener ribs");
+
+    const liveEval = evaluateLiveComponentPlacement({
+      part: tallPart,
+      parts: nextParts,
+      connections: state.connections,
+      foundation,
+      activeSurfaceId: "surface-top",
+    });
+    expect(liveEval.status).toBe("error");
+    expect(liveEval.hardBlocked).toBe(true);
+    expect(liveEval.issues.some((i) => i.includes("stiffener ribs"))).toBe(true);
   });
 });

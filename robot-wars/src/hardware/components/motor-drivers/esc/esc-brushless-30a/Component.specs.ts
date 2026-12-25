@@ -65,7 +65,7 @@ export const escBrushless30aSpecs: HardwareComponentSpecs = {
     category: "motor-control",
     description:
       "2S–4S (6.0–16.8V) 3-phase brushless ESC (30A continuous, 40A peak) with integrated 5V 2A BEC.",
-    partType: "Structural Block",
+    partType: "Motor Driver",
     dimensions: { length: 0.045, height: 0.01, width: 0.024 },
     massKg: 0.028,
     color: "#0284c7",

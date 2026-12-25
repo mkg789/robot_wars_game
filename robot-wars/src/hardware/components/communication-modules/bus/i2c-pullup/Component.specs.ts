@@ -39,7 +39,7 @@ export const i2cPullupSpecs: HardwareComponentSpecs = {
     category: "connectivity",
     description:
       "Passive 4.7kΩ pull-up / series damping resistor network for shared signal buses.",
-    partType: "Structural Block",
+    partType: "Communication Module",
     dimensions: { length: 0.02, height: 0.005, width: 0.015 },
     massKg: 0.003,
     color: "#0ea5e9",

@@ -9,6 +9,7 @@ import {
 } from "../../hardware";
 import { validateDrivetrain } from "../../features/robot-builder/logic/drivetrain";
 import { validateRobotAssembly } from "../../features/robot-builder/logic/assemblyValidation";
+import { getMountableParentParts } from "../../features/robot-builder/logic/mountingInterfaces";
 import type {
   DrivetrainConfiguration,
   FoundationConfig,
@@ -17,6 +18,7 @@ import type {
 import PartInspectorPanel from "./PartInspectorPanel";
 import { WorkshopCatalogueCard } from "./WorkshopCatalogueCard";
 import { WorkshopLeftPanel } from "./WorkshopLeftPanel";
+import { WorkshopValidationPanel } from "./WorkshopValidationPanel";
 import {
   getModuleSpecStrip,
   handleCatalogueCardDetailsClick,
@@ -271,7 +273,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     const l298nPart: RobotPart = {
       id: "driver-1",
       name: "L298N Dual H-Bridge Motor Driver",
-      type: "Structural Block",
+      type: "Motor Driver",
       electricalCatalogueId: "elec-l298n-hbridge",
       position: [0, 0.1, 0],
       rotation: [0, 0, 0],
@@ -510,5 +512,219 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     expect(filterBySubcategory("servo-controllers")).toEqual([
       "elec-pca9685-servo-ctrl",
     ]);
+  });
+
+  it("getMountableParentParts excludes widened electronic part types while keeping structural parents", () => {
+    const base = {
+      position: [0, 0, 0] as [number, number, number],
+      rotation: [0, 0, 0] as [number, number, number],
+      size: [0.1, 0.05, 0.1] as [number, number, number],
+      color: "#64748b",
+      mass: 0.1,
+    };
+    const parts: RobotPart[] = [
+      { ...base, id: "foundation-chassis", name: "Chassis", type: "Structural Block" },
+      { ...base, id: "plate-1", name: "Deck Plate", type: "Armor Plate" },
+      { ...base, id: "bumper-1", name: "Front Bumper", type: "Front Bumper" },
+      { ...base, id: "bracket-1", name: "L-Bracket", type: "Structural Block" },
+      { ...base, id: "drv-1", name: "L298N", type: "Motor Driver" },
+      { ...base, id: "pwr-1", name: "Buck 5V", type: "Power Module" },
+      { ...base, id: "comm-1", name: "XT60 Adapter", type: "Communication Module" },
+    ];
+    expect(getMountableParentParts(parts).map((p) => p.id)).toEqual([
+      "foundation-chassis",
+      "plate-1",
+      "bumper-1",
+      "bracket-1",
+    ]);
+  });
+
+  it("renders all 4 communication-modules and section pills under Guided Steps controller stage", () => {
+    const foundation: FoundationConfig = {
+      modelId: "standard-rectangular",
+      length: 0.25,
+      width: 0.2,
+      height: 0.08,
+      includeTopPlate: true,
+      includeFrontCover: false,
+      confirmed: true,
+    };
+    const parts: RobotPart[] = [
+      {
+        id: "foundation-chassis",
+        name: "Foundation Chassis",
+        type: "Structural Block",
+        position: [0, 0.04, 0],
+        rotation: [0, 0, 0],
+        size: [0.25, 0.08, 0.2],
+        color: "#334155",
+        mass: 0.5,
+      },
+    ];
+    const drivetrain: DrivetrainConfiguration = {
+      type: "differential-2",
+      left: [null],
+      right: [null],
+      mappingCustomized: false,
+    };
+    const validationReport = validateRobotAssembly({
+      foundation,
+      parts,
+      connections: [],
+      drivetrain,
+    });
+    const drivetrainValidation = validateDrivetrain(
+      drivetrain,
+      parts,
+      [],
+      foundation
+    );
+
+    const panelHtml = renderToStaticMarkup(
+      createElement(WorkshopLeftPanel, {
+        stage: "controller",
+        foundation,
+        parts,
+        connections: [],
+        drivetrain,
+        selectedPart: null,
+        selectedId: null,
+        hiddenPartIdSet: new Set<string>(),
+        childrenByParent: new Map<string, RobotPart[]>(),
+        anchoredRootParts: parts,
+        unattachedRootParts: [],
+        validationReport,
+        drivetrainValidation,
+        selectedStructuralCatalogueId: "structural-rail",
+        selectedBatteryCatalogueId: "standard-lipo",
+        selectedControllerCatalogueId: "arduino-uno",
+        selectedSensorCatalogueId: "ultrasonic-hc-sr04",
+        selectedMotorCatalogueId: null,
+        selectedWheelCatalogueId: null,
+        installedBatteryDefinition: undefined,
+        installedControllerDefinition: undefined,
+        onSetStage: () => {},
+        onResetRightTabToStage: () => {},
+        onSelectHierarchyPart: () => {},
+        onTogglePartVisibility: () => {},
+        onDeletePart: () => {},
+        onSelectFoundationModel: () => {},
+        onConfigureProcedural: () => {},
+        onResetProcedural: () => {},
+        onImportFoundationStl: () => {},
+        onSelectStructuralCatalogueItem: () => {},
+        onAddStructuralPart: () => null,
+        onReplaceStructuralPart: () => {},
+        onDuplicatePart: () => null,
+        onImportStructuralStl: () => null,
+        onSelectBatteryCatalogueItem: () => {},
+        onSelectControllerCatalogueItem: () => {},
+        onSelectSensorCatalogueItem: () => {},
+        onSelectMotorCatalogueItem: () => {},
+        onSelectWheelCatalogueItem: () => {},
+      })
+    );
+
+    expect(panelHtml).toContain('aria-label="Controller step sections"');
+    expect(panelHtml).toContain("Controllers (");
+    expect(panelHtml).toContain("Connectivity &amp; Adapters (4)");
+    expect(panelHtml).toContain("CONNECTIVITY &amp; ADAPTERS (4)");
+    expect(panelHtml).toContain('aria-label="Filter connectivity subcategory"');
+    for (const id of [
+      "elec-xt60-adapter",
+      "elec-passive-pullup",
+      "elec-terminal-block",
+      "elec-jumper-wires",
+    ]) {
+      expect(panelHtml).toContain(`data-component-id="${id}"`);
+    }
+  });
+
+  it("renders power-chain continuity summary and electrical jump button in WorkshopValidationPanel", () => {
+    const foundation: FoundationConfig = {
+      modelId: "standard-rectangular",
+      length: 0.25,
+      width: 0.2,
+      height: 0.08,
+      includeTopPlate: true,
+      includeFrontCover: false,
+      confirmed: true,
+    };
+    const parts: RobotPart[] = [
+      {
+        id: "foundation-chassis",
+        name: "Foundation Chassis",
+        type: "Structural Block",
+        position: [0, 0.04, 0],
+        rotation: [0, 0, 0],
+        size: [0.25, 0.08, 0.2],
+        color: "#334155",
+        mass: 0.5,
+      },
+      {
+        id: "bat-1",
+        name: "2S LiPo",
+        type: "Battery",
+        batteryCatalogueId: "compact-lipo",
+        position: [0, 0.12, 0],
+        rotation: [0, 0, 0],
+        size: [0.09, 0.025, 0.04],
+        color: "#0f172a",
+        mass: 0.15,
+      },
+      {
+        id: "ctrl-1",
+        name: "Arduino Uno",
+        type: "Controller",
+        controllerCatalogueId: "arduino-uno",
+        position: [0, 0.12, 0.05],
+        rotation: [0, 0, 0],
+        size: [0.068, 0.014, 0.053],
+        color: "#0f766e",
+        mass: 0.025,
+      },
+    ];
+    const drivetrain: DrivetrainConfiguration = {
+      type: "differential-2",
+      left: [null],
+      right: [null],
+      mappingCustomized: false,
+    };
+    const validationReport = validateRobotAssembly({
+      foundation,
+      parts,
+      connections: [],
+      drivetrain,
+      electricalConnections: [
+        {
+          id: "conn-1",
+          sourcePartId: "bat-1",
+          sourceInterfaceId: "bat-power-out",
+          targetPartId: "ctrl-1",
+          targetInterfaceId: "mcu-vin-in",
+          connectionType: "power",
+          provenance: { method: "user-supplied" },
+        },
+      ],
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(WorkshopValidationPanel, {
+        validationReport,
+        electricalConnectionCount: 1,
+        lastReplacementWarning: null,
+        onClearReplacementWarning: () => {},
+        onInspectPart: () => {},
+        onFocusElectricalDiagnostic: () => {},
+        onOpenElectricalWorkspace: () => {},
+        onOpenPartInspector: () => {},
+      })
+    );
+
+    expect(html).toContain('data-testid="power-chain-summary"');
+    expect(html).toContain("Power Chain Continuity");
+    expect(html).toContain("active rail");
+    expect(html).toContain("energized");
+    expect(html).toContain("Open Electrical Wiring Workspace");
   });
 });

@@ -831,4 +831,67 @@ describe("Phase 5.1: Electrical Architecture & Component Interfaces", () => {
       )
     ).toBe(true);
   });
+
+  it("Phase D: flags servo-pwm vs DC/brushless motor and non-servo driver vs servo as driver-topology-mismatch", () => {
+    const store = useRobotStore.getState();
+    const pcaId = store.installHardwareComponent("elec-pca9685-servo-ctrl")!;
+    const l298nId = store.installHardwareComponent("elec-l298n-hbridge")!;
+    const dcMotorId = store.installHardwareComponent("elec-dc-motor-actuator")!;
+    const blMotorId = store.installHardwareComponent("elec-brushless-2212")!;
+    const servoId = store.installHardwareComponent("elec-servo-actuator")!;
+
+    const parts = useRobotStore.getState().parts;
+    const pca = resolvePartElectricalSpec(parts.find((p) => p.id === pcaId)!)!;
+    const l298n = resolvePartElectricalSpec(parts.find((p) => p.id === l298nId)!)!;
+    const dcMotor = resolvePartElectricalSpec(parts.find((p) => p.id === dcMotorId)!)!;
+    const blMotor = resolvePartElectricalSpec(parts.find((p) => p.id === blMotorId)!)!;
+    const servo = resolvePartElectricalSpec(parts.find((p) => p.id === servoId)!)!;
+
+    const pcaToDc = evaluateElectricalCompatibility({
+      sourceComponent: pca,
+      sourceInterface: pca.interfaces.find((i) => i.interfaceId === "pca-pwm-out")!,
+      targetComponent: dcMotor,
+      targetInterface: dcMotor.interfaces.find((i) => i.interfaceId === "motor-drive-input")!,
+    });
+    expect(
+      pcaToDc.checks.some(
+        (c) => c.id === "driver-topology-mismatch" && c.status === "error"
+      )
+    ).toBe(true);
+
+    const pcaToBl = evaluateElectricalCompatibility({
+      sourceComponent: pca,
+      sourceInterface: pca.interfaces.find((i) => i.interfaceId === "pca-pwm-out")!,
+      targetComponent: blMotor,
+      targetInterface: blMotor.interfaces.find((i) => i.interfaceId === "bl-motor-drive-input")!,
+    });
+    expect(
+      pcaToBl.checks.some(
+        (c) => c.id === "driver-topology-mismatch" && c.status === "error"
+      )
+    ).toBe(true);
+
+    const l298nToServo = evaluateElectricalCompatibility({
+      sourceComponent: l298n,
+      sourceInterface: l298n.interfaces.find((i) => i.interfaceId === "l298n-motor-out")!,
+      targetComponent: servo,
+      targetInterface: servo.interfaces.find((i) => i.interfaceId === "servo-pwr-in")!,
+    });
+    expect(
+      l298nToServo.checks.some(
+        (c) => c.id === "driver-topology-mismatch" && c.status === "error"
+      )
+    ).toBe(true);
+
+    // Valid servo-PWM pairing passes with zero driver-topology-mismatch
+    const pcaToServo = evaluateElectricalCompatibility({
+      sourceComponent: pca,
+      sourceInterface: pca.interfaces.find((i) => i.interfaceId === "pca-pwm-out")!,
+      targetComponent: servo,
+      targetInterface: servo.interfaces.find((i) => i.interfaceId === "servo-pwm-in")!,
+    });
+    expect(
+      pcaToServo.checks.some((c) => c.id === "driver-topology-mismatch")
+    ).toBe(false);
+  });
 });

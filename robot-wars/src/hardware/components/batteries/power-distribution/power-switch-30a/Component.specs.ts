@@ -38,7 +38,7 @@ export const powerSwitch30aSpecs: HardwareComponentSpecs = {
     name: "Main Power SPST Switch (30A)",
     category: "power",
     description: "Inline mechanical disconnect switch on positive power feed.",
-    partType: "Structural Block",
+    partType: "Power Module",
     dimensions: { length: 0.032, height: 0.028, width: 0.018 },
     massKg: 0.025,
     color: "#ef4444",

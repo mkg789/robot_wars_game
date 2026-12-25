@@ -39,7 +39,7 @@ export const terminalBlockSpecs: HardwareComponentSpecs = {
     category: "connectivity",
     description:
       "4-position common ground or power bus distribution block (up to 48V / 20A).",
-    partType: "Structural Block",
+    partType: "Communication Module",
     dimensions: { length: 0.048, height: 0.016, width: 0.022 },
     massKg: 0.024,
     color: "#475569",

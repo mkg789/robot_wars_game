@@ -368,6 +368,13 @@ export function WorkshopStageRightPanel({
     return Boolean(mod?.specs.motorDriverProfile);
   });
 
+  const installedConnectivityModules = parts.filter((part) => {
+    const mod = hardwareRegistry.resolveForPart(part);
+    return Boolean(
+      mod?.specs.connectivityProfile || part.type === "Communication Module"
+    );
+  });
+
   const installedSupportModules = parts.filter((part) => {
     const mod = hardwareRegistry.resolveForPart(part);
     return Boolean(
@@ -1251,6 +1258,14 @@ export function WorkshopStageRightPanel({
         >
           Remove Controller
         </button>
+        {installedConnectivityModules.length > 0 && (
+          <>
+            <div className="section-label">
+              CONNECTIVITY &amp; ADAPTERS ({installedConnectivityModules.length})
+            </div>
+            {renderInstalledAccessoryRows(installedConnectivityModules)}
+          </>
+        )}
         <button
           className="primary-button foundation-confirm"
           onClick={() => onSetStage("motors")}

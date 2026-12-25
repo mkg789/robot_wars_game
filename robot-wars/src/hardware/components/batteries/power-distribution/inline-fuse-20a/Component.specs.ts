@@ -40,7 +40,7 @@ export const inlineFuse20aSpecs: HardwareComponentSpecs = {
     name: "Inline Blade Fuse Holder (20A)",
     category: "power",
     description: "Inline overcurrent safety fuse for main drive battery branch.",
-    partType: "Structural Block",
+    partType: "Power Module",
     dimensions: { length: 0.04, height: 0.022, width: 0.014 },
     massKg: 0.02,
     color: "#eab308",
