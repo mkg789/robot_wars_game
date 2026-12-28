@@ -1,4 +1,12 @@
 export {
+  evaluateMultirotorPhysics,
+  type DroneDiagnosticCandidate,
+  type DroneDiagnosticCode,
+  type DroneFlightClass,
+  type DroneRotorSlotReport,
+  type MultirotorPhysicsProfile,
+} from "./logic/dronePhysics";
+export {
   validateRobotAssembly,
   type AssemblyDiagnostic,
   type AssemblyDiagnosticCode,

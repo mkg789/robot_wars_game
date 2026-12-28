@@ -11,6 +11,7 @@ import type {
   AssemblyMassResolution,
   AssemblyValidationReport,
   DrivetrainValidation,
+  MultirotorPhysicsProfile,
   PoweredWheelAssembly,
   RobotInertiaProfile,
   RobotPerformanceProfile,
@@ -33,6 +34,7 @@ export interface WholeRobotEngineeringContext {
   readonly assemblyReport: AssemblyValidationReport;
   readonly electricalReport: ElectricalValidationReport;
   readonly powerAnalysis: ElectricalPowerPathAnalysis | null;
+  readonly droneProfile?: MultirotorPhysicsProfile;
   readonly massResolution: AssemblyMassResolution;
   readonly stabilityProfile: RobotStabilityProfile;
   readonly performanceProfile: RobotPerformanceProfile;

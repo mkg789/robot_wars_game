@@ -7,6 +7,14 @@ import {
   hardwareRegistry,
   type RemoteComponentMetadata,
 } from "../../hardware";
+import {
+  createDefaultProceduralFoundationConfig,
+  generateProceduralFoundationAssembly,
+} from "../../features/robot-builder/logic/proceduralFoundation";
+import {
+  computeQuadXMotorLayout,
+  resolveMultirotorFrameConfig,
+} from "../../features/robot-builder/logic/multirotorFrame";
 import { validateDrivetrain } from "../../features/robot-builder/logic/drivetrain";
 import { validateRobotAssembly } from "../../features/robot-builder/logic/assemblyValidation";
 import { getMountableParentParts } from "../../features/robot-builder/logic/mountingInterfaces";
@@ -729,5 +737,94 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     expect(html).toContain("active rail");
     expect(html).toContain("energized");
     expect(html).toContain("Open Electrical Wiring Workspace");
+  });
+
+  it("renders drone-readiness-summary metrics on multirotor builds in WorkshopValidationPanel", () => {
+    const proc = createDefaultProceduralFoundationConfig("quad-x");
+    const foundation: FoundationConfig = {
+      modelId: "standard-rectangular",
+      archetype: "multirotor",
+      length: proc.length,
+      width: proc.width,
+      height: proc.height,
+      includeTopPlate: false,
+      includeFrontCover: false,
+      confirmed: true,
+      mode: "procedural",
+      procedural: proc,
+    };
+    const assembly = generateProceduralFoundationAssembly(foundation);
+    const slots = computeQuadXMotorLayout(resolveMultirotorFrameConfig(foundation));
+    const parts: RobotPart[] = [
+      assembly.rootPart,
+      ...assembly.memberParts,
+      ...slots.flatMap((slot) => [
+        {
+          id: `m-${slot.id}`,
+          name: `2212 ${slot.id}`,
+          type: "Motor" as const,
+          motorCatalogueId: "brushless-2212-outrunner" as const,
+          position: [slot.tipX, 0.08, slot.tipZ] as [number, number, number],
+          rotation: [0, 0, Math.PI / 2] as [number, number, number],
+          size: [0.03, 0.028, 0.028] as [number, number, number],
+          color: "#d97706",
+          mass: 0.055,
+          parentAttachmentId: "foundation-chassis",
+        },
+        {
+          id: `p-${slot.id}`,
+          name: `1045 ${slot.id}`,
+          type: "Wheel" as const,
+          wheelCatalogueId: slot.spinDirection === "cw" ? "prop-1045-cw" : "prop-1045-ccw",
+          position: [slot.tipX, 0.104, slot.tipZ] as [number, number, number],
+          rotation: [0, 0, 0] as [number, number, number],
+          size: [0.254, 0.012, 0.254] as [number, number, number],
+          color: "#1e293b",
+          mass: 0.0115,
+          parentAttachmentId: `m-${slot.id}`,
+        },
+      ]),
+      {
+        id: "bat-q",
+        name: "3S LiPo",
+        type: "Battery",
+        batteryCatalogueId: "standard-lipo",
+        position: [0, 0.064, 0],
+        rotation: [0, 0, 0],
+        size: [0.105, 0.024, 0.034],
+        color: "#b45309",
+        mass: 0.175,
+        parentAttachmentId: "foundation-chassis",
+      },
+    ];
+    const validationReport = validateRobotAssembly({
+      foundation,
+      parts,
+      connections: [...assembly.memberConnections],
+      drivetrain: { type: "differential-4", left: [null, null], right: [null, null], mappingCustomized: false },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(WorkshopValidationPanel, {
+        validationReport,
+        electricalConnectionCount: 0,
+        lastReplacementWarning: null,
+        onClearReplacementWarning: () => {},
+        onInspectPart: () => {},
+        onFocusElectricalDiagnostic: () => {},
+        onOpenElectricalWorkspace: () => {},
+        onOpenPartInspector: () => {},
+      })
+    );
+
+    expect(html).toContain('data-testid="drone-readiness-summary"');
+    expect(html).toContain("DRONE FLIGHT READINESS");
+    expect(html).toContain("AUW:");
+    expect(html).toContain("TWR:");
+    expect(html).toContain("Hover Thr:");
+    expect(html).toContain("Est. Hover:");
+    expect(html).toContain("CoM–CoT Offset:");
+    expect(html).toContain("Props OK (2 CW / 2 CCW)");
+    expect(html).toContain("BEC OK");
   });
 });

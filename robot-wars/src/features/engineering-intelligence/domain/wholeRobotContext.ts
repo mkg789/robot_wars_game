@@ -165,6 +165,7 @@ export function buildWholeRobotEngineeringContext(
     assemblyReport,
     electricalReport,
     powerAnalysis: electricalReport.powerAnalysis ?? null,
+    ...(assemblyReport.droneProfile ? { droneProfile: assemblyReport.droneProfile } : {}),
     massResolution,
     stabilityProfile,
     performanceProfile,

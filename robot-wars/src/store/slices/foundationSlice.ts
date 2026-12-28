@@ -53,7 +53,7 @@ import {
 
 const SOLID_TOP_ARCHITECTURES = new Set<
   ProceduralFoundationConfig["architecture"]
->(["flat-plate", "sheet-metal-tray", "hybrid"]);
+>(["flat-plate", "sheet-metal-tray", "hybrid", "quad-x"]);
 
 function clampProceduralMemberHeights(
   proc: ProceduralFoundationConfig,

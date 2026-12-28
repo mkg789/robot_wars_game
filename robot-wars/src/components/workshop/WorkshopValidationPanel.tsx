@@ -69,6 +69,69 @@ export function WorkshopValidationPanel({
         </div>
       )}
 
+      {validationReport.droneProfile && (() => {
+        const dp = validationReport.droneProfile;
+        const flightTimeText = dp.flightTime
+          ? `${dp.flightTime.minMinutes.toFixed(1)}–${dp.flightTime.maxMinutes.toFixed(1)} min`
+          : "N/A";
+        const parityBadge =
+          dp.parity.status === "ok"
+            ? "Props OK (2 CW / 2 CCW)"
+            : dp.parity.status === "mismatch"
+              ? "Prop Parity Error"
+              : `Props ${dp.propulsion.rotorCountWithProps}/4`;
+        const becBadge = dp.electrical.becContentionDetected
+          ? "BEC Contention"
+          : "BEC OK";
+        return (
+          <div
+            className="workshop-mount-target"
+            data-testid="drone-readiness-summary"
+            style={{
+              marginTop: 8,
+              padding: "8px 10px",
+              borderRadius: 6,
+              background: "rgba(15, 23, 42, 0.55)",
+              border: "1px solid rgba(56, 189, 248, 0.35)",
+              fontSize: 11,
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong>DRONE FLIGHT READINESS</strong>
+              <span style={{ opacity: 0.85, textTransform: "uppercase", fontSize: 10 }}>
+                {dp.propulsion.flightClass}
+              </span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 8px" }}>
+              <span>AUW: <strong>{(dp.mass.totalAuwKg * 1000).toFixed(0)} g</strong></span>
+              <span>TWR: <strong>{dp.propulsion.thrustToWeightRatio.toFixed(2)}:1</strong></span>
+              <span>Hover Thr: <strong>{dp.propulsion.estimatedHoverThrottlePct.toFixed(0)}%</strong></span>
+              <span>Est. Hover: <strong>{flightTimeText}</strong></span>
+              <span style={{ gridColumn: "1 / -1" }}>
+                CoM–CoT Offset: <strong>{(dp.comCotOffset.horizontalM * 1000).toFixed(1)} mm</strong> ({dp.comCotOffset.pctOfWheelbase.toFixed(1)}%)
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+              <span
+                className={`workshop-chip ${dp.parity.status === "ok" ? "active" : ""}`}
+                style={{ fontSize: 10, padding: "1px 6px", cursor: "default" }}
+              >
+                {parityBadge}
+              </span>
+              <span
+                className={`workshop-chip ${dp.electrical.becContentionDetected ? "" : "active"}`}
+                style={{ fontSize: 10, padding: "1px 6px", cursor: "default" }}
+              >
+                {becBadge}
+              </span>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="workshop-subsystems-grid">
         {validationReport.subsystems.map((sub) => (
           <div

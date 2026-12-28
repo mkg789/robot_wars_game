@@ -22,6 +22,7 @@ import {
   getSensorCatalogue,
   hardwareRegistry,
 } from "../hardware";
+import { isMultirotorFoundation } from "../features/robot-builder/logic/multirotorFrame";
 import { generateMotorMountZones } from "../features/robot-builder/logic/mountingZones";
 import { getBatteryMountingTransform } from "../features/robot-builder/logic/batteryMounting";
 import { getControllerMountingTransform } from "../features/robot-builder/logic/controllerMounting";
@@ -174,7 +175,7 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
     config.procedural?.materialId ?? config.materialId
   );
 
-  if (config.includeTopPlate) {
+  if (config.includeTopPlate && !isMultirotorFoundation(config)) {
     const topPlateSize = getFoundationTopPlateSize(config);
     const topPlateRelPos = getFoundationTopPlateRelativePosition(config);
     const section = calculateStructuralSectionProperties({
@@ -235,7 +236,7 @@ function createFoundationOverlayPartsAndConnections(config: FoundationConfig): {
     });
   }
 
-  if (config.includeFrontCover) {
+  if (config.includeFrontCover && !isMultirotorFoundation(config)) {
     const frontCoverSize = getFoundationFrontCoverSize(config);
     const frontCoverRelPos = getFoundationFrontCoverRelativePosition(config);
     const section = calculateStructuralSectionProperties({

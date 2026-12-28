@@ -20,6 +20,11 @@ import {
   type GroundClearanceAnalysis,
 } from "./robotStability";
 import {
+  evaluateMultirotorPhysics,
+  type DroneDiagnosticCode,
+  type MultirotorPhysicsProfile,
+} from "./dronePhysics";
+import {
   computeQuadXMotorLayout,
   isMultirotorFoundation,
   resolveMultirotorFrameConfig,
@@ -79,6 +84,7 @@ export type AssemblyDiagnosticCode =
   | "unsupported-top-plate-corner"
   | "multirotor-arm-asymmetry"
   | "rotor-clearance-violation"
+  | DroneDiagnosticCode
   | "mounting-pattern-invalid"
   | "imported-mesh-invalid"
   | "imported-mesh-open"
@@ -124,6 +130,7 @@ export interface AssemblyValidationReport {
   readonly subsystems: readonly SubsystemHealthSummary[];
   readonly electricalReport?: ElectricalValidationReport;
   readonly groundClearance?: GroundClearanceAnalysis;
+  readonly droneProfile?: MultirotorPhysicsProfile;
   readonly assemblyBounds: {
     readonly minX: number;
     readonly maxX: number;
@@ -1639,6 +1646,34 @@ export function validateRobotAssembly(params: {
     }
   }
 
+  const droneProfile = isMultirotor
+    ? evaluateMultirotorPhysics({
+        foundation,
+        parts,
+        connections,
+        electricalConnections,
+      }) ?? undefined
+    : undefined;
+  if (droneProfile) {
+    for (const dDiag of droneProfile.diagnostics) {
+      pushDiagnostic({
+        id: dDiag.id,
+        severity: dDiag.severity,
+        code: dDiag.code,
+        subsystem: dDiag.subsystem,
+        partId: dDiag.partId,
+        relatedPartId: dDiag.relatedPartId,
+        affectedPartIds: dDiag.affectedPartIds,
+        title: dDiag.title,
+        message: dDiag.message,
+        reason: dDiag.reason,
+        conditionEvaluated: dDiag.conditionEvaluated,
+        correctiveAction: dDiag.correctiveAction,
+        isUnknownAssumption: dDiag.isUnknownAssumption,
+      });
+    }
+  }
+
   const errors = diagnostics.filter((d) => d.severity === "error");
   const warnings = diagnostics.filter((d) => d.severity === "warning");
   const infos = diagnostics.filter((d) => d.severity === "info");
@@ -1717,6 +1752,7 @@ export function validateRobotAssembly(params: {
     subsystems,
     electricalReport,
     groundClearance,
+    ...(droneProfile ? { droneProfile } : {}),
     assemblyBounds: parts.length
       ? { minX, maxX, minY, maxY, minZ, maxZ }
       : { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 },
