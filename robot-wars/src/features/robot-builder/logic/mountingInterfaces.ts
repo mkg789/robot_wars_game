@@ -7,6 +7,10 @@ import {
   resolveActiveDeckSurface,
 } from "./geometryAdapters";
 import { patternToAttachmentInterfaces } from "./mountingPatterns";
+import {
+  getQuadXMountInterfaces,
+  isMultirotorFoundation,
+} from "./multirotorFrame";
 import type { ProvenanceMeta } from "../types/engineering.types";
 import type {
   AttachmentCompatibilityStatus,
@@ -92,8 +96,12 @@ const KNOWN_COMPATIBILITY: Readonly<
     "plate-mount",
     "generic-structural",
   ],
-  "motor-shaft": ["wheel-hub"],
+  "motor-shaft": ["wheel-hub", "prop-shaft"],
   "wheel-hub": ["motor-shaft"],
+  "arm-motor-pad": ["motor-mount", "arm-motor-pad"],
+  "arm-zip-channel": ["arm-zip-channel", "plate-mount", "generic-structural"],
+  "fc-stack": ["fc-stack", "plate-mount", "generic-structural"],
+  "prop-shaft": ["motor-shaft", "prop-shaft"],
   "generic-structural": [
     "foundation-deck",
     "foundation-rail",
@@ -196,6 +204,9 @@ export function evaluateInterfaceCompatibility(
 export function getFoundationMountingInterfaces(
   foundation: FoundationConfig
 ): AttachmentInterface[] {
+  if (isMultirotorFoundation(foundation)) {
+    return getQuadXMountInterfaces(foundation);
+  }
   const halfL = foundation.length * 0.5;
   const halfH = foundation.height * 0.5;
   const halfW = foundation.width * 0.5;
@@ -494,6 +505,20 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
             ? part.engineeringSpec.generalProvenance ?? ESTIMATED_INTERFACE_PROVENANCE
             : UNKNOWN_INTERFACE_PROVENANCE,
       },
+      ...(isAxialFaceMountBrushless
+        ? [
+            {
+              id: "prop-shaft",
+              label: "Propeller Hub Shaft (+X / +Y coaxial)",
+              kind: "prop-shaft" as const,
+              position: [hx + lx * 0.4, 0, 0] as [number, number, number],
+              rotation: [0, 0, 0] as [number, number, number],
+              compatibleWith: ["prop-shaft" as const],
+              compatibilityStatus: "compatible" as const,
+              provenance: ESTIMATED_INTERFACE_PROVENANCE,
+            },
+          ]
+        : []),
     ];
   }
 

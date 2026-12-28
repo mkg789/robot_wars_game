@@ -42,6 +42,8 @@ export const standardLipoSpecs: HardwareComponentSpecs = {
     chemistry: "LiPo",
     voltage: 11.1,
     capacityMah: 2200,
+    // Derived from peakDischargeA 154.0 A / 2.2 Ah = 70C (matches burstDischargeC & pack label).
+    cRating: 70,
     workshopElectrical: {
       nominalVoltageV: 11.1,
       capacityMah: 2200,

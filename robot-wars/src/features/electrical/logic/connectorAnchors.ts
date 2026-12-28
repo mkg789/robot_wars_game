@@ -6,10 +6,13 @@ import type { RobotPart } from "../../robot-builder/types/robot.types";
 export type ConnectorPlugKind =
   | "xt60"
   | "jst-xh"
+  | "jst-sh"
   | "dupont"
   | "jr-3pin"
   | "ferrule"
   | "solder-pad"
+  | "bullet-35"
+  | "rf-ufl"
   | "usb"
   | "bare-lead";
 
@@ -690,6 +693,165 @@ export const MODULE_CONNECTOR_ANCHORS: Readonly<Record<string, ModuleAnchorMap>>
       plugKind: "jr-3pin",
       exitNormal: [-1, 0, 0],
       resolveLocalPosition: staticPos(-0.52, -0.18, -0.08),
+    },
+  },
+
+  // Phase 2 Drone Hardware
+  "brushless-2212-outrunner": {
+    "bl-motor-drive-input": {
+      plugKind: "bullet-35",
+      exitNormal: [-1, 0, 0],
+      resolveLocalPosition: pinPitchPos(
+        [-0.5, -0.12, 0],
+        ["pin-bl-phase-u", "pin-bl-phase-v", "pin-bl-phase-w"],
+        "z",
+        0.18
+      ),
+      pinPitchAxis: "z",
+      pinPitchRatio: 0.18,
+      pinCount: 3,
+    },
+  },
+
+  "fc-f405-stack": {
+    "fc-vbat-in": {
+      plugKind: "jst-sh",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: staticPos(0.42, 0.18, -0.1),
+    },
+    "fc-esc-sh": {
+      plugKind: "jst-sh",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: staticPos(0.42, 0.18, 0.04),
+    },
+    "fc-gnd": {
+      plugKind: "jst-sh",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: staticPos(0.42, 0.18, 0.14),
+    },
+    "fc-bec-5v": {
+      plugKind: "solder-pad",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: staticPos(-0.18, 0.28, -0.34),
+    },
+    "fc-bec-9v": {
+      plugKind: "solder-pad",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: staticPos(-0.08, 0.28, -0.34),
+    },
+    "fc-uart-rx": {
+      plugKind: "solder-pad",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: staticPos(-0.14, 0.28, 0.34),
+    },
+    "fc-gps-i2c": {
+      plugKind: "solder-pad",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: staticPos(0.14, 0.28, 0.34),
+    },
+  },
+
+  "esc-4in1-35a": {
+    "esc4-bat-in": {
+      plugKind: "xt60",
+      exitNormal: [-1, 0, 0],
+      resolveLocalPosition: staticPos(-0.52, 0.12, 0),
+    },
+    "esc4-gnd": {
+      plugKind: "xt60",
+      exitNormal: [-1, 0, 0],
+      resolveLocalPosition: staticPos(-0.52, 0.02, 0.08),
+    },
+    "esc4-sig-in": {
+      plugKind: "jst-sh",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: staticPos(0.44, 0.22, 0),
+    },
+    "esc4-m1-out": {
+      plugKind: "bullet-35",
+      exitNormal: [-1, 0, 0],
+      resolveLocalPosition: pinPitchPos([-0.42, 0.2, 0.36], ["esc4-m1-u", "esc4-m1-v", "esc4-m1-w"], "z", 0.08),
+      pinPitchAxis: "z",
+      pinPitchRatio: 0.08,
+      pinCount: 3,
+    },
+    "esc4-m2-out": {
+      plugKind: "bullet-35",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: pinPitchPos([0.42, 0.2, 0.36], ["esc4-m2-u", "esc4-m2-v", "esc4-m2-w"], "z", 0.08),
+      pinPitchAxis: "z",
+      pinPitchRatio: 0.08,
+      pinCount: 3,
+    },
+    "esc4-m3-out": {
+      plugKind: "bullet-35",
+      exitNormal: [-1, 0, 0],
+      resolveLocalPosition: pinPitchPos([-0.42, 0.2, -0.36], ["esc4-m3-u", "esc4-m3-v", "esc4-m3-w"], "z", 0.08),
+      pinPitchAxis: "z",
+      pinPitchRatio: 0.08,
+      pinCount: 3,
+    },
+    "esc4-m4-out": {
+      plugKind: "bullet-35",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: pinPitchPos([0.42, 0.2, -0.36], ["esc4-m4-u", "esc4-m4-v", "esc4-m4-w"], "z", 0.08),
+      pinPitchAxis: "z",
+      pinPitchRatio: 0.08,
+      pinCount: 3,
+    },
+  },
+
+  "rc-rx-elrs-24g": {
+    "rx-pwr-in": {
+      plugKind: "dupont",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: staticPos(0.5, 0.1, -0.2),
+    },
+    "rx-uart-out": {
+      plugKind: "dupont",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: staticPos(0.5, 0.1, 0.05),
+    },
+    "rx-gnd": {
+      plugKind: "dupont",
+      exitNormal: [1, 0, 0],
+      resolveLocalPosition: staticPos(0.5, 0.1, 0.25),
+    },
+  },
+
+  "baro-bmp280": {
+    "baro-bmp280-pwr-in": {
+      plugKind: "dupont",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: staticPos(-0.28, 0.35, -0.25),
+    },
+    "baro-bmp280-sig-out": {
+      plugKind: "dupont",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: staticPos(0.18, 0.35, -0.25),
+    },
+    "baro-bmp280-gnd": {
+      plugKind: "dupont",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: staticPos(-0.08, 0.35, -0.25),
+    },
+  },
+
+  "gps-m8n-mast": {
+    "gps-pwr-in": {
+      plugKind: "jst-sh",
+      exitNormal: [0, -1, 0],
+      resolveLocalPosition: staticPos(0.1, -0.48, -0.1),
+    },
+    "gps-uart-i2c": {
+      plugKind: "jst-sh",
+      exitNormal: [0, -1, 0],
+      resolveLocalPosition: staticPos(0.1, -0.48, 0.08),
+    },
+    "gps-gnd": {
+      plugKind: "jst-sh",
+      exitNormal: [0, -1, 0],
+      resolveLocalPosition: staticPos(-0.1, -0.48, 0),
     },
   },
 };

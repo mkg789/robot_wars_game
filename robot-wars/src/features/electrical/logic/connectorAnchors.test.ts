@@ -352,4 +352,124 @@ describe("Phase 1 & 2: 3D Connector Anchors, Wire Routing & Color UI", () => {
       expect(resolved.usedFallback).toBe(false);
     }
   });
+
+  it("Drone Phase 2: resolves drone plug anchors and routes center-to-arm wires along the arm centerline below prop sweep", () => {
+    const droneCases = [
+      {
+        id: "m1",
+        type: "Motor" as const,
+        cat: "motorCatalogueId" as const,
+        val: "brushless-2212-outrunner",
+        iface: "bl-motor-drive-input",
+        plug: "bullet-35" as const,
+      },
+      {
+        id: "fc1",
+        type: "Controller" as const,
+        cat: "controllerCatalogueId" as const,
+        val: "fc-f405-stack",
+        iface: "fc-esc-sh",
+        plug: "jst-sh" as const,
+      },
+      {
+        id: "esc4",
+        type: "Motor Driver" as const,
+        cat: "motorDriverCatalogueId" as const,
+        val: "esc-4in1-35a",
+        iface: "esc4-m1-out",
+        plug: "bullet-35" as const,
+      },
+      {
+        id: "esc4-bat",
+        type: "Motor Driver" as const,
+        cat: "motorDriverCatalogueId" as const,
+        val: "esc-4in1-35a",
+        iface: "esc4-bat-in",
+        plug: "xt60" as const,
+      },
+      {
+        id: "esc4-sh",
+        type: "Motor Driver" as const,
+        cat: "motorDriverCatalogueId" as const,
+        val: "esc-4in1-35a",
+        iface: "esc4-sig-in",
+        plug: "jst-sh" as const,
+      },
+      {
+        id: "rx1",
+        type: "Communication Module" as const,
+        cat: "communicationCatalogueId" as const,
+        val: "rc-rx-elrs-24g",
+        iface: "rx-uart-out",
+        plug: "dupont" as const,
+      },
+      {
+        id: "baro1",
+        type: "Sensor" as const,
+        cat: "sensorCatalogueId" as const,
+        val: "baro-bmp280",
+        iface: "baro-bmp280-sig-out",
+        plug: "dupont" as const,
+      },
+      {
+        id: "gps1",
+        type: "Sensor" as const,
+        cat: "sensorCatalogueId" as const,
+        val: "gps-m8n-mast",
+        iface: "gps-uart-i2c",
+        plug: "jst-sh" as const,
+      },
+    ];
+
+    for (const tc of droneCases) {
+      const part = makePart({
+        id: tc.id,
+        name: tc.val,
+        type: tc.type,
+        [tc.cat]: tc.val,
+      });
+      const resolved = resolveWorldConnectorAnchor(part, tc.iface);
+      expect(resolved.usedFallback, `${tc.val}:${tc.iface}`).toBe(false);
+      expect(resolved.plugKind, `${tc.val}:${tc.iface}`).toBe(tc.plug);
+    }
+
+    const armTipX = 0.159;
+    const armTipZ = 0.159;
+    const propSweepFloorY = 0.105;
+    const pts = buildWireControlPoints({
+      start: [0.015, 0.068, 0.015],
+      startNormal: [1, 0, 0],
+      end: [armTipX, 0.072, armTipZ],
+      endNormal: [-1, 0, 0],
+      radiusM: 0.0014,
+      bundleIndex: 0,
+      bundleCount: 1,
+      deckBounds: {
+        deckWorldY: 0.065,
+        halfSpanU: 0.06,
+        halfSpanV: 0.06,
+        centerX: 0,
+        centerZ: 0,
+        includeTopPlate: false,
+        multirotorArmRouting: {
+          armTopWorldY: 0.062,
+          propSweepFloorY,
+          armTips: [
+            { tipX: -armTipX, tipZ: armTipZ },
+            { tipX: armTipX, tipZ: armTipZ },
+            { tipX: -armTipX, tipZ: -armTipZ },
+            { tipX: armTipX, tipZ: -armTipZ },
+          ],
+        },
+      },
+    });
+
+    // Intermediate arm-routed waypoints lie along diagonal X == Z and below prop sweep
+    const armWaypoints = pts.slice(2, -2);
+    expect(armWaypoints.length).toBe(3);
+    for (const [wx, wy, wz] of armWaypoints) {
+      expect(wx).toBeCloseTo(wz, 4);
+      expect(wy).toBeLessThan(propSweepFloorY);
+    }
+  });
 });

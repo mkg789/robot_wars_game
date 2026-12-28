@@ -53,7 +53,10 @@ const CATEGORY_SUBCATEGORY_CHIPS: Readonly<
     { id: "esc", label: "ESC" },
     { id: "servo-controllers", label: "Servo Ctrl" },
   ],
-  controllers: [{ id: "all", label: "All" }],
+  controllers: [
+    { id: "all", label: "All" },
+    { id: "flight-controllers", label: "Flight Controllers" },
+  ],
   motors: [
     { id: "all", label: "All" },
     { id: "drivetrain", label: "Drivetrain" },
@@ -63,6 +66,7 @@ const CATEGORY_SUBCATEGORY_CHIPS: Readonly<
     { id: "all", label: "All" },
     { id: "traction", label: "Traction" },
     { id: "omni", label: "Omni" },
+    { id: "propellers", label: "Propellers" },
   ],
   sensors: [
     { id: "all", label: "All" },
@@ -71,6 +75,7 @@ const CATEGORY_SUBCATEGORY_CHIPS: Readonly<
     { id: "optical", label: "Optical" },
     { id: "encoders", label: "Encoders" },
     { id: "environmental", label: "Environmental" },
+    { id: "navigation", label: "Navigation / GPS" },
   ],
   "communication-modules": [
     { id: "all", label: "All" },
@@ -78,6 +83,7 @@ const CATEGORY_SUBCATEGORY_CHIPS: Readonly<
     { id: "bus", label: "Bus" },
     { id: "harnesses", label: "Harnesses" },
     { id: "prototyping", label: "Prototyping" },
+    { id: "radio", label: "Radio / RX" },
   ],
   "structural-components": [
     { id: "all", label: "All" },

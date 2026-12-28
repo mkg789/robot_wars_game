@@ -22,7 +22,9 @@ import type {
   ImportedEngineeringProperties,
   ImportedFoundationConfig,
   MountingPatternConfig,
+  MultirotorFrameConfig,
   ProceduralFoundationConfig,
+  RobotArchetype,
   StructuralMaterialId,
   StructuralSectionProperties,
 } from "./foundation.types";
@@ -69,6 +71,10 @@ export type AttachmentInterfaceKind =
   | "motor-mount"
   | "motor-shaft"
   | "wheel-hub"
+  | "arm-motor-pad"
+  | "arm-zip-channel"
+  | "fc-stack"
+  | "prop-shaft"
   | "generic-structural"
   | "unknown";
 
@@ -230,6 +236,8 @@ export type FoundationModel = {
 
 export type FoundationConfig = {
   modelId: FoundationModelId;
+  /** High-level vehicle archetype; defaults to "rover" when omitted so existing builds stay unchanged. */
+  archetype?: RobotArchetype;
   length: number;
   width: number;
   height: number;
@@ -243,6 +251,7 @@ export type FoundationConfig = {
   mode?: FoundationWorkflowMode;
   procedural?: ProceduralFoundationConfig;
   imported?: ImportedFoundationConfig;
+  multirotor?: MultirotorFrameConfig;
 };
 
 export type BuildStage =

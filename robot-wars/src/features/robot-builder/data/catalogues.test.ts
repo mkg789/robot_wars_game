@@ -642,8 +642,8 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
   });
 
   describe("controllerCatalogue", () => {
-    it("contains all 5 controllers with canonical BoxGeometry and electrical specs", () => {
-      expect(controllerCatalogue).toHaveLength(5);
+    it("contains all 6 controllers with canonical BoxGeometry and electrical specs", () => {
+      expect(controllerCatalogue).toHaveLength(6);
 
       for (const controller of controllerCatalogue) {
         expect(controller.geometry.shape).toBe("box");

@@ -20,6 +20,11 @@ import {
   type GroundClearanceAnalysis,
 } from "./robotStability";
 import {
+  computeQuadXMotorLayout,
+  isMultirotorFoundation,
+  resolveMultirotorFrameConfig,
+} from "./multirotorFrame";
+import {
   evaluateComponentAttachmentCompatibility,
   evaluateMotorMountCompatibility,
   evaluateMotorWheelCompatibility,
@@ -72,6 +77,8 @@ export type AssemblyDiagnosticCode =
   | "component-overlap"
   | "procedural-foundation-invalid"
   | "unsupported-top-plate-corner"
+  | "multirotor-arm-asymmetry"
+  | "rotor-clearance-violation"
   | "mounting-pattern-invalid"
   | "imported-mesh-invalid"
   | "imported-mesh-open"
@@ -455,7 +462,10 @@ export function validateRobotAssembly(params: {
   const diagnostics: AssemblyDiagnostic[] = [];
   const emittedMotorMountChecks = new Set<string>();
   const partMap = new Map(parts.map((part) => [part.id, part]));
-  const groundClearance = analyzeRobotGroundClearance(parts, foundation);
+  const isMultirotor = isMultirotorFoundation(foundation);
+  const groundClearance = isMultirotor
+    ? undefined
+    : analyzeRobotGroundClearance(parts, foundation);
 
   const pushDiagnostic = (diag: AssemblyDiagnostic) => {
     diagnostics.push(diag);
@@ -518,6 +528,52 @@ export function validateRobotAssembly(params: {
         correctiveAction: "Enable opposing rails, crossmembers, or tray flanges where needed.",
       });
     });
+
+    if (isMultirotor) {
+      const quadCfg = resolveMultirotorFrameConfig(foundation);
+      const slots = computeQuadXMotorLayout(quadCfg);
+      const padParts = ["m1", "m2", "m3", "m4"]
+        .map((id) => partMap.get(`foundation-member-motor-pad-${id}`))
+        .filter((p): p is RobotPart => Boolean(p));
+      if (padParts.length === 4) {
+        const radii = padParts.map((p) => Math.hypot(p.position[0], p.position[2]));
+        const maxDelta = Math.max(...radii) - Math.min(...radii);
+        if (maxDelta > 0.002) {
+          pushDiagnostic({
+            id: "multirotor-arm-asymmetry",
+            severity: "warning",
+            code: "multirotor-arm-asymmetry",
+            partId: "foundation-chassis",
+            subsystem: "foundation",
+            title: "Quad-X arm tips are asymmetric",
+            message: `Motor pad radial spread differs by ${(maxDelta * 1000).toFixed(1)} mm.`,
+            reason: "Asymmetric rotor arms bias hover thrust and require excessive PID trim.",
+            conditionEvaluated: "Compared radial distances from origin across M1-M4 motor pads.",
+            correctiveAction: "Restore symmetric diagonal arm lengths for wheelbaseM.",
+          });
+        }
+      }
+      const adjacentSpacingM =
+        slots.length === 4
+          ? Math.hypot(slots[1].tipX - slots[0].tipX, slots[1].tipZ - slots[0].tipZ)
+          : quadCfg.wheelbaseM / Math.SQRT2;
+      const requiredSpacingM = quadCfg.propClearanceRadiusM * 2 + 0.01;
+      if (adjacentSpacingM < requiredSpacingM) {
+        const gapMm = (adjacentSpacingM - quadCfg.propClearanceRadiusM * 2) * 1000;
+        pushDiagnostic({
+          id: "rotor-clearance-violation",
+          severity: "error",
+          code: "rotor-clearance-violation",
+          partId: "foundation-chassis",
+          subsystem: "foundation",
+          title: "Propeller sweep clearance violation",
+          message: `Adjacent rotor tips have ${gapMm.toFixed(1)} mm gap (needs >= 10 mm for ${(quadCfg.propClearanceRadiusM * 2000).toFixed(0)} mm props).`,
+          reason: "Configured wheelbaseM leaves insufficient clearance between adjacent spinning propellers.",
+          conditionEvaluated: "Compared adjacent Quad-X motor spacing against 2 * propClearanceRadiusM + 10 mm.",
+          correctiveAction: "Increase wheelbaseM or reduce propeller diameter / propClearanceRadiusM.",
+        });
+      }
+    }
 
     const isFramedArch =
       foundation.procedural.architecture === "perimeter-frame" ||
@@ -802,7 +858,7 @@ export function validateRobotAssembly(params: {
       }
     }
 
-    if (part.type === "Wheel") {
+    if (!isMultirotor && part.type === "Wheel") {
       const cyl = getPartCylinderDimensions(part);
       if (!Number.isFinite(cyl.diameter) || cyl.diameter <= 0 || cyl.width <= 0) {
         pushDiagnostic({
@@ -830,7 +886,8 @@ export function validateRobotAssembly(params: {
     maxZ = Math.max(maxZ, aabb.maxZ);
 
     const effectiveFloorY =
-      groundClearance.hasWheelGroundContact &&
+      !isMultirotor &&
+      groundClearance?.hasWheelGroundContact &&
       groundClearance.wheelGroundContactY !== null
         ? Math.min(0, groundClearance.wheelGroundContactY)
         : 0;
@@ -851,12 +908,15 @@ export function validateRobotAssembly(params: {
         subsystem: isFoundationOrChassis ? "foundation" : "structural",
         title: "Below ground clearance",
         message: `${part.name} extends ${(penetrationM * 100).toFixed(1)} cm below ${
-          groundClearance.hasWheelGroundContact
-            ? "wheel ground contact plane"
-            : "ground clearance plane"
+          isMultirotor
+            ? "landing-skid ground plane"
+            : groundClearance?.hasWheelGroundContact
+              ? "wheel ground contact plane"
+              : "ground clearance plane"
         } (Y = ${effectiveFloorY.toFixed(3)} m).`,
-        reason:
-          groundClearance.hasWheelGroundContact
+        reason: isMultirotor
+          ? "Component or frame member lies below the landing-skid ground contact plane."
+          : groundClearance?.hasWheelGroundContact
             ? "Component or chassis underside lies below the lowest supporting wheel tread contact plane."
             : "Component bounding box extends below the floor/ground clearance plane.",
         conditionEvaluated: `Rotated world AABB minY < ground clearance threshold (${groundThresholdY.toFixed(3)} m).`,
@@ -1156,7 +1216,7 @@ export function validateRobotAssembly(params: {
         }
       }
 
-      if (isDrivetrainMotorPart(part)) {
+      if (!isMultirotor && isDrivetrainMotorPart(part)) {
         const hasWheel = connections.some(
           (c) =>
             c.type === "Motor-Wheel" &&
@@ -1180,7 +1240,7 @@ export function validateRobotAssembly(params: {
       }
     }
 
-    if (part.type === "Wheel") {
+    if (!isMultirotor && part.type === "Wheel") {
       const motorConn = connections.find(
         (c) =>
           c.type === "Motor-Wheel" &&

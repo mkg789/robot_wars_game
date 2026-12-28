@@ -20,6 +20,8 @@ export const heavyDutyLipoSpecs: HardwareComponentSpecs = {
     chemistry: "LiPo",
     voltage: 14.8,
     capacityMah: 5000,
+    // Approximate burst C-rating from engineeringSpec.burstDischargeC (no peakDischargeA field defined).
+    cRating: 60,
     workshopElectrical: {
       nominalVoltageV: 14.8,
       capacityMah: 5000,

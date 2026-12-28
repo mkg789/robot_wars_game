@@ -75,7 +75,7 @@ describe("Phase 4.9: Foundation Construction & Custom STL Geometry", () => {
     useRobotStore.getState().startNewBuild();
   });
 
-  it("supports all 6 procedural foundation architectures with identifiable structural members and validation", () => {
+  it("supports all 7 procedural foundation architectures with identifiable structural members and validation", () => {
     expect(PROCEDURAL_ARCHITECTURES.map((a) => a.id)).toEqual([
       "perimeter-frame",
       "t-slot-frame",
@@ -83,6 +83,7 @@ describe("Phase 4.9: Foundation Construction & Custom STL Geometry", () => {
       "flat-plate",
       "sheet-metal-tray",
       "hybrid",
+      "quad-x",
     ]);
 
     for (const arch of PROCEDURAL_ARCHITECTURES) {

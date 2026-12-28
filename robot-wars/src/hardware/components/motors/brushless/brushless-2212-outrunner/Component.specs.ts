@@ -89,6 +89,7 @@ export const brushless2212OutrunnerSpecs: HardwareComponentSpecs = {
   motorProfile: {
     rpm: NO_LOAD_RPM,
     torque: BURST_PEAK_TORQUE_NM,
+    kvRpmPerV: A2212_1000KV_PARAMS.kvRpmPerV,
     mountingFootprint: [0.028, 0.028],
     mechanical: {
       stallTorqueNm: BURST_PEAK_TORQUE_NM,

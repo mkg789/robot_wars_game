@@ -116,11 +116,11 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
     expect(picoByWorkshop?.specs.controllerProfile?.processor).toBe("RP2040");
   });
 
-  it("preserves exact Workshop and Electrical catalogue projection counts across all 63 built-ins", () => {
+  it("preserves exact Workshop and Electrical catalogue projection counts across all 72 built-ins", () => {
     expect(getFoundationModels()).toHaveLength(3);
     expect(getBatteryCatalogue()).toHaveLength(5);
     expect(getPowerModuleCatalogue()).toHaveLength(6);
-    expect(getControllerCatalogue()).toHaveLength(5);
+    expect(getControllerCatalogue()).toHaveLength(6);
     expect(getControllerCatalogue().map((controller) => controller.id)).toContain(
       "rpi-pico"
     );
@@ -130,14 +130,14 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
     expect(getMotorCatalogue()).toHaveLength(4);
     expect(getActuatorCatalogue()).toHaveLength(4);
     expect(getAllMotorsAndActuatorsCatalogue()).toHaveLength(8);
-    expect(getMotorDriverCatalogue()).toHaveLength(6);
+    expect(getMotorDriverCatalogue()).toHaveLength(7);
     expect(getWheelCatalogue()).toHaveLength(4);
-    expect(getSensorCatalogue()).toHaveLength(10);
+    expect(getSensorCatalogue()).toHaveLength(12);
     expect(getSensorCatalogue().map((sensor) => sensor.id)).toContain(
       "elec-vl53l0x-tof"
     );
     expect(getStructuralCatalogue()).toHaveLength(10);
-    expect(getConnectivityCatalogue()).toHaveLength(6);
+    expect(getConnectivityCatalogue()).toHaveLength(7);
     expect(getElectricalCatalogue().length).toBeGreaterThanOrEqual(30);
     expect(getElectricalCatalogueItem("elec-buck-5v")?.id).toBe(
       "elec-buck-5v"
@@ -146,7 +146,7 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
     const groups = getHardwareCategoryGroups();
     expect(groups).toHaveLength(8);
     const totalGrouped = groups.reduce((sum, g) => sum + g.items.length, 0);
-    expect(totalGrouped).toBe(63);
+    expect(totalGrouped).toBe(72);
 
     function AllWorkshopHooksProbe() {
       const actuators = useActuatorCatalogue();
@@ -164,9 +164,9 @@ describe("Modular Hardware Component Architecture & Unified Registry", () => {
     }
     const probeMarkup = renderToStaticMarkup(createElement(AllWorkshopHooksProbe));
     expect(probeMarkup).toContain('data-actuators="4"');
-    expect(probeMarkup).toContain('data-drivers="6"');
+    expect(probeMarkup).toContain('data-drivers="7"');
     expect(probeMarkup).toContain('data-power="6"');
-    expect(probeMarkup).toContain('data-connectivity="6"');
+    expect(probeMarkup).toContain('data-connectivity="7"');
     expect(probeMarkup).toContain('data-groups="8"');
   });
 

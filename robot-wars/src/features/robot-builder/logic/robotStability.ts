@@ -7,6 +7,7 @@
  * Zustand mutations, and viewport lifecycles.
  */
 
+import { isMultirotorFoundation } from "./multirotorFrame";
 import type {
   DrivetrainConfiguration,
   FoundationConfig,
@@ -1182,9 +1183,58 @@ export function compileRobotStabilityProfile(
   const warnings: string[] = [];
 
   // 1. Center of Mass & Ground Clearance
-  const groundClearance = analyzeRobotGroundClearance(parts, foundation);
+  const isMultirotor = isMultirotorFoundation(foundation);
   const groundDatumResult = calculateGroundDatum(parts);
   const com = calculateCenterOfMass(parts, groundDatumResult.groundDatumY);
+  if (isMultirotor) {
+    return {
+      isStaticallyStable: true,
+      stabilityStatus: "unsupported",
+      centerOfMass: com,
+      groundClearance: {
+        groundPlaneY: 0,
+        groundReference: "floor-origin",
+        wheelGroundContactY: null,
+        hasWheelGroundContact: false,
+        lowestChassisPointY: null,
+        lowestRobotPartY: null,
+        chassisGroundClearanceM: null,
+        minPartGroundClearanceM: null,
+        configuredRideHeightM: foundation?.rideHeightM ?? 0,
+        isPenetratingGround: false,
+        groundPenetrationM: 0,
+        status: "no-wheels",
+        warnings: [],
+      },
+      wheelLoadDistribution: {
+        totalMassKg: com.totalMassKg,
+        totalNormalForceN: 0,
+        drivenNormalForceN: 0,
+        drivenMassEquivalentKg: 0,
+        drivenLoadFraction: 0,
+        perWheelLoads: [],
+        validity: "unsupported",
+        assumptions: [
+          "Multirotor archetype skips rover wheel load distribution and ground tipping polygon math.",
+        ],
+        warnings: [],
+      },
+      supportPolygon: {
+        vertices: [],
+        areaM2: 0,
+        centroid: { x: 0, z: 0 },
+        boundingBox: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 },
+        validity: "unsupported",
+        warnings: [],
+      },
+      validity: "unsupported",
+      assumptions: [
+        "Multirotor stability depends on thrust-to-weight ratio (TWR) and CoM-to-rotor centroid alignment rather than rover tipping polygons.",
+      ],
+      warnings: [],
+    };
+  }
+  const groundClearance = analyzeRobotGroundClearance(parts, foundation);
   warnings.push(
     ...groundDatumResult.warnings,
     ...groundClearance.warnings,

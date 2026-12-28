@@ -6,6 +6,7 @@ import { ArduinoUnoComponent } from "../components/controllers/microcontrollers/
 import { Esp32DevkitComponent } from "../components/controllers/microcontrollers/esp32-devkit";
 import { RpiPicoComponent } from "../components/controllers/microcontrollers/rpi-pico";
 import { Stm32NucleoComponent } from "../components/controllers/microcontrollers/stm32-nucleo";
+import { FcF405StackComponent } from "../components/controllers/flight-controllers/fc-f405-stack";
 
 // Sensors
 import { LidarRplidarA1Component } from "../components/sensors/distance/lidar-rplidar-a1";
@@ -13,6 +14,8 @@ import { UltrasonicHcSr04Component } from "../components/sensors/distance/ultras
 import { Vl53l0xTofComponent } from "../components/sensors/distance/vl53l0x-tof";
 import { QuadratureEncoderComponent } from "../components/sensors/encoders/quadrature-encoder";
 import { TempSensorComponent } from "../components/sensors/environmental/temp-sensor";
+import { BaroBmp280Component } from "../components/sensors/environmental/baro-bmp280";
+import { GpsM8nMastComponent } from "../components/sensors/navigation/gps-m8n-mast";
 import { Adxl345AccelComponent } from "../components/sensors/inertial/adxl345-accel";
 import { ImuMpu6050Component } from "../components/sensors/inertial/imu-mpu6050";
 import { L3gd20GyroComponent } from "../components/sensors/inertial/l3gd20-gyro";
@@ -34,6 +37,10 @@ import { SmallOmniComponent } from "../components/wheels/omni/small-omni";
 import { GripComponent } from "../components/wheels/traction/grip";
 import { HeavyDutyComponent } from "../components/wheels/traction/heavy-duty";
 import { StandardRubberComponent } from "../components/wheels/traction/standard-rubber";
+import { Prop1045CwComponent } from "../components/wheels/propellers/prop-1045-cw";
+import { Prop1045CcwComponent } from "../components/wheels/propellers/prop-1045-ccw";
+import { Prop5045CwComponent } from "../components/wheels/propellers/prop-5045-cw";
+import { Prop5045CcwComponent } from "../components/wheels/propellers/prop-5045-ccw";
 
 // Batteries & Power
 import { CompactLipoComponent } from "../components/batteries/lipo/compact-lipo";
@@ -51,6 +58,7 @@ import { LinearReg7805Component } from "../components/batteries/regulators/linea
 // Motor Drivers
 import { EscBrushed30aComponent } from "../components/motor-drivers/esc/esc-brushed-30a";
 import { EscBrushless30aComponent } from "../components/motor-drivers/esc/esc-brushless-30a";
+import { Esc4in135aComponent } from "../components/motor-drivers/esc/esc-4in1-35a";
 import { Bts7960HbridgeComponent } from "../components/motor-drivers/h-bridge/bts7960-hbridge";
 import { L298nHbridgeComponent } from "../components/motor-drivers/h-bridge/l298n-hbridge";
 import { Tb6612DualDcComponent } from "../components/motor-drivers/h-bridge/tb6612-dual-dc";
@@ -63,6 +71,7 @@ import { TerminalBlockComponent } from "../components/communication-modules/bus/
 import { JumperWiresComponent } from "../components/communication-modules/harnesses/jumper-wires";
 import { Breadboard170Component } from "../components/communication-modules/prototyping/breadboard-170";
 import { Breadboard400Component } from "../components/communication-modules/prototyping/breadboard-400";
+import { RcRxElrs24gComponent } from "../components/communication-modules/radio/rc-rx-elrs-24g";
 
 // Structural Components
 import { BoxBeamComponent } from "../components/structural-components/beams/box-beam";
@@ -101,6 +110,7 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   Pca9685ServoCtrlComponent,
   Bts7960HbridgeComponent,
   EscBrushless30aComponent,
+  Esc4in135aComponent,
 
   // Controllers
   ArduinoUnoComponent,
@@ -108,6 +118,7 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   Stm32NucleoComponent,
   RpiPicoComponent,
   ArduinoNanoComponent,
+  FcF405StackComponent,
 
   // Sensors
   UltrasonicHcSr04Component,
@@ -120,6 +131,8 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   IrObstacleComponent,
   QuadratureEncoderComponent,
   TempSensorComponent,
+  BaroBmp280Component,
+  GpsM8nMastComponent,
 
   // Motors & Actuators
   SmallDcComponent,
@@ -136,6 +149,10 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   HeavyDutyComponent,
   GripComponent,
   SmallOmniComponent,
+  Prop1045CwComponent,
+  Prop1045CcwComponent,
+  Prop5045CwComponent,
+  Prop5045CcwComponent,
 
   // Communication Modules
   JumperWiresComponent,
@@ -144,6 +161,7 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   I2cPullupComponent,
   Breadboard170Component,
   Breadboard400Component,
+  RcRxElrs24gComponent,
 
   // Structural Components & Chassis Foundations
   CompactSquareComponent,

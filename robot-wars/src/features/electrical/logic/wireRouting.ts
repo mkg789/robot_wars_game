@@ -151,6 +151,12 @@ export interface WireDeckBounds {
   readonly centerX: number;
   readonly centerZ: number;
   readonly includeTopPlate: boolean;
+  /** Optional multirotor arm-channel routing data keeping leads along arms below prop sweeps. */
+  readonly multirotorArmRouting?: {
+    readonly armTopWorldY: number;
+    readonly propSweepFloorY: number;
+    readonly armTips: ReadonlyArray<{ readonly tipX: number; readonly tipZ: number }>;
+  };
 }
 
 const SIGNAL_CYCLE_COLORS = [
@@ -313,6 +319,73 @@ export function buildWireControlPoints(params: {
     bundleCount > 1 ? (bundleIndex - (bundleCount - 1) * 0.5) * bundleSpacing : 0;
 
   const points: Vector3[] = [p0, p1];
+
+  if (deckBounds?.multirotorArmRouting) {
+    const ar = deckBounds.multirotorArmRouting;
+    const rStart = Math.hypot(p0.x - deckBounds.centerX, p0.z - deckBounds.centerZ);
+    const rEnd = Math.hypot(pEnd.x - deckBounds.centerX, pEnd.z - deckBounds.centerZ);
+    const outerPt = rEnd > rStart ? pEnd : p0;
+    const innerPt = rEnd > rStart ? p0 : pEnd;
+    const outerR = Math.max(rStart, rEnd);
+    const innerR = Math.min(rStart, rEnd);
+    if (outerR >= 0.085 && innerR <= 0.085) {
+      // Pick closest M1-M4 arm vector and tuck waypoints neatly along arm top below prop sweep
+      let bestTip = ar.armTips[0];
+      let bestDist = Infinity;
+      for (const tip of ar.armTips) {
+        const d = Math.hypot(
+          outerPt.x - (deckBounds.centerX + tip.tipX),
+          outerPt.z - (deckBounds.centerZ + tip.tipZ)
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          bestTip = tip;
+        }
+      }
+      if (bestTip) {
+        const tipLen = Math.max(0.05, Math.hypot(bestTip.tipX, bestTip.tipZ));
+        const ux = bestTip.tipX / tipLen;
+        const uz = bestTip.tipZ / tipLen;
+        const px = -uz;
+        const pz = ux;
+        const channelY = Math.min(ar.propSweepFloorY - 0.008, ar.armTopWorldY + 0.004);
+        const wInner = new Vector3(
+          deckBounds.centerX + ux * Math.min(tipLen * 0.25, Math.max(0.032, innerR + 0.015)) + px * bundleOffset,
+          channelY,
+          deckBounds.centerZ + uz * Math.min(tipLen * 0.25, Math.max(0.032, innerR + 0.015)) + pz * bundleOffset
+        );
+        const wMid = new Vector3(
+          deckBounds.centerX + ux * (tipLen * 0.62) + px * bundleOffset,
+          channelY,
+          deckBounds.centerZ + uz * (tipLen * 0.62) + pz * bundleOffset
+        );
+        const wOuter = new Vector3(
+          deckBounds.centerX + ux * Math.min(tipLen * 0.92, outerR * 0.92) + px * bundleOffset,
+          channelY,
+          deckBounds.centerZ + uz * Math.min(tipLen * 0.92, outerR * 0.92) + pz * bundleOffset
+        );
+        if (rEnd >= rStart) {
+          points.push(wInner, wMid, wOuter);
+        } else {
+          points.push(wOuter, wMid, wInner);
+        }
+        points.push(p2, pEnd);
+        return points.map((pt) => [pt.x, pt.y, pt.z] as const);
+      }
+    }
+    // Keep central stack/battery XT60 leads tucked inside the center deck below prop sweeps
+    if (innerR < 0.085 && outerR < 0.085) {
+      const clampedY = Math.min(
+        ar.propSweepFloorY - 0.012,
+        Math.max(p1.y, p2.y) + 0.006
+      );
+      const mid = p1.clone().lerp(p2, 0.5).addScaledVector(sideDir, bundleOffset);
+      mid.y = clampedY;
+      points.push(mid, p2, pEnd);
+      return points.map((pt) => [pt.x, pt.y, pt.z] as const);
+    }
+    void innerPt;
+  }
 
   if (deckBounds) {
     const startAbove = p0.y >= deckBounds.deckWorldY - 0.004;

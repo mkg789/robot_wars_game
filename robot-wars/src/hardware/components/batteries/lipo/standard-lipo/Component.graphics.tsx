@@ -13,7 +13,7 @@ const LABEL = {
   sub: "High rate lithium polymer battery pack",
   capacity: "2200",
   unit: "mAh",
-  cRating: "80C",
+  cRating: "70C",
   cert: "CE RoHS",
 };
 

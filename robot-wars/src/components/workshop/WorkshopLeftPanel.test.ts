@@ -30,7 +30,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
   it("filters modules by name, ID, legacyIds, voltage, protocol, and Library origin", () => {
     const groups = getHardwareCategoryGroups();
     const allModules = groups.flatMap((g) => g.items);
-    expect(allModules).toHaveLength(63);
+    expect(allModules).toHaveLength(72);
 
     const tof = hardwareRegistry.get("elec-vl53l0x-tof")!;
     const l298n = hardwareRegistry.get("elec-l298n-hbridge")!;
@@ -263,7 +263,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     );
 
     expect(panelHtml).toContain("Guided Steps");
-    expect(panelHtml).toContain("All Hardware (63)");
+    expect(panelHtml).toContain("All Hardware (72)");
     expect(panelHtml).toContain("POWER &amp; BATTERY CATALOGUE (11)");
     expect(panelHtml).toContain("DC-DC Buck Converter (5V 3A)");
     expect(panelHtml).toContain("4×AA NiMH Battery Pack (4.8V)");
@@ -374,7 +374,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     expect(inspectorHtml).toContain("View Component Details");
   });
 
-  it("renders all 6 motor driver modules and subcategory chips under the motors step in Guided Steps mode", () => {
+  it("renders all 7 motor driver modules and subcategory chips under the motors step in Guided Steps mode", () => {
     const foundation: FoundationConfig = {
       modelId: "compact-square",
       length: 0.4,
@@ -461,11 +461,11 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     );
 
     expect(panelHtml).toContain('aria-label="Motors step sections"');
-    expect(panelHtml).toContain("All (14)");
+    expect(panelHtml).toContain("All (15)");
     expect(panelHtml).toContain("Motors (8)");
-    expect(panelHtml).toContain("Motor Drivers (6)");
+    expect(panelHtml).toContain("Motor Drivers (7)");
     expect(panelHtml).toContain("MOTORS &amp; ACTUATORS (8)");
-    expect(panelHtml).toContain("MOTOR DRIVERS (6)");
+    expect(panelHtml).toContain("MOTOR DRIVERS (7)");
     expect(panelHtml).toContain('aria-label="Filter motor driver subcategory"');
     expect(panelHtml).toContain(">H-Bridge<");
     expect(panelHtml).toContain(">ESC<");
@@ -508,6 +508,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     expect(filterBySubcategory("esc")).toEqual([
       "elec-esc-brushed-30a",
       "elec-esc-brushless-30a",
+      "esc-4in1-35a",
     ]);
     expect(filterBySubcategory("servo-controllers")).toEqual([
       "elec-pca9685-servo-ctrl",
@@ -627,8 +628,8 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
 
     expect(panelHtml).toContain('aria-label="Controller step sections"');
     expect(panelHtml).toContain("Controllers (");
-    expect(panelHtml).toContain("Connectivity &amp; Adapters (6)");
-    expect(panelHtml).toContain("CONNECTIVITY &amp; ADAPTERS (6)");
+    expect(panelHtml).toContain("Connectivity &amp; Adapters (7)");
+    expect(panelHtml).toContain("CONNECTIVITY &amp; ADAPTERS (7)");
     expect(panelHtml).toContain('aria-label="Filter connectivity subcategory"');
     for (const id of [
       "elec-xt60-adapter",

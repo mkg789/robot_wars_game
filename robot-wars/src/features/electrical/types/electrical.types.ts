@@ -204,6 +204,7 @@ export interface BatteryElectricalDomainSpec {
   readonly maxVoltageV?: number;
   readonly minOperatingVoltageV?: number;
   readonly capacityMah?: number;
+  readonly cRating?: number;
   readonly maxContinuousDischargeA?: number;
   readonly peakDischargeA?: number;
   readonly chemistry?: string;
@@ -220,6 +221,20 @@ export interface MotorElectricalDomainSpec {
   readonly stallCurrentA?: number;
   readonly noLoadCurrentA?: number;
   readonly electricalPowerW?: number;
+  readonly kvRpmPerV?: number;
+  readonly spinDirection?: "cw" | "ccw";
+  readonly propSpec?: {
+    readonly diameterIn: number;
+    readonly pitchIn: number;
+    readonly bladeCount?: number;
+    readonly maxRpm: number;
+    readonly thrustCurve?: readonly {
+      readonly rpm: number;
+      readonly thrustN: number;
+      readonly currentA?: number;
+      readonly torqueNm?: number;
+    }[];
+  };
   readonly reversiblePolarity?: boolean;
   readonly phaseTopology?: "dc-brushed" | "brushless-3phase" | "stepper" | "servo";
 }

@@ -1,6 +1,10 @@
 import { createDefaultMountingPattern } from "./mountingPatterns";
 import { getFoundationMountingInterfaces } from "./mountingInterfaces";
 import {
+  buildQuadXFrameParts,
+  DEFAULT_MULTIROTOR_FRAME_CONFIG,
+} from "./multirotorFrame";
+import {
   resolveActiveDeckSurface,
   resolveFoundationRideHeightM,
 } from "./geometryAdapters";
@@ -93,6 +97,15 @@ export const PROCEDURAL_ARCHITECTURES: readonly ProceduralArchitectureDefinition
       "Combined perimeter rails, internal crossmembers, mounting deck plate, brackets, and structural ribs.",
     defaultDimensions: { length: 0.35, width: 0.28, height: 0.08, thickness: 0.01 },
   },
+  {
+    id: "quad-x",
+    name: "Quad-X Multirotor Frame",
+    shortName: "Quad-X Drone",
+    icon: "✕",
+    description:
+      "Parametric 450-class X-frame with 4 diagonal arms, motor-mount pads, central FC stack plates, nose arrow, and landing skids.",
+    defaultDimensions: { length: 0.36, width: 0.36, height: 0.05, thickness: 0.003 },
+  },
 ];
 
 export const RAIL_PROFILE_LABELS = RAIL_PROFILE_OPTION_LABELS;
@@ -168,6 +181,9 @@ export function createDefaultProceduralFoundationConfig(
         type: architecture === "t-slot-frame" ? "t-slot" : "grid",
       }),
     ],
+    ...(architecture === "quad-x"
+      ? { multirotor: { ...DEFAULT_MULTIROTOR_FRAME_CONFIG } }
+      : {}),
   };
 }
 
@@ -357,6 +373,47 @@ export function generateProceduralFoundationAssembly(
   const material = resolveStructuralMaterial(
     cfg.materialId ?? foundation.materialId
   );
+
+  if (cfg.architecture === "quad-x") {
+    const quad = buildQuadXFrameParts({ foundation, rootY });
+    const rootPart: RobotPart = {
+      id: "foundation-chassis",
+      name: "Quad-X Multirotor Frame",
+      type: "Structural Block",
+      foundationModelId: foundation.modelId,
+      position: [0, rootY, 0],
+      rotation: [0, 0, 0],
+      size: [length, height, width],
+      color: "#1e293b",
+      mass: 0.02,
+      massKg: 0.02,
+      isDatumAnchor: true,
+      geometry: {
+        shape: "box",
+        length,
+        height,
+        width,
+      },
+      engineeringSpec: {
+        category: "structural",
+        role: "chassis-frame",
+        material: {
+          material: material.engineeringMaterialType,
+          densityKgM3: material.densityKgM3,
+          yieldStrengthPa: material.yieldStrengthPa,
+        },
+        generalProvenance: {
+          method: "estimated",
+          basis: `Parametric Quad-X multirotor datum (${length.toFixed(2)} × ${width.toFixed(2)} m)`,
+        },
+      },
+    };
+    return {
+      rootPart,
+      memberParts: quad.memberParts,
+      memberConnections: quad.memberConnections,
+    };
+  }
   const canonicalRailProfile = normalizeStructuralProfileId(cfg.railProfile);
   const wallThicknessM = clampWallThicknessM(cfg.wallThicknessM);
 

@@ -42,6 +42,8 @@ export const compactLipoSpecs: HardwareComponentSpecs = {
     chemistry: "LiPo",
     voltage: 7.4,
     capacityMah: 1000,
+    // Derived from peakDischargeA 70.0 A / 1.0 Ah = 70C (matches burstDischargeC).
+    cRating: 70,
     workshopElectrical: {
       nominalVoltageV: 7.4,
       capacityMah: 1000,

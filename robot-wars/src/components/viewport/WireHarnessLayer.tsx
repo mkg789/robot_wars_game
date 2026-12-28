@@ -12,6 +12,11 @@ import {
 } from "../../features/electrical/logic/wireRouting";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import { resolveActiveDeckSurface } from "../../features/robot-builder/logic/geometryAdapters";
+import {
+  computeQuadXMotorLayout,
+  isMultirotorFoundation,
+  resolveMultirotorFrameConfig,
+} from "../../features/robot-builder/logic/multirotorFrame";
 import type {
   FoundationConfig,
   RobotPart,
@@ -138,6 +143,23 @@ export function WireHarnessLayer({
         centerX: chassis?.position[0] ?? 0,
         centerZ: chassis?.position[2] ?? 0,
         includeTopPlate: Boolean(foundation.includeTopPlate),
+        ...(isMultirotorFoundation(foundation)
+          ? (() => {
+              const qCfg = resolveMultirotorFrameConfig(foundation);
+              const qSlots = computeQuadXMotorLayout(qCfg);
+              const armTopWorldY =
+                (qCfg.includeLandingSkids ? qCfg.landingSkidHeightM : 0) +
+                0.003 +
+                qCfg.armThicknessM;
+              return {
+                multirotorArmRouting: {
+                  armTopWorldY,
+                  propSweepFloorY: armTopWorldY + 0.024,
+                  armTips: qSlots.map((s) => ({ tipX: s.tipX, tipZ: s.tipZ })),
+                },
+              };
+            })()
+          : {}),
       };
     }
 

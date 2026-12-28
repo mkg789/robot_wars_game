@@ -152,6 +152,62 @@ export function ConnectorPlugMesh({
           />
         </mesh>
       )}
+
+      {plugKind === "bullet-35" && (
+        <group>
+          <mesh position={[0, 0.0028, 0]}>
+            <cylinderGeometry args={[0.00175, 0.00175, 0.0056, 12]} />
+            <meshStandardMaterial
+              color="#eab308"
+              metalness={0.92}
+              roughness={0.18}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+          <mesh position={[0, 0.0072, 0]}>
+            <cylinderGeometry args={[0.0019, 0.0021, 0.004, 12]} />
+            <meshStandardMaterial color={color} roughness={0.55} />
+          </mesh>
+        </group>
+      )}
+
+      {plugKind === "jst-sh" && (
+        <group>
+          <mesh position={[0, 0.0024, 0]}>
+            <boxGeometry args={[0.011, 0.0048, 0.0032]} />
+            <meshStandardMaterial
+              color="#f8fafc"
+              roughness={0.44}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+          <mesh position={[0, 0.0052, 0]}>
+            <boxGeometry args={[0.009, 0.0012, 0.0018]} />
+            <meshStandardMaterial color="#94a3b8" roughness={0.45} />
+          </mesh>
+        </group>
+      )}
+
+      {plugKind === "rf-ufl" && (
+        <group>
+          <mesh position={[0, 0.0016, 0]}>
+            <cylinderGeometry args={[0.0018, 0.0018, 0.0032, 12]} />
+            <meshStandardMaterial
+              color="#d4af37"
+              metalness={0.9}
+              roughness={0.22}
+              emissive={emissive}
+              emissiveIntensity={emissiveIntensity}
+            />
+          </mesh>
+          <mesh position={[0, 0.0036, 0]}>
+            <cylinderGeometry args={[0.001, 0.001, 0.002, 10]} />
+            <meshStandardMaterial color="#18181b" roughness={0.65} />
+          </mesh>
+        </group>
+      )}
     </group>
   );
 }

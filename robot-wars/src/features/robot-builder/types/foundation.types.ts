@@ -1,6 +1,8 @@
 import type { ProvenanceMeta } from "./engineering.types";
 import type { StructuralMaterialType } from "./engineering/structural";
 
+export type RobotArchetype = "rover" | "multirotor";
+
 export type FoundationWorkflowMode = "procedural" | "imported";
 
 export type ProceduralFoundationArchitectureId =
@@ -9,7 +11,25 @@ export type ProceduralFoundationArchitectureId =
   | "t-slot-frame"
   | "patterned-frame"
   | "sheet-metal-tray"
-  | "hybrid";
+  | "hybrid"
+  | "quad-x";
+
+export interface MultirotorFrameConfig {
+  /** Diagonal motor-to-motor wheelbase in meters (default 0.45 m for F450-class quad-X). */
+  readonly wheelbaseM?: number;
+  /** Arm beam width in meters (default 0.022 m). */
+  readonly armWidthM?: number;
+  /** Arm beam thickness/height in meters (default 0.008 m). */
+  readonly armThicknessM?: number;
+  /** Emit lightweight landing skids under the center plate / arms so ground contact sits at Y = 0. */
+  readonly includeLandingSkids?: boolean;
+  /** Landing skid height below the bottom plate in meters (default 0.045 m). */
+  readonly landingSkidHeightM?: number;
+  /** Expected propeller radius for clearance checks and reference disks in meters (default 0.127 m = 10" prop). */
+  readonly propClearanceRadiusM?: number;
+  /** Flight-controller stack bolt pattern spacing in millimeters (default 30.5 mm; 20 mm also common). */
+  readonly stackPatternMm?: 30.5 | 20;
+}
 
 export type StructuralMaterialId =
   | "aluminum-6061"
@@ -136,6 +156,7 @@ export interface ProceduralFoundationConfig {
   readonly includeJoiningPlates: boolean;
   readonly includeReinforcementRibs: boolean;
   readonly mountingPatterns: readonly MountingPatternConfig[];
+  readonly multirotor?: MultirotorFrameConfig;
 }
 
 export type StlLengthUnit = "mm" | "cm" | "m" | "in";
@@ -241,4 +262,7 @@ export type FoundationMemberRole =
   | "flange"
   | "bracket"
   | "rib"
+  | "arm"
+  | "skid"
+  | "motor-pad"
   | "custom-mesh";

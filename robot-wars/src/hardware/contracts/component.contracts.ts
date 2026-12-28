@@ -107,10 +107,26 @@ export interface ElectricalCatalogueProjectionConfig {
   readonly electricalSpecTemplate: Omit<ElectricalComponentSpec, "specId" | "partId">;
 }
 
+export interface PropellerThrustPoint {
+  readonly rpm: number;
+  readonly thrustN: number;
+  readonly currentA?: number;
+  readonly torqueNm?: number;
+}
+
+export interface PropellerSpec {
+  readonly diameterIn: number;
+  readonly pitchIn: number;
+  readonly bladeCount?: number;
+  readonly maxRpm: number;
+  readonly thrustCurve?: readonly PropellerThrustPoint[];
+}
+
 export interface BatterySpecsProfile {
   readonly chemistry: BatteryDefinition["chemistry"] | "NiMH" | "Li-Ion";
   readonly voltage: number;
   readonly capacityMah: number;
+  readonly cRating?: number;
   readonly workshopElectrical: ElectricalSpecs;
   readonly visualDesign?: "soft-2s" | "hardcase-3s" | "drone-6s";
   readonly visualTypeLabel?: string;
@@ -133,6 +149,9 @@ export interface ControllerSpecsProfile {
 export interface MotorSpecsProfile {
   readonly rpm: number;
   readonly torque: number;
+  readonly kvRpmPerV?: number;
+  readonly spinDirection?: "cw" | "ccw";
+  readonly propSpec?: PropellerSpec;
   readonly mountingFootprint: [number, number];
   readonly mechanical: MechanicalSpecs;
   readonly isDrivetrainMotor?: boolean;
@@ -208,6 +227,11 @@ export interface ConnectivitySpecsProfile {
   readonly workshopElectrical?: ElectricalSpecs;
 }
 
+export interface PropellerSpecsProfile {
+  readonly spinDirection: "cw" | "ccw";
+  readonly propSpec: PropellerSpec;
+}
+
 export interface WorkshopHardwareProfile {
   readonly mountCategory?: string;
   readonly selectable?: boolean;
@@ -247,6 +271,7 @@ export interface HardwareComponentSpecs {
   readonly motorDriverProfile?: MotorDriverSpecsProfile;
   readonly powerModuleProfile?: PowerModuleSpecsProfile;
   readonly connectivityProfile?: ConnectivitySpecsProfile;
+  readonly propellerProfile?: PropellerSpecsProfile;
   readonly workshopProfile?: WorkshopHardwareProfile;
   readonly electricalCatalogueProfile?: ElectricalCatalogueProjectionConfig;
 }

@@ -853,6 +853,73 @@ export function WorkshopStageRightPanel({
                     />
                   </div>
                 )}
+                <div className="property-row" style={{ marginTop: 6 }}>
+                  <span>Robot Archetype</span>
+                  <div style={{ display: "inline-flex", gap: 4 }}>
+                    <button
+                      type="button"
+                      className={`workshop-chip ${foundation.procedural.architecture !== "quad-x" ? "active" : ""}`}
+                      onClick={() =>
+                        onConfigureProceduralFoundation({
+                          architecture: "perimeter-frame",
+                        })
+                      }
+                    >
+                      Rover
+                    </button>
+                    <button
+                      type="button"
+                      className={`workshop-chip ${foundation.procedural.architecture === "quad-x" ? "active" : ""}`}
+                      onClick={() =>
+                        onConfigureProceduralFoundation({
+                          architecture: "quad-x",
+                        })
+                      }
+                    >
+                      Quad-X
+                    </button>
+                  </div>
+                </div>
+                {foundation.procedural.architecture === "quad-x" && (
+                  <>
+                    <div className="property-row">
+                      <span>Wheelbase ({foundationLengthUnit})</span>
+                      <NumericInput
+                        value={toFoundationDisplay(
+                          foundation.procedural.multirotor?.wheelbaseM ?? 0.45
+                        )}
+                        min={toFoundationDisplay(0.15)}
+                        step={foundationStep}
+                        onValidChange={(val) =>
+                          onConfigureProceduralFoundation({
+                            multirotor: {
+                              ...foundation.procedural!.multirotor,
+                              wheelbaseM: Math.min(1.5, Math.max(0.15, fromFoundationDisplay(val))),
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="property-row">
+                      <span>Prop Radius ({foundationLengthUnit})</span>
+                      <NumericInput
+                        value={toFoundationDisplay(
+                          foundation.procedural.multirotor?.propClearanceRadiusM ?? 0.127
+                        )}
+                        min={toFoundationDisplay(0.03)}
+                        step={foundationLengthUnit === "m" ? 0.005 : 0.5}
+                        onValidChange={(val) =>
+                          onConfigureProceduralFoundation({
+                            multirotor: {
+                              ...foundation.procedural!.multirotor,
+                              propClearanceRadiusM: Math.min(0.4, Math.max(0.03, fromFoundationDisplay(val))),
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  </>
+                )}
               </div>
             )}
 

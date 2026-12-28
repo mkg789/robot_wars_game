@@ -19,6 +19,11 @@ import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import RobotObject from "./RobotObject";
 import ComponentManipulationControls from "./ComponentManipulationControls";
 import { WireHarnessLayer } from "./WireHarnessLayer";
+import {
+  computeQuadXMotorLayout,
+  isMultirotorFoundation,
+  resolveMultirotorFrameConfig,
+} from "../../features/robot-builder/logic/multirotorFrame";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import type { WireDisplayMode } from "../../features/electrical/logic/wireRouting";
 
@@ -1112,6 +1117,63 @@ export default function RobotScene({
         showUnconnectedPins={showOpenPins}
         onSelectConnection={onSelectElectricalConnection}
       />
+
+      {(() => {
+        const activeFoundation = foundationProp ?? foundation;
+        if (!isMultirotorFoundation(activeFoundation)) return null;
+        const quadCfg = resolveMultirotorFrameConfig(activeFoundation);
+        const slots = computeQuadXMotorLayout(quadCfg);
+        const diskY =
+          (quadCfg.includeLandingSkids ? quadCfg.landingSkidHeightM : 0) +
+          0.003 +
+          quadCfg.armThicknessM +
+          0.028;
+        return (
+          <group name="multirotor-prop-sweep-guides">
+            {slots.map((slot) => {
+              const hasRealProp = parts.some((p) => {
+                const mod = hardwareRegistry.resolveForPart(p);
+                if (!mod?.specs.propellerProfile) return false;
+                return Math.hypot(p.position[0] - slot.tipX, p.position[2] - slot.tipZ) < 0.05;
+              });
+              return (
+                <group
+                  key={slot.id}
+                  position={[slot.tipX, diskY, slot.tipZ]}
+                  rotation={[-Math.PI / 2, 0, 0]}
+                >
+                  {!hasRealProp && (
+                    <mesh raycast={NO_RAYCAST}>
+                      <circleGeometry args={[quadCfg.propClearanceRadiusM, 36]} />
+                      <meshBasicMaterial
+                        color={slot.spinDirection === "cw" ? "#38bdf8" : "#f59e0b"}
+                        transparent
+                        opacity={0.09}
+                        depthWrite={false}
+                      />
+                    </mesh>
+                  )}
+                  <mesh raycast={NO_RAYCAST}>
+                    <ringGeometry
+                      args={[
+                        quadCfg.propClearanceRadiusM - 0.0025,
+                        quadCfg.propClearanceRadiusM,
+                        36,
+                      ]}
+                    />
+                    <meshBasicMaterial
+                      color={slot.spinDirection === "cw" ? "#38bdf8" : "#f59e0b"}
+                      transparent
+                      opacity={hasRealProp ? 0.3 : 0.45}
+                      depthWrite={false}
+                    />
+                  </mesh>
+                </group>
+              );
+            })}
+          </group>
+        );
+      })()}
 
       <CameraFocus
         request={cameraFocusRequest}
