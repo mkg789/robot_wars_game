@@ -10,12 +10,22 @@ import { assembleConfiguredRobotFixture } from "../../../../tests/fixtures/robot
 import {
   computeAssemblyActionFingerprint,
   createDefaultEngineeringActionRegistry,
+  createDroneComRecenterProposal,
+  createDronePropParityProposal,
   createRobotStoreActionPort,
   executeApprovedEngineeringAction,
   suggestFindingSolution,
   type EngineeringActionContext,
   type EngineeringActionProposal,
 } from "../engineeringActionsApi";
+import {
+  createDefaultProceduralFoundationConfig,
+  generateProceduralFoundationAssembly,
+} from "../../robot-builder/logic/proceduralFoundation";
+import {
+  computeQuadXMotorLayout,
+  resolveMultirotorFrameConfig,
+} from "../../robot-builder/logic/multirotorFrame";
 
 function getStoreContext(): EngineeringActionContext {
   const s = useRobotStore.getState();
@@ -2005,6 +2015,91 @@ describe("EA-1: Engineering Actions Foundation", () => {
       });
       expect(outcome.status).toBe("applied");
       expect(useRobotStore.getState().electricalConnections).toHaveLength(4);
+    });
+
+    it("Phase 4: builds previewable drone prop-parity swap and battery recenter proposals with Before/After diffs", () => {
+      const proc = createDefaultProceduralFoundationConfig("quad-x");
+      const foundation = {
+        modelId: "standard-rectangular" as const,
+        archetype: "multirotor" as const,
+        length: proc.length,
+        width: proc.width,
+        height: proc.height,
+        includeTopPlate: false,
+        includeFrontCover: false,
+        confirmed: true,
+        mode: "procedural" as const,
+        procedural: proc,
+      };
+      const assembly = generateProceduralFoundationAssembly(foundation);
+      const slots = computeQuadXMotorLayout(resolveMultirotorFrameConfig(foundation));
+      const parts = [
+        assembly.rootPart,
+        ...assembly.memberParts,
+        ...slots.flatMap((s) => [
+          {
+            id: `m-${s.id}`,
+            name: `2212 ${s.id}`,
+            type: "Motor" as const,
+            motorCatalogueId: "brushless-2212-outrunner",
+            position: [s.tipX, 0.08, s.tipZ] as [number, number, number],
+            rotation: [0, 0, Math.PI / 2] as [number, number, number],
+            size: [0.03, 0.028, 0.028] as [number, number, number],
+            color: "#d97706",
+            mass: 0.055,
+            parentAttachmentId: "foundation-chassis",
+          },
+          {
+            id: `p-${s.id}`,
+            name: `1045 ${s.id}`,
+            type: "Wheel" as const,
+            wheelCatalogueId: s.id === "m1" ? "prop-1045-cw" : s.spinDirection === "cw" ? "prop-1045-cw" : "prop-1045-ccw",
+            position: [s.tipX, 0.104, s.tipZ] as [number, number, number],
+            rotation: [0, 0, 0] as [number, number, number],
+            size: [0.254, 0.012, 0.254] as [number, number, number],
+            color: "#1e293b",
+            mass: 0.0115,
+            parentAttachmentId: `m-${s.id}`,
+          },
+        ]),
+        {
+          id: "bat-off",
+          name: "3S 2200mAh LiPo",
+          type: "Battery" as const,
+          batteryCatalogueId: "standard-lipo" as const,
+          position: [0.14, 0.064, 0] as [number, number, number],
+          rotation: [0, 0, 0] as [number, number, number],
+          size: [0.105, 0.024, 0.034] as [number, number, number],
+          color: "#b45309",
+          mass: 0.175,
+          parentAttachmentId: "foundation-chassis",
+        },
+      ];
+      const ctx = {
+        parts,
+        connections: [...assembly.memberConnections],
+        electricalConnections: [],
+        foundation,
+        drivetrain: null,
+        visualProgram: null,
+      };
+      const report = analyzeRobotEngineering(ctx);
+      const parityFinding = report.findings.find((f) => f.code === "drone-prop-parity-mismatch")!;
+      const comFinding = report.findings.find((f) => f.code === "drone-com-cot-offset")!;
+      expect(parityFinding).toBeDefined();
+      expect(comFinding).toBeDefined();
+
+      const propProposal = createDronePropParityProposal(parityFinding, ctx);
+      expect(propProposal).not.toBeNull();
+      expect(propProposal!.title).toContain("M1");
+      expect(propProposal!.preview.afterSummary.some((m) => m.label === "Prop Parity" && m.value.startsWith("ok"))).toBe(true);
+
+      const recenterProposal = createDroneComRecenterProposal(comFinding, ctx);
+      expect(recenterProposal).not.toBeNull();
+      expect(recenterProposal!.kind).toBe("mechanical-adjust-position");
+      const beforeOffset = recenterProposal!.preview.beforeSummary.find((m) => m.label === "CoM–CoT Offset")!;
+      const afterOffset = recenterProposal!.preview.afterSummary.find((m) => m.label === "CoM–CoT Offset")!;
+      expect(parseFloat(afterOffset.value)).toBeLessThan(parseFloat(beforeOffset.value));
     });
   });
 });

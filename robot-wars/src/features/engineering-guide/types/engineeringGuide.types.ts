@@ -6,9 +6,11 @@ import type {
 import type {
   DrivetrainConfiguration,
   FoundationConfig,
+  MultirotorPhysicsProfile,
   RobotConnection,
   RobotPart,
 } from "../../robot-builder/mechanicalApi";
+import type { DroneCausalGroup } from "../domain/droneCausalGraph";
 import type {
   SimulationLifecycleStatus,
   SimulationTelemetrySnapshot,
@@ -146,6 +148,8 @@ export interface EngineeringGuideReport {
   readonly analyzedDomains: readonly EngineeringFindingDomain[];
   readonly generatedAtIso: string;
   readonly revision?: number;
+  readonly droneProfile?: MultirotorPhysicsProfile;
+  readonly causalGroups?: readonly DroneCausalGroup[];
 }
 
 export interface EngineeringDomainAnalyzerPort {

@@ -44,6 +44,7 @@ import type {
   WheelCatalogueId,
 } from "../../features/robot-builder/types/robot.types";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
+import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
 import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
 import FoundationStagePanel from "./FoundationStagePanel";
 import { HardwareLibraryStatusBadge } from "./HardwareLibraryStatusBadge";
@@ -591,8 +592,17 @@ export function WorkshopLeftPanel({
         return resolveModules(controllerCatalogue.map((c) => c.id));
       case "motors":
         return resolveModules(allMotorsCatalogue.map((m) => m.id));
-      case "wheels":
-        return resolveModules(wheelCatalogue.map((w) => w.id));
+      case "wheels": {
+        const wheelIds = wheelCatalogue.map((w) => w.id);
+        if (isMultirotorFoundation(foundation)) {
+          const propIds = hardwareRegistry
+            .getByCategory("wheels")
+            .filter((mod) => Boolean(mod.specs.propellerProfile))
+            .map((mod) => mod.id);
+          return resolveModules([...propIds, ...wheelIds]);
+        }
+        return resolveModules(wheelIds);
+      }
       case "sensors":
         return resolveModules(sensorCatalogue.map((s) => s.id));
       default:
@@ -606,6 +616,7 @@ export function WorkshopLeftPanel({
     allMotorsCatalogue,
     wheelCatalogue,
     sensorCatalogue,
+    foundation,
   ]);
 
   const guidedMotorDriverModules = useMemo(
@@ -1274,7 +1285,9 @@ export function WorkshopLeftPanel({
             ) : stage === "wheels" ? (
               <>
                 <div className="section-label">
-                  WHEEL CATALOGUE ({filteredGuidedModules.length})
+                  {isMultirotorFoundation(foundation)
+                    ? `PROPELLERS & WHEELS (${filteredGuidedModules.length})`
+                    : `WHEEL CATALOGUE (${filteredGuidedModules.length})`}
                 </div>
                 {getSubcategoryChipsForCategory(guidedCategoryForStage).length > 1 && (
                   <div

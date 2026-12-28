@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { analyzeRobotEngineering } from "../../engineering-guide/engineeringGuideApi";
+import type { RobotPart } from "../../robot-builder/mechanicalApi";
 import { useRobotStore } from "../../../store/robotStore";
 import { assembleConfiguredRobotFixture } from "../../../../tests/fixtures/robotFixtures";
 import {
+  askEngineeringConversationAsync,
   buildFindingAlternatives,
   classifyEngineeringConversationIntent,
   createDefaultEngineeringActionRegistry,
   createEngineeringConversationEngine,
+  createLlmConversationAdapter,
   createRobotStoreActionPort,
   defaultEngineeringConversationContextProvider,
   deterministicEngineeringConversationProvider,
@@ -15,6 +18,14 @@ import {
   type EngineeringActionContext,
   type EngineeringConversationResponseProvider,
 } from "../engineeringActionsApi";
+import {
+  createDefaultProceduralFoundationConfig,
+  generateProceduralFoundationAssembly,
+} from "../../robot-builder/logic/proceduralFoundation";
+import {
+  computeQuadXMotorLayout,
+  resolveMultirotorFrameConfig,
+} from "../../robot-builder/logic/multirotorFrame";
 
 function getStoreContext(): EngineeringActionContext {
   const s = useRobotStore.getState();
@@ -452,5 +463,166 @@ describe("EA-UX-2: Conversational Engineering Assistant", () => {
 
     expect(capturedProviderContextFacts).toBeGreaterThan(0);
     expect(conv.messages[0]?.text).toMatch(/LLM summary for/i);
+  });
+
+  it("Phase 4: answers grounded drone Q&A, runs non-mutating What-If diffs, and falls back gracefully from LLM errors", async () => {
+    const proc = createDefaultProceduralFoundationConfig("quad-x");
+    const foundation = {
+      modelId: "standard-rectangular" as const,
+      archetype: "multirotor" as const,
+      length: proc.length,
+      width: proc.width,
+      height: proc.height,
+      includeTopPlate: false,
+      includeFrontCover: false,
+      confirmed: true,
+      mode: "procedural" as const,
+      procedural: proc,
+    };
+    const assembly = generateProceduralFoundationAssembly(foundation);
+    const slots = computeQuadXMotorLayout(resolveMultirotorFrameConfig(foundation));
+    const parts: RobotPart[] = [
+      assembly.rootPart,
+      ...assembly.memberParts,
+      ...slots.flatMap((s) => [
+        {
+          id: `m-${s.id}`,
+          name: `2212 ${s.id}`,
+          type: "Motor" as const,
+          motorCatalogueId: "brushless-2212-outrunner",
+          position: [s.tipX, 0.08, s.tipZ] as [number, number, number],
+          rotation: [0, 0, Math.PI / 2] as [number, number, number],
+          size: [0.03, 0.028, 0.028] as [number, number, number],
+          color: "#d97706",
+          mass: 0.055,
+          parentAttachmentId: "foundation-chassis",
+        },
+        {
+          id: `p-${s.id}`,
+          name: `1045 ${s.id}`,
+          type: "Wheel" as const,
+          wheelCatalogueId: s.spinDirection === "cw" ? "prop-1045-cw" : "prop-1045-ccw",
+          position: [s.tipX, 0.104, s.tipZ] as [number, number, number],
+          rotation: [0, 0, 0] as [number, number, number],
+          size: [0.254, 0.012, 0.254] as [number, number, number],
+          color: "#1e293b",
+          mass: 0.0115,
+          parentAttachmentId: `m-${s.id}`,
+        },
+      ]),
+      {
+        id: "bat-main",
+        name: "3S 2200mAh LiPo",
+        type: "Battery" as const,
+        batteryCatalogueId: "standard-lipo" as const,
+        position: [0, 0.064, 0] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+        size: [0.105, 0.024, 0.034] as [number, number, number],
+        color: "#b45309",
+        mass: 0.175,
+        parentAttachmentId: "foundation-chassis",
+      },
+    ];
+    const actionContext = {
+      parts,
+      connections: [...assembly.memberConnections],
+      electricalConnections: [],
+      foundation,
+      drivetrain: null,
+      visualProgram: null,
+    };
+    const report = analyzeRobotEngineering(actionContext);
+    const finding = report.findings[0] ?? {
+      id: "dummy-drone",
+      code: "drone-low-twr",
+      domain: "mechanical" as const,
+      kind: "info" as const,
+      verificationStatus: "verified" as const,
+      title: "Drone check",
+      explanation: "Drone telemetry check.",
+    };
+    const context = defaultEngineeringConversationContextProvider.retrieveContext({
+      finding,
+      actionContext,
+      report,
+    });
+
+    const readiness = deterministicEngineeringConversationProvider.respond({
+      question: "Is my drone safe to fly?",
+      finding,
+      history: [],
+      context,
+    });
+    expect(readiness.intent).toBe("drone-readiness");
+    expect(readiness.text).toContain("TWR");
+
+    const flightTime = deterministicEngineeringConversationProvider.respond({
+      question: "How long will it fly?",
+      finding,
+      history: [],
+      context,
+    });
+    expect(flightTime.intent).toBe("drone-flight-time");
+    expect(flightTime.text).toContain("min");
+
+    // Non-mutating What-If comparison
+    const beforeBatId = actionContext.parts.find((p) => p.id === "bat-main")!.batteryCatalogueId;
+    const whatIf = deterministicEngineeringConversationProvider.respond({
+      question: "What happens if I swap to heavy-duty-lipo?",
+      finding,
+      history: [],
+      context,
+    });
+    expect(whatIf.intent).toBe("drone-what-if");
+    expect(whatIf.text).toContain("->");
+    expect(actionContext.parts.find((p) => p.id === "bat-main")!.batteryCatalogueId).toBe(beforeBatId);
+
+    // LLM adapter returns valid parsed response on OK JSON
+    const okAdapter = createLlmConversationAdapter({
+      config: {
+        enabled: true,
+        endpointUrl: "https://example.invalid/chat",
+        model: "test-model",
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      intent: "drone-readiness",
+                      text: "Grounded LLM readiness check passed.",
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          ),
+      },
+      fallbackProvider: deterministicEngineeringConversationProvider,
+    });
+    const okRes = await askEngineeringConversationAsync({
+      request: { question: "Is my drone safe to fly?", finding, history: [], context },
+      provider: okAdapter,
+    });
+    expect(okRes.response.text).toContain("Grounded LLM readiness check passed.");
+
+    // Invalid JSON falls back cleanly to deterministic provider
+    const badJsonAdapter = createLlmConversationAdapter({
+      config: {
+        enabled: true,
+        endpointUrl: "https://example.invalid/chat",
+        model: "test-model",
+        fetchImpl: async () => new Response("not-json{{{", { status: 200 }),
+      },
+      fallbackProvider: deterministicEngineeringConversationProvider,
+    });
+    const fallbackRes = await askEngineeringConversationAsync({
+      request: { question: "Is my drone safe to fly?", finding, history: [], context },
+      provider: badJsonAdapter,
+    });
+    expect(fallbackRes.response.intent).toBe("drone-readiness");
+    expect(fallbackRes.response.text).toContain("TWR");
   });
 });

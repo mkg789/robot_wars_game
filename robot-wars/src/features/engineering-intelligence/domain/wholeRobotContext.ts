@@ -1,5 +1,6 @@
 import { computeAssemblyActionFingerprint } from "../../engineering-actions/engineeringActionsApi";
 import {
+  buildDroneCausalGroups,
   createLazyWholeRobotSnapshot,
   type EngineeringGuideInput,
 } from "../../engineering-guide/engineeringGuideApi";
@@ -159,6 +160,13 @@ export function buildWholeRobotEngineeringContext(
           precomputedSnapshot: snapshot,
         };
 
+  const causalGroups = assemblyReport.droneProfile
+    ? buildDroneCausalGroups({
+        droneProfile: assemblyReport.droneProfile,
+        electricalReport,
+      })
+    : undefined;
+
   return {
     input: normalizedInput,
     snapshot,
@@ -166,6 +174,7 @@ export function buildWholeRobotEngineeringContext(
     electricalReport,
     powerAnalysis: electricalReport.powerAnalysis ?? null,
     ...(assemblyReport.droneProfile ? { droneProfile: assemblyReport.droneProfile } : {}),
+    ...(causalGroups ? { causalGroups } : {}),
     massResolution,
     stabilityProfile,
     performanceProfile,

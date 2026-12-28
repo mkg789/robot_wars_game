@@ -6,6 +6,7 @@ import {
   validateDrivetrain,
   validateRobotAssembly,
 } from "../../robot-builder/mechanicalApi";
+import { resolveDroneAdviceMetadata } from "../domain/droneAdvisorRules";
 import {
   evaluateMechanicalMassAdvice,
   evaluateMechanicalMountingAdvice,
@@ -53,7 +54,13 @@ export class MechanicalGuideAdapter implements EngineeringDomainAnalyzerPort {
     for (const diag of assemblyReport.diagnostics) {
       const verificationStatus: EngineeringVerificationStatus =
         diag.isUnknownAssumption ? "unverified" : "verified";
-      const metadata = resolveDiagnosticAdviceMetadata(diag);
+      const droneMeta = resolveDroneAdviceMetadata(diag.code);
+      const metadata = droneMeta
+        ? {
+            category: droneMeta.category,
+            consequence: `${droneMeta.consequence} In flight: ${droneMeta.realFlightSymptom}`,
+          }
+        : resolveDiagnosticAdviceMetadata(diag);
 
       findings.push({
         id: `mech:${diag.id}`,

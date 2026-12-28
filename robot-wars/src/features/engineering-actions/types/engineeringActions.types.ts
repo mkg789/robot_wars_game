@@ -285,6 +285,10 @@ export type EngineeringConversationIntent =
   | "manual-fix"
   | "request-fix"
   | "summary"
+  | "drone-readiness"
+  | "drone-power-safety"
+  | "drone-flight-time"
+  | "drone-what-if"
   | "unsupported";
 
 export type EngineeringConversationEpistemicTag =
@@ -341,6 +345,7 @@ export interface EngineeringConversationContextSnapshot {
   readonly stateFingerprint: string;
   readonly allowAutomaticActions: boolean;
   readonly report: EngineeringGuideReport | null;
+  readonly actionContext?: EngineeringActionContext | null;
   readonly availableActions: readonly EngineeringAction[];
   readonly proposals: readonly EngineeringActionProposal[];
   readonly targetParts: readonly RobotPart[];
@@ -382,4 +387,8 @@ export interface EngineeringConversationResponseProvider {
   readonly respond: (
     request: EngineeringConversationRequest
   ) => EngineeringConversationResponse;
+  readonly respondAsync?: (
+    request: EngineeringConversationRequest,
+    signal?: AbortSignal
+  ) => Promise<EngineeringConversationResponse>;
 }

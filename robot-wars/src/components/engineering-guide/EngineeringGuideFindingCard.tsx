@@ -44,6 +44,7 @@ export interface EngineeringGuideFindingCardProps {
   readonly activeProposal?: EngineeringActionProposal | null;
   readonly lastActionResult?: EngineeringActionResult | null;
   readonly isActiveProposalStale?: boolean;
+  readonly isMultirotor?: boolean;
   readonly onRequestSolution?: (finding: EngineeringFinding) => void;
   readonly onDismissSolution?: () => void;
   readonly onOpenConversation?: (finding: EngineeringFinding) => void;
@@ -70,6 +71,7 @@ export function EngineeringGuideFindingCard({
   activeProposal = null,
   lastActionResult = null,
   isActiveProposalStale = false,
+  isMultirotor = false,
   onRequestSolution,
   onDismissSolution,
   onOpenConversation,
@@ -279,6 +281,7 @@ export function EngineeringGuideFindingCard({
           <EngineeringConversationPanel
             finding={finding}
             conversation={activeConversation}
+            isMultirotor={isMultirotor}
             onSendMessage={onSendConversationMessage}
             onRefreshContext={onRefreshConversationContext}
             onRequestActionPreview={onRequestActionPreview}

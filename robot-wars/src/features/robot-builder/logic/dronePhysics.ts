@@ -698,10 +698,11 @@ export function evaluateMultirotorPhysics(params: {
 
   // 6. TWR, Hover Throttle & Flight-Time Range
   const thrustToWeightRatio = weightN > 1e-6 ? totalMaxThrustN / weightN : 0;
-  // Approximate hover throttle from quadratic thrust~throttle^1.75 relationship
+  // Ideal quadratic momentum/RPM model: thrust ~ RPM^2 => hover throttle ~= sqrt(weight / maxThrust).
+  // Example: at TWR = 3.70:1, sqrt(1 / 3.70) = 52.0% hover throttle.
   const estimatedHoverThrottlePct =
     totalMaxThrustN > 1e-6
-      ? Math.min(100, Math.max(0, Math.pow(Math.min(1.5, weightN / totalMaxThrustN), 0.58) * 100))
+      ? Math.min(100, Math.max(0, Math.sqrt(Math.min(1.5, weightN / totalMaxThrustN)) * 100))
       : 100;
   const flightClass = classifyFlightClass(thrustToWeightRatio);
 

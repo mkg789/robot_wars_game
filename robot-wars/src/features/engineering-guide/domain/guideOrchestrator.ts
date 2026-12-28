@@ -12,6 +12,7 @@ import type {
   EngineeringGuideOverallStatus,
   EngineeringGuideReport,
 } from "../types/engineeringGuide.types";
+import { buildDroneCausalGroups } from "./droneCausalGraph";
 import {
   buildFindingDeduplicationKey,
   compareEngineeringFindings,
@@ -147,6 +148,15 @@ export function analyzeRobotEngineering(
   const countsByDomain = computeCountsByDomain(findings);
   const isIncomplete = adapterErrors.length > 0;
 
+  const assemblyReport = sharedSnapshot.getAssemblyReport();
+  const droneProfile = assemblyReport.droneProfile;
+  const causalGroups = droneProfile
+    ? buildDroneCausalGroups({
+        droneProfile,
+        electricalReport: sharedSnapshot.getElectricalReport(),
+      })
+    : undefined;
+
   return {
     findings,
     counts,
@@ -157,6 +167,8 @@ export function analyzeRobotEngineering(
     adapterErrors,
     analyzedDomains: Array.from(analyzedDomainSet),
     generatedAtIso,
+    ...(droneProfile ? { droneProfile } : {}),
+    ...(causalGroups && causalGroups.length > 0 ? { causalGroups } : {}),
     ...(input.projectRevision !== undefined
       ? { revision: input.projectRevision }
       : {}),

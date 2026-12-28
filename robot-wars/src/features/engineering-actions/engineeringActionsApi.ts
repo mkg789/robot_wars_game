@@ -51,6 +51,17 @@ export {
 } from "./domain/actionExecutor";
 export { suggestFindingSolution } from "./domain/suggestFindingSolution";
 export {
+  createDroneComRecenterProposal,
+  createDronePdbUpgradeRecommendation,
+  createDronePropParityProposal,
+} from "./domain/droneQuickFixActions";
+export {
+  buildGroundedDroneSystemPrompt,
+  createLlmConversationAdapter,
+  type LlmAdapterConfig,
+} from "./domain/llmConversationAdapter";
+export {
+  askEngineeringConversationAsync,
   buildFindingAlternatives,
   classifyEngineeringConversationIntent,
   createEngineeringConversationEngine,

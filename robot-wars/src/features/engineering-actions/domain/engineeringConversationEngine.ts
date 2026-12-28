@@ -3,7 +3,11 @@ import type {
   EngineeringFinding,
   EngineeringGuideReport,
 } from "../../engineering-guide/engineeringGuideApi";
-import type { RobotPart } from "../../robot-builder/mechanicalApi";
+import {
+  evaluateMultirotorPhysics,
+  type RobotPart,
+} from "../../robot-builder/mechanicalApi";
+import { hardwareRegistry } from "../../../hardware";
 import type {
   EngineeringAction,
   EngineeringActionContext,
@@ -149,6 +153,7 @@ export function retrieveEngineeringConversationContext(params: {
       stateFingerprint,
       allowAutomaticActions,
       report,
+      actionContext,
       availableActions: [],
       proposals: [],
       targetParts: [],
@@ -287,6 +292,7 @@ export function retrieveEngineeringConversationContext(params: {
     stateFingerprint,
     allowAutomaticActions,
     report,
+    actionContext,
     availableActions,
     proposals,
     targetParts,
@@ -316,6 +322,38 @@ export function classifyEngineeringConversationIntent(
   if (!q) return "unsupported";
 
   // Detect explicit action/fix execution requests before general "how to fix manually"
+  if (
+    /\b(what[- ]?if|swap to|switch to|try 4s|try 5045|try 1045|heavy-duty-lipo|compact-lipo|standard-lipo|esc-4in1-35a|compare with)\b/.test(
+      q
+    )
+  ) {
+    return "drone-what-if";
+  }
+
+  if (
+    /\b(how long will it fly|flight time|hover time|battery life|hover throttle|twr|thrust[- ]to[- ]weight)\b/.test(
+      q
+    )
+  ) {
+    return "drone-flight-time";
+  }
+
+  if (
+    /\b(lift off|safe to fly|pre[- ]?flight|flight ready|readiness|can it fly|will it fly|imbalanced|balance)\b/.test(
+      q
+    )
+  ) {
+    return "drone-readiness";
+  }
+
+  if (
+    /\b(pdb|overloaded|bec|c[- ]rating|voltage sag|brownout|wiring safety|current headroom)\b/.test(
+      q
+    )
+  ) {
+    return "drone-power-safety";
+  }
+
   if (
     /\b(manual|manually|by hand|step[- ]by[- ]step|steps|without auto|walkthrough|how do i fix|how can i fix|how to fix)\b/.test(
       q
@@ -605,6 +643,151 @@ function buildContextSections(
   };
 }
 
+function buildDroneWhatIfResponse(
+  question: string,
+  context: EngineeringConversationContextSnapshot,
+  sections: ReturnType<typeof buildContextSections>
+): EngineeringConversationResponse | null {
+  const actionCtx = context.actionContext;
+  if (!actionCtx?.foundation) return null;
+  const before =
+    context.report?.droneProfile ??
+    evaluateMultirotorPhysics({
+      foundation: actionCtx.foundation,
+      parts: actionCtx.parts,
+      connections: actionCtx.connections,
+      electricalConnections: actionCtx.electricalConnections,
+    });
+  if (!before) return null;
+
+  const q = question.toLowerCase();
+  let label = "";
+  const clonedParts: RobotPart[] = actionCtx.parts.map((p) => ({
+    ...p,
+    position: [...p.position] as [number, number, number],
+    rotation: [...p.rotation] as [number, number, number],
+    size: [...p.size] as [number, number, number],
+  }));
+
+  if (q.includes("5045")) {
+    label = "Swap propellers to 5×4.5\" tri-blade (prop-5045)";
+    for (const part of clonedParts) {
+      const mod = hardwareRegistry.resolveForPart(part);
+      if (mod?.specs.propellerProfile) {
+        const nextId =
+          mod.specs.propellerProfile.spinDirection === "cw"
+            ? "prop-5045-cw"
+            : "prop-5045-ccw";
+        const nextMod = hardwareRegistry.get(nextId);
+        if (nextMod) {
+          part.wheelCatalogueId = nextId;
+          part.name = nextMod.name;
+          part.mass = nextMod.specs.massKg;
+          part.massKg = nextMod.specs.massKg;
+          part.size = [
+            nextMod.specs.dimensions.length,
+            nextMod.specs.dimensions.height,
+            nextMod.specs.dimensions.width,
+          ];
+        }
+      }
+    }
+  } else if (q.includes("heavy-duty-lipo") || /\b4s\b/.test(q)) {
+    label = "Swap battery to 4S 5000mAh LiPo (heavy-duty-lipo)";
+    const bat = clonedParts.find((p) => p.type === "Battery");
+    const nextMod = hardwareRegistry.get("heavy-duty-lipo");
+    if (bat && nextMod) {
+      bat.batteryCatalogueId = "heavy-duty-lipo";
+      bat.name = nextMod.name;
+      bat.mass = nextMod.specs.massKg;
+      bat.massKg = nextMod.specs.massKg;
+      bat.size = [
+        nextMod.specs.dimensions.length,
+        nextMod.specs.dimensions.height,
+        nextMod.specs.dimensions.width,
+      ];
+    }
+  } else if (q.includes("compact-lipo") || /\b2s\b/.test(q)) {
+    label = "Swap battery to 2S compact LiPo (compact-lipo)";
+    const bat = clonedParts.find((p) => p.type === "Battery");
+    const nextMod = hardwareRegistry.get("compact-lipo");
+    if (bat && nextMod) {
+      bat.batteryCatalogueId = "compact-lipo";
+      bat.name = nextMod.name;
+      bat.mass = nextMod.specs.massKg;
+      bat.massKg = nextMod.specs.massKg;
+      bat.size = [
+        nextMod.specs.dimensions.length,
+        nextMod.specs.dimensions.height,
+        nextMod.specs.dimensions.width,
+      ];
+    }
+  } else if (q.includes("esc-4in1-35a") || q.includes("4-in-1")) {
+    label = "Upgrade PDB to 35A 4-in-1 Brushless ESC (esc-4in1-35a)";
+    const pdbIdx = clonedParts.findIndex(
+      (p) => hardwareRegistry.resolveForPart(p)?.id === "elec-pdb-xt60"
+    );
+    const nextMod = hardwareRegistry.get("esc-4in1-35a");
+    if (pdbIdx >= 0 && nextMod) {
+      const target = clonedParts[pdbIdx];
+      clonedParts[pdbIdx] = {
+        ...target,
+        type: "Motor Driver",
+        name: nextMod.name,
+        powerModuleCatalogueId: undefined,
+        electricalCatalogueId: undefined,
+        motorDriverCatalogueId: "esc-4in1-35a",
+        mass: nextMod.specs.massKg,
+        massKg: nextMod.specs.massKg,
+        size: [
+          nextMod.specs.dimensions.length,
+          nextMod.specs.dimensions.height,
+          nextMod.specs.dimensions.width,
+        ],
+      };
+    }
+  } else {
+    return null;
+  }
+
+  const after = evaluateMultirotorPhysics({
+    foundation: actionCtx.foundation,
+    parts: clonedParts,
+    connections: actionCtx.connections,
+    electricalConnections: actionCtx.electricalConnections,
+  });
+  if (!after) return null;
+
+  const ftBefore = before.flightTime
+    ? `${before.flightTime.minMinutes.toFixed(1)}–${before.flightTime.maxMinutes.toFixed(1)} min`
+    : "N/A";
+  const ftAfter = after.flightTime
+    ? `${after.flightTime.minMinutes.toFixed(1)}–${after.flightTime.maxMinutes.toFixed(1)} min`
+    : "N/A";
+  const newWarnings = after.diagnostics.filter(
+    (d) => d.severity === "error" || d.severity === "warning"
+  );
+  const beforeWarnCount = before.diagnostics.filter(
+    (d) => d.severity === "error" || d.severity === "warning"
+  ).length;
+
+  return {
+    intent: "drone-what-if",
+    text: `What-If (${label}) — simulated in memory (no changes made): AUW ${(before.mass.totalAuwKg * 1000).toFixed(0)} g -> ${(after.mass.totalAuwKg * 1000).toFixed(0)} g; TWR ${before.propulsion.thrustToWeightRatio.toFixed(2)}:1 -> ${after.propulsion.thrustToWeightRatio.toFixed(2)}:1; Hover throttle ${before.propulsion.estimatedHoverThrottlePct.toFixed(1)}% -> ${after.propulsion.estimatedHoverThrottlePct.toFixed(1)}%; Est. hover time ${ftBefore} -> ${ftAfter}; Warnings/errors ${beforeWarnCount} -> ${newWarnings.length}.`,
+    sections: {
+      ...sections,
+      verifiedData: [
+        ...(sections.verifiedData ?? []),
+        `AUW: ${(before.mass.totalAuwKg * 1000).toFixed(0)} g -> ${(after.mass.totalAuwKg * 1000).toFixed(0)} g`,
+        `TWR: ${before.propulsion.thrustToWeightRatio.toFixed(2)}:1 -> ${after.propulsion.thrustToWeightRatio.toFixed(2)}:1`,
+        `Hover throttle: ${before.propulsion.estimatedHoverThrottlePct.toFixed(1)}% -> ${after.propulsion.estimatedHoverThrottlePct.toFixed(1)}%`,
+        `Flight time: ${ftBefore} -> ${ftAfter}`,
+        ...(newWarnings.slice(0, 3).map((d) => `After [${d.severity.toUpperCase()}]: ${d.title}`)),
+      ],
+    },
+  };
+}
+
 /**
  * Deterministic conversation response provider adhering to the future LLM-ready
  * `EngineeringConversationResponseProvider` contract.
@@ -617,6 +800,71 @@ export const deterministicEngineeringConversationProvider: EngineeringConversati
       const { question, context } = request;
       const intent = classifyEngineeringConversationIntent(question);
       const sections = buildContextSections(context);
+
+      // Grounded multirotor intents (use live droneProfile + causalGroups directly)
+      const droneProfile =
+        context.report?.droneProfile ??
+        (context.actionContext?.foundation
+          ? evaluateMultirotorPhysics({
+              foundation: context.actionContext.foundation,
+              parts: context.actionContext.parts,
+              connections: context.actionContext.connections,
+              electricalConnections: context.actionContext.electricalConnections,
+            })
+          : null);
+
+      if (droneProfile) {
+        if (intent === "drone-what-if") {
+          const whatIf = buildDroneWhatIfResponse(question, context, sections);
+          if (whatIf) return whatIf;
+        }
+        if (intent === "drone-readiness") {
+          const blocking = droneProfile.diagnostics.filter((d) => d.severity === "error");
+          const warnings = droneProfile.diagnostics.filter((d) => d.severity === "warning");
+          const statusLead =
+            blocking.length > 0
+              ? `NOT safe to fly yet (${blocking.length} error(s), ${warnings.length} warning(s)).`
+              : warnings.length > 0
+                ? `Flyable with caution (${warnings.length} warning(s)).`
+                : "Pre-flight checks look healthy (still verify motor spins props-off before first hover).";
+          const topIssues = [...blocking, ...warnings]
+            .slice(0, 3)
+            .map((d) => d.title)
+            .join("; ");
+          return {
+            intent,
+            text: `${statusLead} AUW ${(droneProfile.mass.totalAuwKg * 1000).toFixed(0)} g, TWR ${droneProfile.propulsion.thrustToWeightRatio.toFixed(2)}:1 (${droneProfile.propulsion.flightClass}), CoM–CoT offset ${(droneProfile.comCotOffset.horizontalM * 1000).toFixed(1)} mm (${droneProfile.comCotOffset.pctOfWheelbase.toFixed(1)}%), props ${droneProfile.parity.status}.${topIssues ? ` Top items: ${topIssues}.` : ""}`,
+            sections,
+          };
+        }
+        if (intent === "drone-flight-time") {
+          const ftText = droneProfile.flightTime
+            ? `${droneProfile.flightTime.minMinutes.toFixed(1)}–${droneProfile.flightTime.maxMinutes.toFixed(1)} min (${droneProfile.flightTime.usableEnergyWh.toFixed(2)} Wh usable @ 80% DoD)`
+            : "unavailable (requires battery pack and 4 mounted propellers)";
+          return {
+            intent,
+            text: `Estimated hover flight time: ${ftText}. TWR is ${droneProfile.propulsion.thrustToWeightRatio.toFixed(2)}:1 with ~${droneProfile.propulsion.estimatedHoverThrottlePct.toFixed(1)}% ideal hover throttle drawing ~${droneProfile.propulsion.estimatedHoverCurrentA.toFixed(1)} A total.`,
+            sections,
+          };
+        }
+        if (intent === "drone-power-safety") {
+          const e = droneProfile.electrical;
+          const issues: string[] = [];
+          if (e.pdbContA !== null && (e.motorTotalContA > e.pdbContA || (e.pdbPeakA !== null && e.motorTotalBurstA > e.pdbPeakA))) {
+            issues.push(`PDB (${e.pdbContA} A/${e.pdbPeakA ?? "?"} A) overloaded by ${e.motorTotalContA.toFixed(0)} A/${e.motorTotalBurstA.toFixed(0)} A motors`);
+          }
+          if (e.becContentionDetected) {
+            issues.push(`Multi-BEC contention across ${e.becSourcePartIds.length} ESCs`);
+          }
+          const voltDiags = droneProfile.diagnostics.filter((d) => d.code === "drone-voltage-kv-mismatch");
+          if (voltDiags.length > 0) issues.push(voltDiags[0].title);
+          return {
+            intent,
+            text: `Power-chain status: ${e.motorTotalContA.toFixed(0)} A cont / ${e.motorTotalBurstA.toFixed(0)} A burst motor demand, battery ${e.batteryContDischargeA?.toFixed(0) ?? "?"} A cont / ${e.batteryPeakDischargeA?.toFixed(0) ?? "?"} A peak, XT60 guideline ${e.xt60LimitA} A, BEC contention ${e.becContentionDetected ? "DETECTED" : "none"}.${issues.length > 0 ? ` Hazards: ${issues.join("; ")}.` : " No active power-chain faults."}`,
+            sections,
+          };
+        }
+      }
 
       // Missing finding or assembly context guard
       if (!context.finding || !context.solution) {
@@ -1017,3 +1265,38 @@ export function createEngineeringConversationEngine(options?: {
 
 export const defaultEngineeringConversationEngine =
   createEngineeringConversationEngine();
+
+/**
+ * Invokes an async LLM-capable provider when available, falling back automatically
+ * to the deterministic response provider on errors, abort, or invalid payloads.
+ */
+export async function askEngineeringConversationAsync(params: {
+  readonly request: EngineeringConversationRequest;
+  readonly provider?: EngineeringConversationResponseProvider;
+  readonly signal?: AbortSignal;
+}): Promise<{
+  readonly response: EngineeringConversationResponse;
+  readonly usedFallback: boolean;
+}> {
+  const {
+    request,
+    provider = deterministicEngineeringConversationProvider,
+    signal,
+  } = params;
+
+  if (provider.respondAsync) {
+    try {
+      const response = await provider.respondAsync(request, signal);
+      return { response, usedFallback: false };
+    } catch {
+      return {
+        response: deterministicEngineeringConversationProvider.respond(request),
+        usedFallback: true,
+      };
+    }
+  }
+  return {
+    response: provider.respond(request),
+    usedFallback: provider.kind === "llm",
+  };
+}

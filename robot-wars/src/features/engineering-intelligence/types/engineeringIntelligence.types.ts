@@ -3,6 +3,7 @@ import type {
   ElectricalValidationReport,
 } from "../../electrical/electricalApi";
 import type {
+  DroneCausalGroup,
   EngineeringGuideInput,
   PrecomputedEngineeringSnapshot,
 } from "../../engineering-guide/engineeringGuideApi";
@@ -35,6 +36,7 @@ export interface WholeRobotEngineeringContext {
   readonly electricalReport: ElectricalValidationReport;
   readonly powerAnalysis: ElectricalPowerPathAnalysis | null;
   readonly droneProfile?: MultirotorPhysicsProfile;
+  readonly causalGroups?: readonly DroneCausalGroup[];
   readonly massResolution: AssemblyMassResolution;
   readonly stabilityProfile: RobotStabilityProfile;
   readonly performanceProfile: RobotPerformanceProfile;

@@ -8,6 +8,7 @@ import type {
 } from "../../features/engineering-actions/engineeringActionsApi";
 import {
   CONNECTIVITY_AND_CONNECTOR_GUIDANCE,
+  DRONE_ENGINEERING_KNOWLEDGE,
   ENGINEERING_GUIDE_FILTERS,
   filterEngineeringFindings,
   getEngineeringGuideFilterCount,
@@ -24,6 +25,7 @@ export interface EngineeringGuidePanelProps {
   readonly error?: string | null;
   readonly initialFilter?: EngineeringGuideFilter;
   readonly defaultWiringRefExpanded?: boolean;
+  readonly defaultDroneRefExpanded?: boolean;
   readonly onRefresh?: () => void;
   readonly onInspectTarget?: (finding: EngineeringFinding) => void;
   readonly actionsByFindingId?: Readonly<
@@ -94,6 +96,7 @@ export function EngineeringGuidePanel({
   error = null,
   initialFilter = "all",
   defaultWiringRefExpanded = false,
+  defaultDroneRefExpanded = false,
   onRefresh,
   onInspectTarget,
   actionsByFindingId = {},
@@ -116,6 +119,7 @@ export function EngineeringGuidePanel({
   const [activeFilter, setActiveFilter] =
     useState<EngineeringGuideFilter>(initialFilter);
   const [showWiringRef, setShowWiringRef] = useState(defaultWiringRefExpanded);
+  const [showDroneRef, setShowDroneRef] = useState(defaultDroneRefExpanded);
   const guidanceEntries = Object.values(CONNECTIVITY_AND_CONNECTOR_GUIDANCE);
   const componentGuidance = guidanceEntries.filter(
     (entry) => entry.category === "component"
@@ -278,6 +282,7 @@ export function EngineeringGuidePanel({
               onDismissSolution={onDismissSolution}
               onOpenConversation={onOpenConversation}
               onCloseConversation={onCloseConversation}
+              isMultirotor={Boolean(report?.droneProfile)}
               onSendConversationMessage={onSendConversationMessage}
               onRefreshConversationContext={onRefreshConversationContext}
               onRequestActionPreview={onRequestActionPreview}
@@ -285,6 +290,195 @@ export function EngineeringGuidePanel({
               onCancelAction={onCancelAction}
             />
           ))}
+        </div>
+      )}
+
+      {report?.droneProfile && (() => {
+        const dp = report.droneProfile;
+        const groups = report.causalGroups ?? [];
+        const hasDiag = (codes: readonly string[], sev?: "error" | "warning") =>
+          dp.diagnostics.some(
+            (d) => codes.includes(d.code) && (sev ? d.severity === sev : true)
+          );
+        const coachSteps: ReadonlyArray<{
+          readonly label: string;
+          readonly status: "pass" | "warn" | "blocked";
+        }> = [
+          {
+            label: "Frame & Size",
+            status: hasDiag(["rotor-clearance-violation", "drone-prop-collision"], "error")
+              ? "blocked"
+              : hasDiag(["multirotor-arm-asymmetry"])
+                ? "warn"
+                : "pass",
+          },
+          {
+            label: "Motors & Props",
+            status:
+              dp.parity.status === "mismatch"
+                ? "blocked"
+                : dp.propulsion.rotorCountWithProps < 4 || hasDiag(["drone-prop-size-mismatch"])
+                  ? "warn"
+                  : "pass",
+          },
+          {
+            label: "ESC & PDB",
+            status: hasDiag(["drone-current-headroom-exceeded"], "error")
+              ? "blocked"
+              : hasDiag(["drone-current-headroom-exceeded", "drone-multi-bec-contention"])
+                ? "warn"
+                : "pass",
+          },
+          {
+            label: "Battery & C-Rating",
+            status: !dp.electrical.batteryPartId || hasDiag(["drone-low-twr", "drone-voltage-kv-mismatch"], "error")
+              ? "blocked"
+              : hasDiag(["drone-low-twr", "drone-com-cot-offset"])
+                ? "warn"
+                : "pass",
+          },
+          {
+            label: "FC & RX",
+            status:
+              dp.vibrationEmi.fcSoftMounted === false
+                ? "warn"
+                : "pass",
+          },
+          {
+            label: "Wiring & EMI",
+            status: hasDiag(["drone-wire-in-prop-sweep"], "error")
+              ? "blocked"
+              : hasDiag(["drone-emi-proximity"])
+                ? "warn"
+                : "pass",
+          },
+          {
+            label: "Pre-Flight Check",
+            status: dp.diagnostics.some((d) => d.severity === "error")
+              ? "blocked"
+              : dp.diagnostics.some((d) => d.severity === "warning")
+                ? "warn"
+                : "pass",
+          },
+        ];
+
+        return (
+          <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div
+              className="workshop-mount-target"
+              data-testid="drone-build-coach"
+              style={{
+                padding: "8px 10px",
+                borderRadius: 6,
+                background: "rgba(15, 23, 42, 0.55)",
+                border: "1px solid rgba(56, 189, 248, 0.3)",
+                fontSize: 11,
+              }}
+            >
+              <div className="section-label" style={{ marginBottom: 4 }}>
+                DRONE BUILD COACH
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                {coachSteps.map((step) => (
+                  <span
+                    key={step.label}
+                    className={`workshop-chip ${step.status === "pass" ? "active" : ""}`}
+                    data-coach-status={step.status}
+                    style={{
+                      fontSize: 10,
+                      padding: "2px 6px",
+                      cursor: "default",
+                      borderColor:
+                        step.status === "blocked"
+                          ? "rgba(239, 68, 68, 0.7)"
+                          : step.status === "warn"
+                            ? "rgba(234, 179, 8, 0.7)"
+                            : undefined,
+                    }}
+                  >
+                    {step.status === "blocked" ? "✕ " : step.status === "warn" ? "⚠ " : "✓ "}
+                    {step.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {groups.length > 0 && (
+              <div
+                data-testid="drone-causal-groups"
+                style={{ display: "flex", flexDirection: "column", gap: 4 }}
+              >
+                <div className="section-label">
+                  ROOT-CAUSE GROUPS ({groups.length})
+                </div>
+                {groups.map((group) => (
+                  <div
+                    key={group.id}
+                    className={`workshop-diag-item ${group.severity}`}
+                    data-causal-group-id={group.id}
+                  >
+                    <strong>
+                      {group.title} · {group.severity.toUpperCase()}
+                    </strong>
+                    <span>{group.rootCause}</span>
+                    {group.safetyCallout && (
+                      <small className="workshop-diag-meta" style={{ fontWeight: 600 }}>
+                        {group.safetyCallout}
+                      </small>
+                    )}
+                    <small className="workshop-diag-action">
+                      Action: {group.recommendedAction}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {report?.droneProfile && (
+        <div
+          className="eng-guide-reference"
+          data-testid="drone-engineering-reference"
+          style={{
+            marginTop: 12,
+            borderTop: "1px solid rgba(148, 163, 184, 0.2)",
+            paddingTop: 8,
+          }}
+        >
+          <button
+            type="button"
+            className="stage-back-button"
+            aria-expanded={showDroneRef}
+            onClick={() => setShowDroneRef((prev) => !prev)}
+            style={{ width: "100%", textAlign: "left" }}
+          >
+            {showDroneRef ? "▾" : "▸"} Drone Engineering Reference (
+            {DRONE_ENGINEERING_KNOWLEDGE.length})
+          </button>
+          {showDroneRef && (
+            <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+              {DRONE_ENGINEERING_KNOWLEDGE.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="workshop-diag-item info"
+                  data-drone-knowledge-id={entry.id}
+                >
+                  <strong>{entry.title}</strong>
+                  <span>{entry.summary}</span>
+                  <small className="workshop-diag-meta">
+                    {entry.guidelines.join(" · ")}
+                  </small>
+                  {entry.cautions.length > 0 && (
+                    <small className="workshop-diag-action">
+                      Caution: {entry.cautions[0]}
+                    </small>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

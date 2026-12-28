@@ -28,6 +28,7 @@ import {
   defaultEngineeringActionRegistry,
   type EngineeringActionRegistry,
 } from "./actionRegistry";
+import { createDronePdbUpgradeRecommendation } from "./droneQuickFixActions";
 import {
   isCatalogueStructuralPart,
   isCompatibleStructuralReplacement,
@@ -623,10 +624,18 @@ export function suggestFindingSolution(params: {
   }
 
   const hasAuto = availableActions.length > 0;
+  const pdbUpgrade =
+    finding.code === "drone-current-headroom-exceeded"
+      ? createDronePdbUpgradeRecommendation(context)
+      : null;
   const recommendedCorrection = hasAuto
     ? `Automatic Quick Fix available (${availableActions[0].title}). Review the Before/After preview before approving.${finding.correctiveAction ? ` Manual alternative: ${finding.correctiveAction}` : ""}`
-    : finding.correctiveAction ??
-      `Inspect ${affectedTargets[0] ?? "the affected component"} in ${workspace} and resolve the underlying configuration condition.`;
+    : pdbUpgrade
+      ? pdbUpgrade.summary
+      : finding.correctiveAction ??
+        `Inspect ${affectedTargets[0] ?? "the affected component"} in ${workspace} and resolve the underlying configuration condition.`;
+  const baseSteps = buildManualSteps(finding, workspace, affectedTargets);
+  const manualSteps = pdbUpgrade ? [...pdbUpgrade.steps, ...baseSteps] : baseSteps;
 
   return {
     findingId: finding.id,
@@ -641,7 +650,7 @@ export function suggestFindingSolution(params: {
       finding.consequence ??
       "Unresolved diagnostics may degrade physical stability, electrical reliability, or control accuracy.",
     recommendedCorrection,
-    manualSteps: buildManualSteps(finding, workspace, affectedTargets),
+    manualSteps,
     affectedTargets,
     recommendedWorkspace: workspace,
     automationStatus: hasAuto ? "automatic-available" : "manual-only",

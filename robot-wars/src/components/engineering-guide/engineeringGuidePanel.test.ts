@@ -2,11 +2,21 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  analyzeRobotEngineering,
   filterEngineeringFindings,
   getEngineeringGuideFilterCount,
   type EngineeringFinding,
   type EngineeringGuideReport,
 } from "../../features/engineering-guide/engineeringGuideApi";
+import {
+  createDefaultProceduralFoundationConfig,
+  generateProceduralFoundationAssembly,
+} from "../../features/robot-builder/logic/proceduralFoundation";
+import {
+  computeQuadXMotorLayout,
+  resolveMultirotorFrameConfig,
+} from "../../features/robot-builder/logic/multirotorFrame";
+import { EngineeringConversationPanel } from "./EngineeringConversationPanel";
 import { EngineeringGuideFindingCard } from "./EngineeringGuideFindingCard";
 import { EngineeringGuidePanel } from "./EngineeringGuidePanel";
 
@@ -555,5 +565,96 @@ describe("EngineeringGuidePanel & EngineeringGuideFindingCard", () => {
     }
     expect(expandedHtml).toContain("NO side power rails");
     expect(expandedHtml).toContain("dual red (+) / blue (-) power rails");
+  });
+
+  it("Phase 4: renders Drone Build Coach, causal group cards, Drone Reference (8), and conversation drone chips", () => {
+    const proc = createDefaultProceduralFoundationConfig("quad-x");
+    const foundation = {
+      modelId: "standard-rectangular" as const,
+      archetype: "multirotor" as const,
+      length: proc.length,
+      width: proc.width,
+      height: proc.height,
+      includeTopPlate: false,
+      includeFrontCover: false,
+      confirmed: true,
+      mode: "procedural" as const,
+      procedural: proc,
+    };
+    const assembly = generateProceduralFoundationAssembly(foundation);
+    const slots = computeQuadXMotorLayout(resolveMultirotorFrameConfig(foundation));
+    const report = analyzeRobotEngineering({
+      foundation,
+      parts: [
+        assembly.rootPart,
+        ...assembly.memberParts,
+        ...slots.flatMap((s) => [
+          {
+            id: `m-${s.id}`,
+            name: `2212 ${s.id}`,
+            type: "Motor" as const,
+            motorCatalogueId: "brushless-2212-outrunner",
+            position: [s.tipX, 0.08, s.tipZ] as [number, number, number],
+            rotation: [0, 0, Math.PI / 2] as [number, number, number],
+            size: [0.03, 0.028, 0.028] as [number, number, number],
+            color: "#d97706",
+            mass: 0.055,
+            parentAttachmentId: "foundation-chassis",
+          },
+          {
+            id: `p-${s.id}`,
+            name: `1045 ${s.id}`,
+            type: "Wheel" as const,
+            wheelCatalogueId: s.id === "m1" ? "prop-1045-cw" : s.spinDirection === "cw" ? "prop-1045-cw" : "prop-1045-ccw",
+            position: [s.tipX, 0.104, s.tipZ] as [number, number, number],
+            rotation: [0, 0, 0] as [number, number, number],
+            size: [0.254, 0.012, 0.254] as [number, number, number],
+            color: "#1e293b",
+            mass: 0.0115,
+            parentAttachmentId: `m-${s.id}`,
+          },
+        ]),
+      ],
+      connections: [...assembly.memberConnections],
+      electricalConnections: [],
+      drivetrain: null,
+      visualProgram: null,
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(EngineeringGuidePanel, {
+        report,
+        defaultDroneRefExpanded: true,
+      })
+    );
+    expect(html).toContain('data-testid="drone-build-coach"');
+    expect(html).toContain("DRONE BUILD COACH");
+    expect(html).toContain('data-testid="drone-causal-groups"');
+    expect(html).toContain('data-causal-group-id="prop-arm-geometry"');
+    expect(html).toContain('data-testid="drone-engineering-reference"');
+    expect(html).toContain("Drone Engineering Reference (8)");
+    expect(html).toContain('data-drone-knowledge-id="quad-x-numbering"');
+
+    const chatHtml = renderToStaticMarkup(
+      createElement(EngineeringConversationPanel, {
+        finding: report.findings[0]!,
+        isMultirotor: true,
+        conversation: {
+          conversationId: "c1",
+          findingId: report.findings[0]!.id,
+          findingCode: report.findings[0]!.code,
+          findingTitle: report.findings[0]!.title,
+          contextFingerprint: "fp",
+          openedAtIso: new Date().toISOString(),
+          messages: [],
+          isStale: false,
+        },
+        onSendMessage: () => {},
+        onClose: () => {},
+      })
+    );
+    expect(chatHtml).toContain("Pre-flight check");
+    expect(chatHtml).toContain("What-if: heavy-duty-lipo");
+    expect(chatHtml).toContain("AI Backend (Optional)");
   });
 });

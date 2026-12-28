@@ -5,7 +5,16 @@ import type { EngineeringFinding } from "../../features/engineering-guide/engine
 export interface EngineeringConversationPanelProps {
   readonly finding: EngineeringFinding;
   readonly conversation: EngineeringConversationState;
+  readonly isMultirotor?: boolean;
+  readonly isLoading?: boolean;
+  readonly usedFallback?: boolean;
   readonly onSendMessage: (finding: EngineeringFinding, question: string) => void;
+  readonly onAiSettingsChange?: (settings: {
+    readonly enabled: boolean;
+    readonly endpointUrl: string;
+    readonly model: string;
+    readonly apiKey: string;
+  }) => void;
   readonly onRefreshContext?: (finding: EngineeringFinding) => void;
   readonly onRequestActionPreview?: (
     finding: EngineeringFinding,
@@ -25,15 +34,48 @@ const QUICK_PROMPTS: readonly {
   { label: "Fix this issue", question: "Fix this issue" },
 ];
 
+const DRONE_QUICK_PROMPTS: readonly {
+  readonly label: string;
+  readonly question: string;
+}[] = [
+  { label: "Pre-flight check", question: "Is my drone safe to fly?" },
+  { label: "Why is my drone imbalanced?", question: "Why is my drone imbalanced?" },
+  { label: "Flight time & TWR", question: "How long will it fly?" },
+  { label: "What-if: heavy-duty-lipo", question: "What happens if I swap to heavy-duty-lipo?" },
+];
+
 export function EngineeringConversationPanel({
   finding,
   conversation,
+  isMultirotor = false,
+  isLoading = false,
+  usedFallback = false,
   onSendMessage,
+  onAiSettingsChange,
   onRefreshContext,
   onRequestActionPreview,
   onClose,
 }: EngineeringConversationPanelProps) {
   const [draft, setDraft] = useState("");
+  const [showAiSettings, setShowAiSettings] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiEndpoint, setAiEndpoint] = useState("");
+  const [aiModel, setAiModel] = useState("");
+  const [aiApiKey, setAiApiKey] = useState("");
+
+  const notifyAiSettings = (patch: Partial<{ enabled: boolean; endpointUrl: string; model: string; apiKey: string }>) => {
+    const next = {
+      enabled: patch.enabled ?? aiEnabled,
+      endpointUrl: patch.endpointUrl ?? aiEndpoint,
+      model: patch.model ?? aiModel,
+      apiKey: patch.apiKey ?? aiApiKey,
+    };
+    setAiEnabled(next.enabled);
+    setAiEndpoint(next.endpointUrl);
+    setAiModel(next.model);
+    setAiApiKey(next.apiKey);
+    onAiSettingsChange?.(next);
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -53,7 +95,15 @@ export function EngineeringConversationPanel({
       <div className="eng-quickfix-header">
         <span className="eng-action-state-badge preview">Assistant</span>
         <span className="eng-quickfix-workspace">
-          {conversation.isStale ? "Context Outdated" : "Deterministic"}
+          {conversation.isStale
+            ? "Context Outdated"
+            : isLoading
+              ? "Thinking..."
+              : usedFallback
+                ? "Deterministic Fallback"
+                : aiEnabled && aiEndpoint.trim()
+                  ? "Hybrid AI"
+                  : "Deterministic"}
         </span>
         {conversation.isStale && onRefreshContext && (
           <button
@@ -203,7 +253,7 @@ export function EngineeringConversationPanel({
       </div>
 
       <div className="eng-chat-prompts" role="group" aria-label="Suggested engineering questions">
-        {QUICK_PROMPTS.map((item) => (
+        {(isMultirotor ? [...DRONE_QUICK_PROMPTS, ...QUICK_PROMPTS] : QUICK_PROMPTS).map((item) => (
           <button
             key={item.label}
             type="button"
@@ -213,6 +263,64 @@ export function EngineeringConversationPanel({
             {item.label}
           </button>
         ))}
+      </div>
+
+      <div style={{ marginTop: 4, marginBottom: 4 }}>
+        <button
+          type="button"
+          className="sim-clear-selection-btn"
+          aria-expanded={showAiSettings}
+          onClick={() => setShowAiSettings((prev) => !prev)}
+          style={{ fontSize: 10 }}
+        >
+          {showAiSettings ? "▾" : "▸"} AI Backend (Optional)
+        </button>
+        {showAiSettings && (
+          <div
+            data-testid="ai-backend-settings"
+            style={{
+              marginTop: 4,
+              padding: 6,
+              borderRadius: 6,
+              background: "rgba(15, 23, 42, 0.45)",
+              border: "1px solid rgba(148, 163, 184, 0.2)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              fontSize: 11,
+            }}
+          >
+            <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <input
+                type="checkbox"
+                checked={aiEnabled}
+                onChange={(e) => notifyAiSettings({ enabled: e.target.checked })}
+              />
+              Enable external LLM endpoint (default Off / Deterministic)
+            </label>
+            <input
+              type="text"
+              className="eng-chat-input"
+              placeholder="Endpoint URL (session-only)"
+              value={aiEndpoint}
+              onChange={(e) => notifyAiSettings({ endpointUrl: e.target.value })}
+            />
+            <input
+              type="text"
+              className="eng-chat-input"
+              placeholder="Model name"
+              value={aiModel}
+              onChange={(e) => notifyAiSettings({ model: e.target.value })}
+            />
+            <input
+              type="password"
+              className="eng-chat-input"
+              placeholder="API key (stored in memory only)"
+              value={aiApiKey}
+              onChange={(e) => notifyAiSettings({ apiKey: e.target.value })}
+            />
+          </div>
+        )}
       </div>
 
       <form className="eng-chat-form" onSubmit={handleSubmit}>

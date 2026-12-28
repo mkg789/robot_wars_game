@@ -31,6 +31,7 @@ import type {
   EngineeringActionProposal,
   MechanicalComponentReplacementChange,
 } from "../types/engineeringActions.types";
+import { createDronePropParityProposal } from "./droneQuickFixActions";
 import { computeAssemblyActionFingerprint } from "./stateFingerprint";
 
 const SUPPORTED_CODES = new Set([
@@ -685,6 +686,9 @@ export const mechanicalMassActionHandler: EngineeringActionHandler = {
   kind: "mechanical-replace-component",
   domain: "mechanical",
   supportsFinding(finding) {
+    if (finding.domain === "mechanical" && finding.code === "drone-prop-parity-mismatch") {
+      return true;
+    }
     return (
       finding.domain === "mechanical" &&
       SUPPORTED_CODES.has(finding.code) &&
@@ -692,6 +696,9 @@ export const mechanicalMassActionHandler: EngineeringActionHandler = {
     );
   },
   createProposal(finding, context) {
+    if (finding.code === "drone-prop-parity-mismatch") {
+      return createDronePropParityProposal(finding, context);
+    }
     if (!SUPPORTED_CODES.has(finding.code)) return null;
     if (finding.verificationStatus === "unverified") return null;
     const candidate = findCandidate(finding, context);
@@ -786,6 +793,14 @@ export const mechanicalMassActionHandler: EngineeringActionHandler = {
     };
   },
   validateProposal(proposal, context) {
+    if (proposal.findingCode === "drone-prop-parity-mismatch") {
+      return {
+        valid: proposal.isApplicable && proposal.validation.valid,
+        issues: [...proposal.validation.issues],
+        warnings: [...proposal.validation.warnings],
+        blockingReason: proposal.validation.blockingReason,
+      };
+    }
     return validateCandidate(proposal, context);
   },
   applyProposal(proposal, port) {

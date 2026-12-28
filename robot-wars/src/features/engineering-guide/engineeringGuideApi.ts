@@ -12,6 +12,18 @@ export {
   PROGRAMMING_ADVISOR_THRESHOLDS,
 } from "./domain/programmingAdvisorRules";
 export {
+  DRONE_ADVICE_BY_CODE,
+  DRONE_ENGINEERING_KNOWLEDGE,
+  resolveDroneAdviceMetadata,
+  type DroneAdviceMetadata,
+  type DroneKnowledgeEntry,
+} from "./domain/droneAdvisorRules";
+export {
+  buildDroneCausalGroups,
+  type DroneCausalGroup,
+  type DroneCausalGroupId,
+} from "./domain/droneCausalGraph";
+export {
   CONNECTIVITY_AND_CONNECTOR_GUIDANCE,
   ELECTRICAL_ADVISOR_THRESHOLDS,
   type ConnectivityGuidanceEntry,
