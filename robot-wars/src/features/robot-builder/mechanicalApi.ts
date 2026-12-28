@@ -31,6 +31,9 @@ export {
   evaluateInterfaceCompatibility,
   getMountableParentParts,
   hasAttachmentCycle,
+  isAxialBrushlessMotorPart,
+  isPropellerModule,
+  isPropellerPart,
   resolvePartMountingInterfaces,
 } from "./logic/mountingInterfaces";
 export { resolveActiveDeckSurface } from "./logic/geometryAdapters";

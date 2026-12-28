@@ -84,6 +84,8 @@ const KNOWN_COMPATIBILITY: Readonly<
     "rail-slot",
     "bracket-face",
     "plate-mount",
+    "arm-zip-channel",
+    "fc-stack",
     "generic-structural",
     "motor-mount",
   ],
@@ -94,6 +96,7 @@ const KNOWN_COMPATIBILITY: Readonly<
     "rail-slot",
     "bracket-face",
     "plate-mount",
+    "arm-motor-pad",
     "generic-structural",
   ],
   "motor-shaft": ["wheel-hub", "prop-shaft"],
@@ -450,6 +453,36 @@ export function resolvePartMountingInterfaces(
   return envelopeInterfaces;
 }
 
+/** Returns true when a hardware registry module is a multirotor propeller. */
+export function isPropellerModule(
+  mod: { readonly id?: string; readonly specs?: { readonly propellerProfile?: unknown; readonly workshopProfile?: { readonly mountCategory?: string } } } | null | undefined
+): boolean {
+  if (!mod) return false;
+  if (mod.specs?.propellerProfile) return true;
+  if (mod.specs?.workshopProfile?.mountCategory === "prop-shaft") return true;
+  return Boolean(mod.id && /^prop-\d+/i.test(mod.id));
+}
+
+/** Returns true when a placed RobotPart is a multirotor propeller (distinct from rover wheels). */
+export function isPropellerPart(part: RobotPart | null | undefined): boolean {
+  if (!part) return false;
+  const mod = hardwareRegistry.resolveForPart(part);
+  if (isPropellerModule(mod)) return true;
+  return Boolean(part.wheelCatalogueId && /^prop-\d+/i.test(part.wheelCatalogueId));
+}
+
+/** Returns true for axial face-mount brushless motors (e.g., 2212 outrunners). */
+export function isAxialBrushlessMotorPart(part: RobotPart | null | undefined): boolean {
+  if (!part || part.type !== "Motor") return false;
+  return (
+    part.motorCatalogueId === "brushless-2212-outrunner" ||
+    part.electricalCatalogueId === "elec-brushless-2212" ||
+    (part.engineeringSpec?.category === "motor" &&
+      Boolean(part.engineeringSpec.technology?.startsWith("brushless-dc")) &&
+      part.engineeringSpec.mounting?.patternType === "face-mount")
+  );
+}
+
 function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface[] {
   const extents =
     part.geometry?.shape === "cylinder"
@@ -461,12 +494,10 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
   const hz = wz * 0.5;
 
   if (part.type === "Motor") {
-    const isAxialFaceMountBrushless =
-      part.motorCatalogueId === "brushless-2212-outrunner" ||
-      part.electricalCatalogueId === "elec-brushless-2212" ||
-      (part.engineeringSpec?.category === "motor" &&
-        part.engineeringSpec.technology?.startsWith("brushless-dc") &&
-        part.engineeringSpec.mounting?.patternType === "face-mount");
+    const isAxialFaceMountBrushless = isAxialBrushlessMotorPart(part);
+    // Use unrotated local size along the motor shaft (+X) so upright [0,0,PI/2] motors keep exact half-length.
+    const localMotorLen = isAxialFaceMountBrushless ? Math.max(0.01, part.size[0]) : lx;
+    const localMotorHx = localMotorLen * 0.5;
 
     return [
       {
@@ -475,7 +506,7 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
           ? "Rear X-Mount Base (-X)"
           : "Motor Housing Base",
         kind: "motor-mount",
-        position: isAxialFaceMountBrushless ? [-hx, 0, 0] : [0, -hhy, 0],
+        position: isAxialFaceMountBrushless ? [-localMotorHx, 0, 0] : [0, -hhy, 0],
         rotation: isAxialFaceMountBrushless ? [0, 0, -Math.PI / 2] : [0, 0, 0],
         compatibleWith: [
           "foundation-deck",
@@ -484,6 +515,7 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
           "rail-slot",
           "bracket-face",
           "plate-mount",
+          "arm-motor-pad",
           "generic-structural",
         ],
         compatibilityStatus: "compatible",
@@ -493,7 +525,7 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
         id: "motor-shaft",
         label: "Motor Output Shaft",
         kind: "motor-shaft",
-        position: [hx + lx * 0.55, 0, 0],
+        position: [localMotorHx + localMotorLen * 0.55, 0, 0],
         rotation: [0, 0, 0],
         compatibleWith: ["wheel-hub"],
         compatibilityStatus:
@@ -511,14 +543,33 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
               id: "prop-shaft",
               label: "Propeller Hub Shaft (+X / +Y coaxial)",
               kind: "prop-shaft" as const,
-              position: [hx + lx * 0.4, 0, 0] as [number, number, number],
-              rotation: [0, 0, 0] as [number, number, number],
+              // Seats prop hub flush on the bearing boss shoulder (3 mm past bell cap, shaft extends 12 mm).
+              // Rotation [0, 0, -PI/2] aligns child prop local +Y along motor local +X (world +Y when upright).
+              position: [localMotorHx + 0.003, 0, 0] as [number, number, number],
+              rotation: [0, 0, -Math.PI / 2] as [number, number, number],
               compatibleWith: ["prop-shaft" as const],
               compatibilityStatus: "compatible" as const,
               provenance: ESTIMATED_INTERFACE_PROVENANCE,
             },
           ]
         : []),
+    ];
+  }
+
+  if (isPropellerPart(part)) {
+    // Matches PropellerGraphics hub height (size[1] * 0.72, centered at y = 0).
+    const hubH = Math.max(0.005, part.size[1] * 0.72);
+    return [
+      {
+        id: "prop-hub",
+        label: "Propeller Hub Bore",
+        kind: "prop-shaft",
+        position: [0, -hubH * 0.5, 0],
+        rotation: [0, 0, 0],
+        compatibleWith: ["prop-shaft"],
+        compatibilityStatus: "compatible",
+        provenance: ESTIMATED_INTERFACE_PROVENANCE,
+      },
     ];
   }
 
@@ -600,6 +651,25 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
         },
       ];
     }
+    if (mountCategory === "fc-stack") {
+      return [
+        {
+          id: "component-base",
+          label: "FC Stack Mount (30.5×30.5 mm)",
+          kind: "fc-stack",
+          position: [0, -hhy, 0],
+          rotation: [0, 0, 0],
+          compatibleWith: [
+            "fc-stack",
+            "foundation-deck",
+            "plate-mount",
+            "generic-structural",
+          ],
+          compatibilityStatus: "compatible",
+          provenance: ESTIMATED_INTERFACE_PROVENANCE,
+        },
+      ];
+    }
     return [
       {
         id: "component-base",
@@ -610,6 +680,7 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
         compatibleWith: [
           "foundation-deck",
           "plate-mount",
+          "arm-zip-channel",
           "rail-slot",
           "generic-structural",
         ],

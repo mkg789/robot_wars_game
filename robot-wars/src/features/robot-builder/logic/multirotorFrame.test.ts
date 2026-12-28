@@ -1,4 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Euler, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
+import PartInspectorPanel from "../../../components/workshop/PartInspectorPanel";
+import { useRobotStore } from "../../../store/robotStore";
 import { hardwareRegistry } from "../../../hardware/registry/hardwareRegistry";
 import { validateRobotAssembly } from "./assemblyValidation";
 import {
@@ -12,6 +17,7 @@ import {
   generateProceduralFoundationAssembly,
 } from "./proceduralFoundation";
 import {
+  evaluateInterfaceCompatibility,
   getFoundationMountingInterfaces,
   resolvePartMountingInterfaces,
 } from "./mountingInterfaces";
@@ -238,5 +244,158 @@ describe("Phase 1: Multirotor Archetype, Quad-X Frame & Rotor Mount Interfaces",
     expect(stability.groundClearance.status).toBe("no-wheels");
     expect(stability.forwardTipAngleDeg).toBeUndefined();
     expect(stability.warnings).toEqual([]);
+  });
+
+  it("mounts 4x brushless-2212-outrunner onto arm-tip-m1..m4 upright and 4x props coaxially onto prop-shaft via real store install path", () => {
+    const store = useRobotStore.getState();
+    store.startNewBuild();
+    store.configureProceduralFoundation({
+      architecture: "quad-x",
+      multirotor: {
+        wheelbaseM: 0.45,
+        armWidthM: 0.022,
+        armThicknessM: 0.008,
+        includeLandingSkids: true,
+        landingSkidHeightM: 0.045,
+        propClearanceRadiusM: 0.127,
+        stackPatternMm: 30.5,
+      },
+    });
+    store.confirmFoundation();
+
+    // 1. Install 4x brushless-2212-outrunner
+    const motorIds = [0, 1, 2, 3].map(() =>
+      store.installHardwareComponent("brushless-2212-outrunner")
+    );
+    expect(motorIds.every((id) => Boolean(id))).toBe(true);
+
+    let state = useRobotStore.getState();
+    const motorConns = motorIds.map((id) =>
+      state.connections.find((c) => (c.childId ?? c.targetId) === id)!
+    );
+    expect(motorConns.map((c) => c.parentMountPointId).sort()).toEqual([
+      "arm-tip-m1",
+      "arm-tip-m2",
+      "arm-tip-m3",
+      "arm-tip-m4",
+    ]);
+
+    // Verify shaft points straight UP (+Y) and bottom seats flush on arm pad
+    for (const id of motorIds) {
+      const m = state.parts.find((p) => p.id === id)!;
+      const shaftDir = new Vector3(1, 0, 0).applyEuler(new Euler(...m.rotation, "XYZ"));
+      expect(shaftDir.y).toBeCloseTo(1, 3);
+      const pad = state.parts.find((p) => p.id === "foundation-member-motor-pad-m1")!;
+      const padTopY = pad.position[1] + pad.size[1] * 0.5;
+      expect(m.position[1] - m.size[0] * 0.5).toBeCloseTo(padTopY, 3);
+    }
+
+    // 2. Install 2x prop-1045-ccw and 2x prop-1045-cw (auto-matched to M1/M4 CCW, M2/M3 CW)
+    store.installHardwareComponent("standard-lipo");
+    const ccw1 = store.installHardwareComponent("prop-1045-ccw")!;
+    const ccw2 = store.installHardwareComponent("prop-1045-ccw")!;
+    const cw1 = store.installHardwareComponent("prop-1045-cw")!;
+    const cw2 = store.installHardwareComponent("prop-1045-cw")!;
+    expect([ccw1, ccw2, cw1, cw2].every(Boolean)).toBe(true);
+
+    state = useRobotStore.getState();
+    const propConns = [ccw1, ccw2, cw1, cw2].map((id) =>
+      state.connections.find((c) => (c.childId ?? c.targetId) === id)!
+    );
+    for (const conn of propConns) {
+      expect(conn.parentMountPointId).toBe("prop-shaft");
+      expect(conn.childMountPointId).toBe("prop-hub");
+    }
+
+    const motorCornerById = new Map(
+      motorConns.map((c) => [c.childId ?? c.targetId, c.parentMountPointId])
+    );
+    expect(
+      [ccw1, ccw2]
+        .map((id) => motorCornerById.get(state.connections.find((c) => (c.childId ?? c.targetId) === id)!.parentId))
+        .sort()
+    ).toEqual(["arm-tip-m1", "arm-tip-m4"]);
+    expect(
+      [cw1, cw2]
+        .map((id) => motorCornerById.get(state.connections.find((c) => (c.childId ?? c.targetId) === id)!.parentId))
+        .sort()
+    ).toEqual(["arm-tip-m2", "arm-tip-m3"]);
+
+    // Verify coaxial XZ seating and zero incompatible-interface diagnostics
+    const report = validateRobotAssembly({
+      foundation: state.foundation,
+      parts: state.parts,
+      connections: state.connections,
+      drivetrain: state.drivetrain,
+    });
+    expect(
+      report.diagnostics.some(
+        (d) =>
+          d.code === "incompatible-interface" &&
+          (d.message.includes("foundation-deck") || d.message.includes("motor-mount"))
+      )
+    ).toBe(false);
+    expect(report.droneProfile?.parity.status).toBe("ok");
+    expect(report.droneProfile?.propulsion.thrustToWeightRatio).toBeGreaterThan(2.5);
+
+    // 3. Re-parent a prop from M1 to M2 via attachPart and resize wheelbaseM 0.45 -> 0.50 m
+    const m2Id = motorConns.find((c) => c.parentMountPointId === "arm-tip-m2")!.childId;
+    const m1PropId = propConns.find((c) => motorCornerById.get(c.parentId) === "arm-tip-m1")!.childId;
+    expect(store.attachPart(m1PropId, m2Id, "prop-shaft", "prop-hub")).toBe(true);
+    state = useRobotStore.getState();
+    const m2Part = state.parts.find((p) => p.id === m2Id)!;
+    const movedProp = state.parts.find((p) => p.id === m1PropId)!;
+    expect(movedProp.position[0]).toBeCloseTo(m2Part.position[0], 4);
+    expect(movedProp.position[2]).toBeCloseTo(m2Part.position[2], 4);
+    expect(movedProp.position[1]).toBeGreaterThan(m2Part.position[1] + 0.015);
+
+    // Resize wheelbaseM 0.45 -> 0.50 m and verify motors + attached props move coaxially
+    store.configureProceduralFoundation({
+      architecture: "quad-x",
+      multirotor: {
+        ...state.foundation!.procedural!.multirotor!,
+        wheelbaseM: 0.5,
+      },
+    });
+    state = useRobotStore.getState();
+    const m2After = state.parts.find((p) => p.id === m2Id)!;
+    const propAfter = state.parts.find((p) => p.id === m1PropId)!;
+    const padM2After = state.parts.find((p) => p.id === "foundation-member-motor-pad-m2")!;
+    expect(m2After.position[0]).toBeCloseTo(padM2After.position[0], 4);
+    expect(m2After.position[2]).toBeCloseTo(padM2After.position[2], 4);
+    expect(propAfter.position[0]).toBeCloseTo(m2After.position[0], 4);
+    expect(propAfter.position[2]).toBeCloseTo(m2After.position[2], 4);
+
+    // 4. PartInspector parent list for a propeller lists placed motors with corner labels & excludes chassis
+    const inspectorHtml = renderToStaticMarkup(
+      createElement(PartInspectorPanel, {
+        part: propAfter,
+        parts: state.parts,
+        connections: state.connections,
+        foundation: state.foundation,
+        diagnostics: [],
+        onPreviewTransform: () => {},
+        onApplyTransform: () => {},
+        onReplaceStructuralPart: () => {},
+        onDuplicatePart: () => {},
+        onAttachPart: () => {},
+        onDetachPart: () => {},
+        onDeletePart: () => {},
+      })
+    );
+    expect(inspectorHtml).toContain("(M1)");
+    expect(inspectorHtml).toContain("(M2)");
+    expect(inspectorHtml).not.toContain('value="foundation-chassis"');
+
+    // Quad-X foundation-top-center still rejects motor-mount
+    const quadDeck = getFoundationMountingInterfaces(state.foundation!).find(
+      (i) => i.id === "foundation-top-center"
+    )!;
+    const motorMountIface = resolvePartMountingInterfaces(m2After, state.foundation).find(
+      (i) => i.id === "motor-mount"
+    )!;
+    expect(evaluateInterfaceCompatibility(quadDeck, motorMountIface).status).toBe(
+      "incompatible"
+    );
   });
 });

@@ -25,8 +25,10 @@ import {
 import {
   computeAttachedChildTransform,
   computeRelativeEulerRotation,
+  isPropellerPart,
   resolvePartMountingInterfaces,
 } from "./mountingInterfaces";
+import { isMultirotorFoundation } from "./multirotorFrame";
 import { generateMotorMountZones } from "./mountingZones";
 import { calculateGroundDatum } from "./robotStability";
 
@@ -291,6 +293,18 @@ export function resolveComponentPlacementProfile(
       restrictedSurfaceIds: ALL_SURFACE_IDS,
       restrictionHint:
         "Shaft-mounted wheel follows its motor automatically. Detach first to move independently.",
+    };
+  }
+
+  if (isPropellerPart(part)) {
+    return {
+      isMovable: true,
+      isRotatable: true,
+      roleLabel: "Multirotor Propeller",
+      compatibleSurfaceIds: [],
+      restrictedSurfaceIds: ALL_SURFACE_IDS,
+      restrictionHint:
+        "Propellers mount coaxially onto a brushless motor prop-shaft. Use Attach Parent in Part Inspector or snap near a motor.",
     };
   }
 
@@ -656,7 +670,41 @@ export function resolveComponentSnapTargets(
   if (!profile.isMovable) return [];
 
   const targets: SnapPointTarget[] = [];
-  if (part.type === "Motor") {
+  if (isPropellerPart(part)) {
+    const motors = (structuralParts ?? []).filter(
+      (p) =>
+        p.type === "Motor" &&
+        resolvePartMountingInterfaces(p, foundation).some(
+          (i) => i.id === "prop-shaft"
+        )
+    );
+    const propIfaces = resolvePartMountingInterfaces(part, foundation);
+    const propHubIface =
+      propIfaces.find((i) => i.id === "prop-hub") ?? propIfaces[0];
+    for (const motor of motors) {
+      const mIfaces = resolvePartMountingInterfaces(motor, foundation);
+      const shaftIface = mIfaces.find((i) => i.id === "prop-shaft");
+      if (!shaftIface || !propHubIface) continue;
+      const attached = computeAttachedChildTransform(
+        motor,
+        shaftIface,
+        part,
+        propHubIface
+      );
+      targets.push({
+        id: `prop-shaft:${motor.id}`,
+        label: `${motor.name} (prop-shaft)`,
+        surfaceId: "surface-top",
+        position: attached.worldPosition,
+        rotation: attached.worldRotation,
+        mountPointPosition: attached.worldPosition,
+        kind: "interface",
+      });
+    }
+    return targets;
+  }
+
+  if (part.type === "Motor" && !isMultirotorFoundation(foundation)) {
     const zones = generateMotorMountZones(foundation);
     for (const zone of zones) {
       const zoneNormal: [number, number, number] =

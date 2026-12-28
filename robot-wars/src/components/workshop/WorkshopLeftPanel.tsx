@@ -44,6 +44,7 @@ import type {
   WheelCatalogueId,
 } from "../../features/robot-builder/types/robot.types";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
+import { isPropellerModule } from "../../features/robot-builder/logic/mountingInterfaces";
 import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
 import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
 import FoundationStagePanel from "./FoundationStagePanel";
@@ -384,7 +385,10 @@ export function WorkshopLeftPanel({
       mod.specs.connectivityProfile
     ) {
       setSelectedConnectivityId(mod.id);
-    } else if (mod.category === "wheels" && mod.specs.wheelProfile) {
+    } else if (
+      mod.category === "wheels" &&
+      (mod.specs.wheelProfile || mod.specs.propellerProfile)
+    ) {
       onSelectWheelCatalogueItem(mod.id);
     } else if (mod.category === "sensors" && mod.specs.sensorProfile) {
       onSelectSensorCatalogueItem(mod.id);
@@ -499,9 +503,22 @@ export function WorkshopLeftPanel({
 
     let placedId: string | null = null;
     if (onInstallHardwareComponent) {
+      const mountCategory =
+        mod.specs.workshopProfile?.mountCategory ??
+        mod.specs.electricalCatalogueProfile?.mechanicalMountCategory;
+      const shouldAutoRouteQuadX =
+        isMultirotorFoundation(foundation) &&
+        (!activeMountParent || activeMountParent.id === "foundation-chassis") &&
+        (isPropellerModule(mod) ||
+          mod.id === "brushless-2212-outrunner" ||
+          mountCategory === "fc-stack" ||
+          mod.id === "elec-esc-brushless-30a" ||
+          mod.id === "elec-esc-brushed-30a");
       placedId = onInstallHardwareComponent(mod.id, {
-        parentId: activeMountParent?.id,
-        parentInterfaceId: activeMountParentInterface?.id,
+        parentId: isPropellerModule(mod) ? undefined : activeMountParent?.id,
+        parentInterfaceId: shouldAutoRouteQuadX
+          ? undefined
+          : activeMountParentInterface?.id,
         motorId: mod.category === "wheels" ? effectiveWheelMotorId : undefined,
       });
     } else if (

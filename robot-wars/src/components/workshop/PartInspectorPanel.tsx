@@ -18,8 +18,10 @@ import {
   evaluateMotorWheelCompatibility,
 } from "../../features/robot-builder/logic/mechanicalCompatibility";
 import {
+  evaluateInterfaceCompatibility,
   getMountableParentParts,
   hasAttachmentCycle,
+  isPropellerPart,
   resolvePartMountingInterfaces,
 } from "../../features/robot-builder/logic/mountingInterfaces";
 import {
@@ -246,6 +248,8 @@ export default function PartInspectorPanel({
     ? parts.find((p) => p.id === (activeConnection.parentId ?? activeConnection.sourceId))
     : undefined;
 
+  const isPropChild = isPropellerPart(part);
+
   const validAttachParents = useMemo(() => {
     const cycleSafe = (candidate: RobotPart) =>
       candidate.id !== part.id &&
@@ -255,10 +259,35 @@ export default function PartInspectorPanel({
         candidate.id,
         part.id
       );
+    if (isPropChild) {
+      return parts.filter(
+        (candidate) =>
+          cycleSafe(candidate) &&
+          candidate.type === "Motor" &&
+          resolvePartMountingInterfaces(candidate, foundation).some(
+            (iface) => iface.id === "prop-shaft"
+          )
+      );
+    }
     const structural = getMountableParentParts(parts).filter(cycleSafe);
     if (structural.length > 0) return structural;
     return parts.filter(cycleSafe);
-  }, [parts, connections, part.id]);
+  }, [parts, connections, part.id, isPropChild, foundation]);
+
+  const formatParentOptionLabel = (candidate: RobotPart): string => {
+    if (!isPropChild) return candidate.name;
+    const cornerConn = connections.find(
+      (c) =>
+        (c.childId ?? c.targetId) === candidate.id &&
+        (c.parentId ?? c.sourceId) === "foundation-chassis" &&
+        c.parentMountPointId?.startsWith("arm-tip-")
+    );
+    if (cornerConn?.parentMountPointId) {
+      const corner = cornerConn.parentMountPointId.replace("arm-tip-", "").toUpperCase();
+      return `${candidate.name} (${corner})`;
+    }
+    return candidate.name;
+  };
 
   const [targetParentId, setTargetParentId] = useState<string>(
     currentParent?.id ?? validAttachParents[0]?.id ?? "foundation-chassis"
@@ -280,8 +309,22 @@ export default function PartInspectorPanel({
     [part, foundation]
   );
 
+  const defaultCompatibleParentIface = useMemo(() => {
+    const childIface = childInterfaces[0];
+    if (!childIface || parentInterfaces.length === 0) return parentInterfaces[0];
+    return (
+      parentInterfaces.find(
+        (iface) =>
+          evaluateInterfaceCompatibility(iface, childIface, {
+            parentType: chosenParent?.type,
+            childType: part.type,
+          }).status === "compatible"
+      ) ?? parentInterfaces[0]
+    );
+  }, [parentInterfaces, childInterfaces, chosenParent?.type, part.type]);
+
   const [targetParentIfaceId, setTargetParentIfaceId] = useState<string>(
-    activeConnection?.parentMountPointId ?? parentInterfaces[0]?.id ?? ""
+    activeConnection?.parentMountPointId ?? defaultCompatibleParentIface?.id ?? ""
   );
   const [targetChildIfaceId, setTargetChildIfaceId] = useState<string>(
     activeConnection?.childMountPointId ?? childInterfaces[0]?.id ?? ""
@@ -289,6 +332,7 @@ export default function PartInspectorPanel({
 
   const selectedParentIface =
     parentInterfaces.find((i) => i.id === targetParentIfaceId) ??
+    defaultCompatibleParentIface ??
     parentInterfaces[0] ??
     null;
   const selectedChildIface =
@@ -316,7 +360,7 @@ export default function PartInspectorPanel({
         foundation,
       });
     }
-    if (part.type === "Wheel") {
+    if (part.type === "Wheel" && !isPropChild) {
       return evaluateMotorWheelCompatibility({
         motor: currentParent,
         wheel: part,
@@ -324,7 +368,7 @@ export default function PartInspectorPanel({
       });
     }
     return null;
-  }, [part, currentParent, foundation]);
+  }, [part, currentParent, foundation, isPropChild]);
 
   const attachedChildrenCount = useMemo(
     () =>
@@ -336,7 +380,7 @@ export default function PartInspectorPanel({
   const isRotatableImportedFoundation =
     isFoundationRoot && Boolean(part.meshAssetId);
   const isLockedDriveComponent =
-    Boolean(activeConnection) && part.type === "Wheel";
+    Boolean(activeConnection) && part.type === "Wheel" && !isPropChild;
   const canEditPosition = !isFoundationRoot && !isLockedDriveComponent;
   const canEditRotation =
     (!isFoundationRoot || isRotatableImportedFoundation) &&
@@ -903,14 +947,16 @@ export default function PartInspectorPanel({
                 : "Unattached (Free)"}
             </span>
           </div>
-          {!currentParent && validAttachParents.length > 0 && part.type !== "Wheel" && (
+          {!currentParent && validAttachParents.length > 0 && (part.type !== "Wheel" || isPropChild) && (
             <div className="workshop-compat-check-row warning" role="status">
               <span>
-                Detached — select a structural parent below to re-attach {part.name}.
+                {isPropChild
+                  ? `Detached — select a brushless motor below to mount ${part.name}.`
+                  : `Detached — select a structural parent below to re-attach ${part.name}.`}
               </span>
             </div>
           )}
-          {validAttachParents.length > 0 && part.type !== "Wheel" && (
+          {validAttachParents.length > 0 && (part.type !== "Wheel" || isPropChild) && (
             <>
               <label className="sim-select-field">
                 <span>Parent Component</span>
@@ -924,7 +970,7 @@ export default function PartInspectorPanel({
                 >
                   {validAttachParents.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name}
+                      {formatParentOptionLabel(p)}
                     </option>
                   ))}
                 </select>

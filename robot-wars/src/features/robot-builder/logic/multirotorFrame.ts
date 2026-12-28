@@ -385,6 +385,8 @@ export function getQuadXMountInterfaces(
   const plateThickM = 0.003;
   const bottomPlateWorldY = skidH + plateThickM * 0.5;
   const armTopWorldY = bottomPlateWorldY + plateThickM * 0.5 + cfg.armThicknessM;
+  // Motor-mount pad thickness is armThicknessM * 1.15 centered +0.075 * armThicknessM above armCenterY
+  const motorPadTopWorldY = armTopWorldY + cfg.armThicknessM * 0.15;
   const standoffH = Math.max(0.025, Math.min(0.05, foundation.height - plateThickM * 2));
   const topPlateWorldY = bottomPlateWorldY + plateThickM + standoffH + plateThickM;
   const patternM = cfg.stackPatternMm / 1000;
@@ -439,7 +441,7 @@ export function getQuadXMountInterfaces(
       id: `arm-tip-${slot.id}`,
       label: `${slot.label} Motor Pad (16×19 / 16×16 mm)`,
       kind: "arm-motor-pad",
-      position: [slot.tipX, armTopWorldY - rootY, slot.tipZ],
+      position: [slot.tipX, motorPadTopWorldY - rootY, slot.tipZ],
       rotation: [0, slot.armRotationY, 0],
       compatibleWith: ["motor-mount", "arm-motor-pad"],
       compatibilityStatus: "compatible",

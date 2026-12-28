@@ -25,12 +25,16 @@ import {
   resolveParentInterfaceIdForSurface,
   resolveResetPartTransform,
   hasAttachmentCycle,
+  isAxialBrushlessMotorPart,
+  isPropellerModule,
+  isPropellerPart,
   resolvePartMountingInterfaces,
   prepareStructuralPartReplacement,
   reanchorMountedChildrenOnParentResize,
   sanitizeAssemblyGraph,
   syncImportedPartFromSize,
 } from "../../features/robot-builder/mechanicalApi";
+import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
 import {
   getFoundationGeometryDescriptor,
   getPartBoxExtents,
@@ -1364,22 +1368,89 @@ export function createPartsSlice(
           };
 
           const draftPart = snapshotRemotePartMetadata(mod.id, basePart);
+          const isQuadX = isMultirotorFoundation(state.foundation);
+          let resolvedParentInterfaceId = options?.parentInterfaceId;
+          let explicitQuadStackPos = options?.position;
+
+          if (
+            isQuadX &&
+            (!options?.parentId || options.parentId === "foundation-chassis") &&
+            !resolvedParentInterfaceId &&
+            !options?.position
+          ) {
+            const occupiedParentIfaces = new Set(
+              state.connections
+                .filter((c) => {
+                  if ((c.parentId ?? c.sourceId) !== "foundation-chassis") return false;
+                  const cid = c.childId ?? c.targetId;
+                  // Ignore procedural frame member links (motor pads, arms, skids)
+                  return !cid.startsWith("foundation-member-");
+                })
+                .map((c) => c.parentMountPointId)
+                .filter((id): id is string => Boolean(id))
+            );
+            const mountCategory =
+              mod.specs.workshopProfile?.mountCategory ??
+              mod.specs.electricalCatalogueProfile?.mechanicalMountCategory;
+            if (isAxialBrushlessMotorPart(draftPart)) {
+              const armTipIds = ["arm-tip-m1", "arm-tip-m2", "arm-tip-m3", "arm-tip-m4"];
+              resolvedParentInterfaceId =
+                armTipIds.find((id) => !occupiedParentIfaces.has(id)) ?? armTipIds[0];
+            } else if (mountCategory === "fc-stack") {
+              resolvedParentInterfaceId = "fc-stack-center";
+              // Stack vertically with clearance when another fc-stack board already occupies the center
+              const existingStackParts = state.connections
+                .filter(
+                  (c) =>
+                    (c.parentId ?? c.sourceId) === "foundation-chassis" &&
+                    c.parentMountPointId === "fc-stack-center"
+                )
+                .map((c) => state.parts.find((p) => p.id === (c.childId ?? c.targetId)))
+                .filter((p): p is RobotPart => {
+                  if (!p) return false;
+                  const m = hardwareRegistry.resolveForPart(p);
+                  return (
+                    m?.specs.workshopProfile?.mountCategory === "fc-stack" ||
+                    m?.specs.electricalCatalogueProfile?.mechanicalMountCategory === "fc-stack"
+                  );
+                });
+              if (existingStackParts.length > 0) {
+                const topStackY = Math.max(
+                  ...existingStackParts.map((p) => p.position[1] + p.size[1] * 0.5)
+                );
+                explicitQuadStackPos = [
+                  0,
+                  Number((topStackY + 0.004 + dims[1] * 0.5).toFixed(4)),
+                  0,
+                ];
+              }
+            } else if (
+              mod.id === "elec-esc-brushless-30a" ||
+              mod.id === "elec-esc-brushed-30a"
+            ) {
+              const armZipIds = ["arm-zip-m1", "arm-zip-m2", "arm-zip-m3", "arm-zip-m4"];
+              resolvedParentInterfaceId =
+                armZipIds.find((id) => !occupiedParentIfaces.has(id)) ?? armZipIds[0];
+            }
+          }
+
           const isDefaultChassisBracketFace =
+            !isQuadX &&
             mod.specs.workshopProfile?.mountCategory === "bracket-face" &&
             (!options?.parentId || options.parentId === "foundation-chassis") &&
-            !options?.parentInterfaceId &&
-            !options?.position;
+            !resolvedParentInterfaceId &&
+            !explicitQuadStackPos;
           const mounted = mountPartOnAssemblyParent({
             state,
             draftPart,
             parentId: options?.parentId,
             parentInterfaceId:
-              options?.parentInterfaceId ??
+              resolvedParentInterfaceId ??
               (isDefaultChassisBracketFace
                 ? "foundation-left-rail"
                 : undefined),
             childInterfaceId: options?.childInterfaceId,
-            explicitPosition: options?.position,
+            explicitPosition: explicitQuadStackPos,
           });
           createdId = mounted.mountedPartId;
 
@@ -1503,6 +1574,138 @@ export function createPartsSlice(
             mechanical: { ...mod.specs.motorProfile.mechanical },
           },
         });
+      }
+
+      if (mod.category === "wheels" && isPropellerModule(mod)) {
+        const propSpin = mod.specs.propellerProfile?.spinDirection;
+        const newId = options?.id ?? crypto.randomUUID();
+        let createdId: string | null = null;
+        set((state) => {
+          const brushlessMotors = state.parts.filter(
+            (p) => isAxialBrushlessMotorPart(p)
+          );
+          const occupiedMotorIds = new Set(
+            state.connections
+              .filter((c) => {
+                const child = state.parts.find(
+                  (p) => p.id === (c.childId ?? c.targetId)
+                );
+                return child && isPropellerPart(child);
+              })
+              .map((c) => c.parentId ?? c.sourceId)
+          );
+
+          const preferredSpinCorners =
+            propSpin === "cw"
+              ? ["arm-tip-m2", "arm-tip-m3"]
+              : propSpin === "ccw"
+                ? ["arm-tip-m1", "arm-tip-m4"]
+                : [];
+          const motorCornerIface = (motorId: string) =>
+            state.connections.find(
+              (c) =>
+                (c.childId ?? c.targetId) === motorId &&
+                (c.parentId ?? c.sourceId) === "foundation-chassis"
+            )?.parentMountPointId;
+
+          const explicitOrSelected = options?.motorId ?? options?.parentId ?? state.selectedId;
+          const selectedEligible = explicitOrSelected
+            ? brushlessMotors.find(
+                (m) => m.id === explicitOrSelected && !occupiedMotorIds.has(m.id)
+              )
+            : undefined;
+          const spinMatchedMotor = brushlessMotors.find(
+            (m) =>
+              !occupiedMotorIds.has(m.id) &&
+              preferredSpinCorners.includes(motorCornerIface(m.id) ?? "")
+          );
+          const anyFreeMotor = brushlessMotors.find(
+            (m) => !occupiedMotorIds.has(m.id)
+          );
+          const targetMotor = selectedEligible ?? spinMatchedMotor ?? anyFreeMotor ?? null;
+
+          const dims: [number, number, number] = [
+            mod.specs.dimensions.length,
+            mod.specs.dimensions.height,
+            mod.specs.dimensions.width,
+          ];
+          const existingCount = state.parts.filter(
+            (p) => p.wheelCatalogueId === mod.id
+          ).length;
+          const draftProp: RobotPart = {
+            id: newId,
+            name:
+              options?.name ??
+              (existingCount > 0 ? `${mod.name} #${existingCount + 1}` : mod.name),
+            type: "Wheel",
+            wheelCatalogueId: mod.id,
+            position: options?.position
+              ? ([...options.position] as [number, number, number])
+              : [0, 0.12, 0],
+            rotation: [0, 0, 0],
+            size: dims,
+            color: mod.specs.color,
+            mass: mod.specs.massKg,
+            massKg: mod.specs.massKg,
+            geometry: structuredClone(mod.specs.geometry),
+            ...(targetMotor ? { parentAttachmentId: targetMotor.id } : {}),
+          };
+
+          if (targetMotor) {
+            const motorIfaces = resolvePartMountingInterfaces(
+              targetMotor,
+              state.foundation
+            );
+            const propIfaces = resolvePartMountingInterfaces(
+              draftProp,
+              state.foundation
+            );
+            const parentIface =
+              motorIfaces.find((i) => i.id === "prop-shaft") ?? motorIfaces[0];
+            const childIface =
+              propIfaces.find((i) => i.id === "prop-hub") ?? propIfaces[0];
+            const attached = computeAttachedChildTransform(
+              targetMotor,
+              parentIface,
+              draftProp,
+              childIface
+            );
+            const placedProp: RobotPart = {
+              ...draftProp,
+              position: attached.worldPosition,
+              rotation: attached.worldRotation,
+            };
+            const newConn: RobotConnection = {
+              id: crypto.randomUUID(),
+              sourceId: targetMotor.id,
+              targetId: newId,
+              parentId: targetMotor.id,
+              childId: newId,
+              parentMountPointId: parentIface.id,
+              childMountPointId: childIface.id,
+              relativePosition: attached.relativePosition,
+              relativeRotation: attached.relativeRotation,
+              type: "Mechanical",
+            };
+            createdId = newId;
+            return {
+              parts: [...state.parts, placedProp],
+              connections: [...state.connections, newConn],
+              selectedId: newId,
+              transformMode: "translate" as const,
+              moveAxis: "free" as const,
+            };
+          }
+
+          createdId = newId;
+          return {
+            parts: [...state.parts, draftProp],
+            selectedId: newId,
+            transformMode: "translate" as const,
+            moveAxis: "free" as const,
+          };
+        });
+        return createdId;
       }
 
       if (mod.category === "wheels" && mod.specs.wheelProfile) {
@@ -1707,14 +1910,25 @@ export function createPartsSlice(
           childInterfaces.find((i) => i.id === childInterfaceId) ??
           childInterfaces[0];
 
+        const isPropMount =
+          parentPart.type === "Motor" && isPropellerPart(childPart);
         const isMotorWheel =
-          parentPart.type === "Motor" && childPart.type === "Wheel";
+          !isPropMount &&
+          parentPart.type === "Motor" &&
+          childPart.type === "Wheel";
         if (isMotorWheel && !isMotorWheelCatalogueCompatible(parentPart, childPart)) {
           return state;
         }
         const connectionType: RobotConnection["type"] = isMotorWheel
           ? "Motor-Wheel"
           : "Mechanical";
+
+        const resolvedParentIface = isPropMount
+          ? parentInterfaces.find((i) => i.id === "prop-shaft") ?? parentIface
+          : parentIface;
+        const resolvedChildIface = isPropMount
+          ? childInterfaces.find((i) => i.id === "prop-hub") ?? childIface
+          : childIface;
 
         const attachmentId = crypto.randomUUID();
         let relPos: [number, number, number];
@@ -1726,12 +1940,12 @@ export function createPartsSlice(
             resolveWheelWidthForMount(childPart)
           );
           relRot = [0, 0, 0];
-        } else if (parentIface && childIface) {
+        } else if (resolvedParentIface && resolvedChildIface) {
           const result = computeAttachedChildTransform(
             parentPart,
-            parentIface,
+            resolvedParentIface,
             childPart,
-            childIface
+            resolvedChildIface
           );
           const isHorizontalTopMount =
             (parentIface.kind === "foundation-deck" ||
@@ -1772,8 +1986,12 @@ export function createPartsSlice(
           targetId: childId,
           parentId,
           childId,
-          parentMountPointId: parentIface?.id ?? (isMotorWheel ? "motor-shaft" : "generic-mount"),
-          childMountPointId: childIface?.id ?? (isMotorWheel ? "wheel-hub" : "generic-mount"),
+          parentMountPointId:
+            resolvedParentIface?.id ??
+            (isMotorWheel ? "motor-shaft" : isPropMount ? "prop-shaft" : "generic-mount"),
+          childMountPointId:
+            resolvedChildIface?.id ??
+            (isMotorWheel ? "wheel-hub" : isPropMount ? "prop-hub" : "generic-mount"),
           relativePosition: relPos,
           relativeRotation: relRot,
           type: connectionType,

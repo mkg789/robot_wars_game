@@ -1474,6 +1474,12 @@ export function validateRobotAssembly(params: {
             continue;
           }
           if (check.status === "error") {
+            const isQuadXDeckMotorError =
+              isMultirotor &&
+              childPart.type === "Motor" &&
+              parentPart.id === "foundation-chassis" &&
+              (conn.parentMountPointId === "foundation-top-center" ||
+                check.message.includes("foundation-deck"));
             pushDiagnostic({
               id: `compat-${conn.id}-${check.id}`,
               severity: "error",
@@ -1483,9 +1489,13 @@ export function validateRobotAssembly(params: {
               subsystem: "compatibility",
               title: "Incompatible mounting interface",
               message: `${childPart.name} → ${parentPart.name}: ${check.message}`,
-              reason: check.assumption ?? check.message,
+              reason: isQuadXDeckMotorError
+                ? "On a Quad-X multirotor frame, brushless motors must mount on arm-tip motor pads (arm-tip-m1..m4) rather than the central electronics deck (foundation-deck)."
+                : check.assumption ?? check.message,
               conditionEvaluated: `Attachment compatibility check (${check.aspect})`,
-              correctiveAction: check.correctiveAction,
+              correctiveAction: isQuadXDeckMotorError
+                ? "Open Part Inspector and switch Parent Interface to arm-tip-m1, arm-tip-m2, arm-tip-m3, or arm-tip-m4."
+                : check.correctiveAction,
               provenanceMethod: check.provenance?.method,
             });
           } else if (check.status === "warning") {

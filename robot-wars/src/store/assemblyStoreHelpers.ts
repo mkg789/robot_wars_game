@@ -30,6 +30,7 @@ import {
   computeAttachedChildTransform,
   computeRelativeEulerRotation,
   computeRelativeTransformBetweenParts,
+  isPropellerPart,
   resolvePartMountingInterfaces,
 } from "../features/robot-builder/logic/mountingInterfaces";
 import { resolveImportedFoundationSeatedPosition } from "../features/robot-builder/logic/componentPlacement3D";
@@ -1071,6 +1072,43 @@ export function remapFoundationConnections(
     const childId = connection.childId ?? connection.targetId;
     const childPart = partsById.get(childId);
     if (!childPart) return connection;
+
+    if (isPropellerPart(childPart)) {
+      return connection;
+    }
+
+    if (
+      isMultirotorFoundation(foundation) &&
+      parentId === "foundation-chassis" &&
+      connection.parentMountPointId &&
+      (connection.parentMountPointId.startsWith("arm-tip-") ||
+        connection.parentMountPointId.startsWith("arm-zip-"))
+    ) {
+      const chassisPart = partsById.get("foundation-chassis");
+      if (chassisPart) {
+        const parentIfaces = resolvePartMountingInterfaces(chassisPart, foundation);
+        const childIfaces = resolvePartMountingInterfaces(childPart, foundation);
+        const parentIface = parentIfaces.find(
+          (i) => i.id === connection.parentMountPointId
+        );
+        const childIface =
+          childIfaces.find((i) => i.id === connection.childMountPointId) ??
+          childIfaces[0];
+        if (parentIface && childIface) {
+          const attached = computeAttachedChildTransform(
+            chassisPart,
+            parentIface,
+            childPart,
+            childIface
+          );
+          return {
+            ...connection,
+            relativePosition: attached.relativePosition,
+            relativeRotation: attached.relativeRotation,
+          };
+        }
+      }
+    }
 
     if (childPart.type === "Battery") {
       const prevChild = prevById.get(childId) ?? childPart;
