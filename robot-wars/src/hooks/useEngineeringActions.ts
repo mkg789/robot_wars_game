@@ -18,12 +18,14 @@ import type {
   EngineeringFinding,
   EngineeringGuideReport,
 } from "../features/engineering-guide/engineeringGuideApi";
+import type { MultirotorHoverTestSummary } from "../features/simulation/simulationApi";
 import { useRobotStore } from "../store/robotStore";
 
 export interface UseEngineeringActionsOptions {
   readonly report: EngineeringGuideReport | null;
   readonly enabled?: boolean;
   readonly allowAutomaticActions?: boolean;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
   readonly onRefreshGuide?: () => void;
 }
 
@@ -44,7 +46,8 @@ export interface UseEngineeringActionsResult {
   readonly closeConversation: () => void;
   readonly sendConversationMessage: (
     finding: EngineeringFinding,
-    question: string
+    question: string,
+    flightTestOverride?: MultirotorHoverTestSummary | null
   ) => EngineeringConversationMessage | null;
   readonly refreshConversationContext: (finding: EngineeringFinding) => void;
   readonly requestActionPreview: (
@@ -68,6 +71,7 @@ export function useEngineeringActions(
     report,
     enabled = true,
     allowAutomaticActions = true,
+    latestFlightTest = null,
     onRefreshGuide,
   } = options;
 
@@ -199,6 +203,7 @@ export function useEngineeringActions(
           finding,
           actionContext: storePort.getContext(),
           report,
+          latestFlightTest,
           allowAutomaticActions,
         });
         return {
@@ -211,6 +216,7 @@ export function useEngineeringActions(
       activeConversationFindingId,
       allowAutomaticActions,
       enabled,
+      latestFlightTest,
       report,
       storePort,
     ]
@@ -221,8 +227,14 @@ export function useEngineeringActions(
   }, []);
 
   const sendConversationMessage = useCallback(
-    (finding: EngineeringFinding, question: string) => {
+    (
+      finding: EngineeringFinding,
+      question: string,
+      flightTestOverride?: MultirotorHoverTestSummary | null
+    ) => {
       if (!enabled) return null;
+      const effectiveFlightTest =
+        flightTestOverride !== undefined ? flightTestOverride : latestFlightTest;
       const latestContext = storePort.getContext();
       const existing =
         conversationsByFindingId[finding.id] ??
@@ -230,6 +242,7 @@ export function useEngineeringActions(
           finding,
           actionContext: latestContext,
           report,
+          latestFlightTest: effectiveFlightTest,
           allowAutomaticActions,
         });
 
@@ -239,6 +252,7 @@ export function useEngineeringActions(
         finding,
         actionContext: latestContext,
         report,
+        latestFlightTest: effectiveFlightTest,
         allowAutomaticActions,
       });
 
@@ -258,6 +272,7 @@ export function useEngineeringActions(
       allowAutomaticActions,
       conversationsByFindingId,
       enabled,
+      latestFlightTest,
       report,
       requestActionPreview,
       storePort,
@@ -275,6 +290,7 @@ export function useEngineeringActions(
             finding,
             actionContext: latestContext,
             report,
+            latestFlightTest,
             allowAutomaticActions,
           });
         const refreshed = defaultEngineeringConversationEngine.refreshContext({
@@ -282,6 +298,7 @@ export function useEngineeringActions(
           finding,
           actionContext: latestContext,
           report,
+          latestFlightTest,
           allowAutomaticActions,
         });
         return {
@@ -290,7 +307,7 @@ export function useEngineeringActions(
         };
       });
     },
-    [allowAutomaticActions, enabled, report, storePort]
+    [allowAutomaticActions, enabled, latestFlightTest, report, storePort]
   );
 
   const approveActiveProposal = useCallback(() => {

@@ -34,6 +34,12 @@ import {
   type CameraFocusRequest,
 } from "./features/robot-builder/logic/viewportFocus";
 import type { EngineeringFinding } from "./features/engineering-guide/engineeringGuideApi";
+import { serializeRobotProject } from "./features/persistence/logic/projectSerialization";
+import {
+  buildStarterDronePreset,
+  type StarterDronePresetId,
+} from "./features/robot-builder/logic/multirotorStarterPresets";
+import type { MultirotorHoverTestSummary } from "./features/simulation/simulationApi";
 import {
   hardwareRegistry,
   useHardwareLibraryLifecycle,
@@ -74,6 +80,8 @@ function App() {
   const [rightPanelTab, setRightPanelTab] = useState<
     "stage" | "inspector" | "validation" | "guide"
   >("stage");
+  const [latestFlightTest, setLatestFlightTest] =
+    useState<MultirotorHoverTestSummary | null>(null);
   const [electricalRightTab, setElectricalRightTab] = useState<
     "wiring" | "inspector" | "diagnostics" | "guide"
   >("wiring");
@@ -226,6 +234,7 @@ function App() {
 
   const engineeringGuide = useEngineeringGuide({
     enabled: workspaceMode !== "simulation",
+    latestFlightTest,
   });
 
   useHardwareLibraryLifecycle();
@@ -327,8 +336,73 @@ function App() {
   const engineeringActions = useEngineeringActions({
     report: engineeringGuide.report,
     enabled: workspaceMode !== "simulation",
+    latestFlightTest,
     onRefreshGuide: engineeringGuide.refresh,
   });
+
+  const handleLoadDronePreset = (presetId: StarterDronePresetId) => {
+    const built = buildStarterDronePreset(presetId);
+    const project = serializeRobotProject({
+      projectName: built.projectName,
+      createdAtIso: new Date().toISOString(),
+      stage: "completed",
+      foundationId: built.foundation.modelId,
+      foundation: built.foundation,
+      parts: built.parts,
+      connections: built.connections,
+      electricalConnections: built.electricalConnections,
+      drivetrain: built.drivetrain,
+      hiddenPartIds: [],
+      selectedId: null,
+      selectedArenaId: store.selectedArenaId,
+      visualProgram: store.visualProgram,
+    });
+    const loaded = importProjectIntoStore(project);
+    if (loaded.success) {
+      setLatestFlightTest(null);
+      setRightPanelTab("validation");
+      engineeringGuide.refresh();
+    }
+  };
+
+  const handleExplainCrashAndFix = (result: MultirotorHoverTestSummary) => {
+    setLatestFlightTest(result);
+    const primaryFailure = result.failures[0];
+    const existingFinding = engineeringGuide.report?.findings.find(
+      (f) =>
+        primaryFailure
+          ? f.code === primaryFailure.code
+          : f.code === "flight-stable-hover" || f.code.startsWith("flight-")
+    );
+    const targetFinding: EngineeringFinding = existingFinding ?? {
+      id: primaryFailure
+        ? `sim:flight:${primaryFailure.code}`
+        : `sim:flight:${result.outcome}`,
+      code: primaryFailure?.code ?? `flight-${result.outcome}`,
+      domain: "simulation",
+      kind: primaryFailure
+        ? primaryFailure.severity === "error"
+          ? "error"
+          : "warning"
+        : "passed",
+      verificationStatus: "verified",
+      origin: "runtime",
+      category: "6-DoF Flight Test",
+      title: primaryFailure?.title ?? `Flight Test: ${result.outcome}`,
+      explanation:
+        primaryFailure?.message ??
+        `Hover test outcome: ${result.outcome} (alt ${result.finalAltitudeM.toFixed(2)} m).`,
+      correctiveAction: primaryFailure?.rootCauseHint,
+      target: { partId: "foundation-chassis" },
+    };
+    setRightPanelTab("guide");
+    engineeringGuide.refresh();
+    engineeringActions.sendConversationMessage(
+      targetFinding,
+      "Explain crash & fix",
+      result
+    );
+  };
 
   const requestCameraFocus = (frame: CameraFocusFrame | null) => {
     if (!frame) return;
@@ -724,6 +798,7 @@ function App() {
             onUpdateFoundationDimensions={store.updateFoundationDimensions}
             onConfigureProcedural={store.configureProceduralFoundation}
             onResetProcedural={store.resetProceduralFoundation}
+            onLoadDronePreset={handleLoadDronePreset}
             onImportFoundationStl={store.importFoundationStl}
             onSelectStructuralCatalogueItem={store.selectStructuralCatalogueItem}
             onAddStructuralPart={store.addStructuralPart}
@@ -901,6 +976,13 @@ function App() {
                   onFocusElectricalDiagnostic={store.focusElectricalDiagnostic}
                   onOpenElectricalWorkspace={() => setWorkspaceMode("electrical")}
                   onOpenPartInspector={() => setRightPanelTab("inspector")}
+                  foundation={store.foundation}
+                  parts={store.parts}
+                  connections={store.connections}
+                  electricalConnections={store.electricalConnections}
+                  latestFlightTest={latestFlightTest}
+                  onFlightTestComplete={(res) => setLatestFlightTest(res)}
+                  onExplainCrashAndFix={handleExplainCrashAndFix}
                 />
               ) : rightPanelTab === "guide" ? (
                 <EngineeringGuidePanel

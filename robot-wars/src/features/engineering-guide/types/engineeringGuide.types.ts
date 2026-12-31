@@ -12,6 +12,7 @@ import type {
 } from "../../robot-builder/mechanicalApi";
 import type { DroneCausalGroup } from "../domain/droneCausalGraph";
 import type {
+  MultirotorHoverTestSummary,
   SimulationLifecycleStatus,
   SimulationTelemetrySnapshot,
 } from "../../simulation/simulationApi";
@@ -65,6 +66,7 @@ export interface SimulationRuntimeObservation {
   readonly trippedFuseIds?: readonly string[];
   readonly activeElectricalFaults?: readonly string[];
   readonly motorProtectionFaults?: readonly SimulationMotorProtectionObservation[];
+  readonly multirotorFlightTest?: MultirotorHoverTestSummary | null;
 }
 
 export interface EngineeringFindingTarget {
@@ -111,6 +113,7 @@ export interface EngineeringGuideInput {
   readonly stage?: string;
   readonly projectRevision?: number;
   readonly simulationRuntime?: SimulationRuntimeObservation | null;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
   readonly precomputedSnapshot?: PrecomputedEngineeringSnapshot;
 }
 

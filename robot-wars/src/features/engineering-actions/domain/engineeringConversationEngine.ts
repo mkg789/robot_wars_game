@@ -7,6 +7,7 @@ import {
   evaluateMultirotorPhysics,
   type RobotPart,
 } from "../../robot-builder/mechanicalApi";
+import type { MultirotorHoverTestSummary } from "../../simulation/simulationApi";
 import { hardwareRegistry } from "../../../hardware";
 import type {
   EngineeringAction,
@@ -112,6 +113,7 @@ export function retrieveEngineeringConversationContext(params: {
   readonly finding: EngineeringFinding | null;
   readonly actionContext: EngineeringActionContext | null;
   readonly report?: EngineeringGuideReport | null;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
   readonly allowAutomaticActions?: boolean;
   readonly registry?: EngineeringActionRegistry;
 }): EngineeringConversationContextSnapshot {
@@ -119,6 +121,7 @@ export function retrieveEngineeringConversationContext(params: {
     finding,
     actionContext,
     report = null,
+    latestFlightTest = null,
     allowAutomaticActions = true,
     registry = defaultEngineeringActionRegistry,
   } = params;
@@ -154,6 +157,7 @@ export function retrieveEngineeringConversationContext(params: {
       allowAutomaticActions,
       report,
       actionContext,
+      latestFlightTest,
       availableActions: [],
       proposals: [],
       targetParts: [],
@@ -293,6 +297,7 @@ export function retrieveEngineeringConversationContext(params: {
     allowAutomaticActions,
     report,
     actionContext,
+    latestFlightTest,
     availableActions,
     proposals,
     targetParts,
@@ -328,6 +333,14 @@ export function classifyEngineeringConversationIntent(
     )
   ) {
     return "drone-what-if";
+  }
+
+  if (
+    /\b(explain crash|why did it crash|flight test|hover test|flip on takeoff|yaw spin|pid oscillation|crash trace|fix crash)\b/.test(
+      q
+    )
+  ) {
+    return "drone-flight-crash";
   }
 
   if (
@@ -813,6 +826,45 @@ export const deterministicEngineeringConversationProvider: EngineeringConversati
             })
           : null);
 
+      if (intent === "drone-flight-crash" && context.latestFlightTest) {
+        const ft = context.latestFlightTest;
+        const causalSummary =
+          context.report?.causalGroups && context.report.causalGroups.length > 0
+            ? ` Active root-cause group(s): ${context.report.causalGroups.map((g) => g.title).join("; ")}.`
+            : "";
+        const failureLines =
+          ft.failures.length > 0
+            ? ft.failures.map(
+                (f) =>
+                  `[${f.code}] ${f.title}: ${f.message} Fix: ${f.rootCauseHint}`
+              )
+            : [];
+        const dpLine = droneProfile
+          ? `Build profile: AUW ${(droneProfile.mass.totalAuwKg * 1000).toFixed(0)} g, TWR ${droneProfile.propulsion.thrustToWeightRatio.toFixed(2)}:1, CoM–CoT ${droneProfile.comCotOffset.pctOfWheelbase.toFixed(1)}%, parity ${droneProfile.parity.status}.`
+          : `Build mass ${ft.massKg.toFixed(3)} kg, TWR ${ft.twr.toFixed(2)}:1.`;
+
+        const lead =
+          ft.failures.length > 0
+            ? `6-DoF hover test outcome: ${ft.outcome.toUpperCase()} (${ft.failures.length} failure code(s): ${ft.failureCodes.join(", ")}). Peak roll ${ft.peakRollDeg.toFixed(1)}°, pitch ${ft.peakPitchDeg.toFixed(1)}°, yaw rate ${ft.peakYawRateDegS.toFixed(1)}°/s; min pack voltage ${ft.minPackVoltageV.toFixed(2)} V (${ft.minCellVoltageV.toFixed(2)} V/cell); max motor throttle ${ft.maxMotorThrottlePct.toFixed(0)}% (saturation ${ft.saturationPct.toFixed(1)}%). ${ft.failures.map((f) => f.rootCauseHint).join(" ")}${causalSummary}`
+            : `6-DoF hover test outcome: ${ft.outcome.toUpperCase()} — held ${ft.finalAltitudeM.toFixed(2)} m (target ${ft.targetAltitudeM.toFixed(1)} m), peak tilt ${ft.peakTiltDeg.toFixed(1)}°, min voltage ${ft.minPackVoltageV.toFixed(2)} V, max motor ${ft.maxMotorThrottlePct.toFixed(0)}%.${causalSummary}`;
+
+        return {
+          intent,
+          text: lead,
+          sections: {
+            ...sections,
+            verifiedData: [
+              ...(sections.verifiedData ?? []),
+              `Outcome: ${ft.outcome} (PID: ${ft.pidPreset}, fault: ${ft.faultPreset}, target ${ft.targetAltitudeM.toFixed(1)} m for ${ft.durationS.toFixed(1)} s)`,
+              `Peak attitude: roll ${ft.peakRollDeg.toFixed(1)}°, pitch ${ft.peakPitchDeg.toFixed(1)}°, yaw ${ft.peakYawDeg.toFixed(1)}°, yaw rate ${ft.peakYawRateDegS.toFixed(1)}°/s`,
+              `Power & saturation: min ${ft.minPackVoltageV.toFixed(2)} V (${ft.minCellVoltageV.toFixed(2)} V/cell), max motor ${ft.maxMotorThrottlePct.toFixed(1)}%, sat ${ft.saturationPct.toFixed(1)}% (${ft.saturationEvents} events)`,
+              dpLine,
+              ...failureLines,
+            ],
+          },
+        };
+      }
+
       if (droneProfile) {
         if (intent === "drone-what-if") {
           const whatIf = buildDroneWhatIfResponse(question, context, sections);
@@ -1036,6 +1088,7 @@ export interface EngineeringConversationEngine {
     readonly finding: EngineeringFinding;
     readonly actionContext: EngineeringActionContext;
     readonly report?: EngineeringGuideReport | null;
+    readonly latestFlightTest?: MultirotorHoverTestSummary | null;
     readonly allowAutomaticActions?: boolean;
   }) => EngineeringConversationState;
   readonly sendMessage: (params: {
@@ -1044,6 +1097,7 @@ export interface EngineeringConversationEngine {
     readonly finding: EngineeringFinding;
     readonly actionContext: EngineeringActionContext;
     readonly report?: EngineeringGuideReport | null;
+    readonly latestFlightTest?: MultirotorHoverTestSummary | null;
     readonly allowAutomaticActions?: boolean;
   }) => {
     readonly conversation: EngineeringConversationState;
@@ -1056,6 +1110,7 @@ export interface EngineeringConversationEngine {
     readonly finding: EngineeringFinding;
     readonly actionContext: EngineeringActionContext;
     readonly report?: EngineeringGuideReport | null;
+    readonly latestFlightTest?: MultirotorHoverTestSummary | null;
     readonly allowAutomaticActions?: boolean;
   }) => EngineeringConversationState;
 }
@@ -1087,17 +1142,24 @@ export function createEngineeringConversationEngine(options?: {
       finding,
       actionContext,
       report = null,
+      latestFlightTest = null,
       allowAutomaticActions = true,
     }) {
       const snapshot = contextProvider.retrieveContext({
         finding,
         actionContext,
         report,
+        latestFlightTest,
         allowAutomaticActions,
       });
 
+      const introQuestion =
+        latestFlightTest &&
+        (finding.code.startsWith("flight-") || latestFlightTest.failures.length > 0)
+          ? "Explain crash & fix"
+          : "summary";
       const introResponse = responseProvider.respond({
-        question: "summary",
+        question: introQuestion,
         finding,
         history: [],
         context: snapshot,
@@ -1135,6 +1197,7 @@ export function createEngineeringConversationEngine(options?: {
       finding,
       actionContext,
       report = null,
+      latestFlightTest = null,
       allowAutomaticActions = true,
     }) {
       const trimmedQuestion = question.trim();
@@ -1142,6 +1205,7 @@ export function createEngineeringConversationEngine(options?: {
         finding,
         actionContext,
         report,
+        latestFlightTest,
         allowAutomaticActions,
       });
 
@@ -1223,12 +1287,14 @@ export function createEngineeringConversationEngine(options?: {
       finding,
       actionContext,
       report = null,
+      latestFlightTest = null,
       allowAutomaticActions = true,
     }) {
       const snapshot = contextProvider.retrieveContext({
         finding,
         actionContext,
         report,
+        latestFlightTest,
         allowAutomaticActions,
       });
 

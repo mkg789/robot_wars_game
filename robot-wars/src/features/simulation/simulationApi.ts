@@ -42,3 +42,44 @@ export type {
   SimulationWorldDiagnostics,
   SimulationWorldInitResult,
 } from "./types/simulationWorld.types";
+export {
+  buildMultirotorPlantConfig,
+  computeSingleRotorBodyWrench,
+  createInitialMultirotorState,
+  createMultirotorControllerState,
+  DEFAULT_MULTIROTOR_DT_S,
+  estimateHoverThrottleCommand,
+  mixQuadXCommands,
+  MULTIROTOR_GRAVITY_MPS2,
+  MULTIROTOR_PID_PRESETS,
+  normalizeQuaternion,
+  quaternionToPilotEulerRad,
+  rotateBodyToWorld,
+  stepMultirotorSimulation,
+} from "./logic/multirotorSim";
+export {
+  MULTIROTOR_FAULT_PRESETS,
+  runMultirotorHoverTest,
+} from "./logic/multirotorFlightDiagnosis";
+export type { RunMultirotorHoverTestInput } from "./logic/multirotorFlightDiagnosis";
+export type {
+  MultirotorBatteryPlantSpec,
+  MultirotorFaultInjectionConfig,
+  MultirotorFaultPresetId,
+  MultirotorFlightFailure,
+  MultirotorFlightFailureCode,
+  MultirotorFlightOutcome,
+  MultirotorHoverTestSummary,
+  MultirotorMotorId,
+  MultirotorMotorPlantSpec,
+  MultirotorPidConfig,
+  MultirotorPidPresetId,
+  MultirotorPlantConfig,
+  MultirotorSimState,
+  MultirotorSpinDirection,
+  MultirotorStepResult,
+  MultirotorTelemetrySample,
+  PidAxisGains,
+  QuatWxyz,
+  Vec3,
+} from "./types/simulationMultirotor.types";

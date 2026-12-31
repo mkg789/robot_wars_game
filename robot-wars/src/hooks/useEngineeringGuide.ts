@@ -9,12 +9,14 @@ import {
   type EngineeringGuideScheduler,
   type SimulationRuntimeObservation,
 } from "../features/engineering-guide/engineeringGuideApi";
+import type { MultirotorHoverTestSummary } from "../features/simulation/simulationApi";
 import { useRobotStore } from "../store/robotStore";
 
 export interface UseEngineeringGuideOptions {
   readonly debounceMs?: number;
   readonly enabled?: boolean;
   readonly simulationRuntime?: SimulationRuntimeObservation | null;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
 }
 
 export interface UseEngineeringGuideResult {
@@ -36,6 +38,7 @@ export function useEngineeringGuide(
     options?.debounceMs ?? DEFAULT_ENGINEERING_GUIDE_DEBOUNCE_MS;
   const enabled = options?.enabled ?? true;
   const simulationRuntime = options?.simulationRuntime ?? null;
+  const latestFlightTest = options?.latestFlightTest ?? null;
 
   const parts = useRobotStore((s) => s.parts);
   const connections = useRobotStore((s) => s.connections);
@@ -62,6 +65,7 @@ export function useEngineeringGuide(
       stage,
       projectRevision,
       simulationRuntime,
+      latestFlightTest,
     }),
     [
       parts,
@@ -74,6 +78,7 @@ export function useEngineeringGuide(
       stage,
       projectRevision,
       simulationRuntime,
+      latestFlightTest,
     ]
   );
 

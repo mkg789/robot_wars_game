@@ -78,6 +78,7 @@ export function createLazyWholeRobotSnapshot(
         assemblyReport = validateRobotAssembly({
           parts: getMutableParts(),
           connections: getMutableConnections(),
+          electricalConnections: input.electricalConnections,
           foundation: input.foundation,
           drivetrain: input.drivetrain,
           precomputedElectricalReport: null,

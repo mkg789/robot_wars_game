@@ -553,6 +553,10 @@ export function evaluateMultirotorPhysics(params: {
     const prop = motor ? propByMotorId.get(motor.id) ?? null : null;
     const motorMod = motor ? hardwareRegistry.resolveForPart(motor) : undefined;
     const propMod = prop ? hardwareRegistry.resolveForPart(prop) : undefined;
+    const partMotorEng =
+      motor?.engineeringSpec?.category === "motor"
+        ? motor.engineeringSpec
+        : undefined;
     const motorEng =
       motorMod?.specs.engineeringSpec?.category === "motor"
         ? motorMod.specs.engineeringSpec
@@ -560,8 +564,12 @@ export function evaluateMultirotorPhysics(params: {
     const propProfile = propMod?.specs.propellerProfile;
     const propSpec = propProfile?.propSpec;
 
-    const motorContA = motorEng?.electrical?.ratedCurrentA ?? 12;
-    const motorBurstA = motorEng?.electrical?.stallCurrentA ?? motorContA * 1.5;
+    const motorContA =
+      partMotorEng?.electrical?.ratedCurrentA ?? motorEng?.electrical?.ratedCurrentA ?? 12;
+    const motorBurstA =
+      partMotorEng?.electrical?.stallCurrentA ??
+      motorEng?.electrical?.stallCurrentA ??
+      motorContA * 1.5;
     if (motor) {
       motorTotalContA += motorContA;
       motorTotalBurstA += motorBurstA;
@@ -584,7 +592,12 @@ export function evaluateMultirotorPhysics(params: {
         );
       }
 
-      const kv = motorMod?.specs.motorProfile?.kvRpmPerV ?? 1000;
+      const partNoLoadRpm = partMotorEng?.mechanical?.noLoadSpeedRpm;
+      const partNomV = partMotorEng?.electrical?.nominalVoltageV;
+      const kv =
+        partNoLoadRpm !== undefined && partNomV !== undefined && partNomV > 0
+          ? partNoLoadRpm / partNomV
+          : motorMod?.specs.motorProfile?.kvRpmPerV ?? 1000;
       const estimatedLoadedRpm = Math.min(propSpec.maxRpm, batteryVoltageV * kv * 0.8);
       if (propSpec.thrustCurve && propSpec.thrustCurve.length > 0) {
         const peakPt = interpolateThrustCurveAtRpm(propSpec.thrustCurve, estimatedLoadedRpm);

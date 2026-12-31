@@ -46,6 +46,7 @@ import type {
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import { isPropellerModule } from "../../features/robot-builder/logic/mountingInterfaces";
 import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
+import type { StarterDronePresetId } from "../../features/robot-builder/logic/multirotorStarterPresets";
 import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
 import FoundationStagePanel from "./FoundationStagePanel";
 import { HardwareLibraryStatusBadge } from "./HardwareLibraryStatusBadge";
@@ -100,6 +101,7 @@ export interface WorkshopLeftPanelProps {
     }
   ) => void;
   readonly onResetProcedural: (architecture?: ProceduralFoundationArchitectureId) => void;
+  readonly onLoadDronePreset?: (presetId: StarterDronePresetId) => void;
   readonly onImportFoundationStl: (params: {
     assetId: string;
     fileName: string;
@@ -231,6 +233,7 @@ export function WorkshopLeftPanel({
   onUpdateFoundationDimensions,
   onConfigureProcedural,
   onResetProcedural,
+  onLoadDronePreset,
   onImportFoundationStl,
   onSelectStructuralCatalogueItem,
   onAddStructuralPart,
@@ -976,6 +979,7 @@ export function WorkshopLeftPanel({
                 onUpdateFoundationDimensions={onUpdateFoundationDimensions}
                 onConfigureProcedural={onConfigureProcedural}
                 onResetProcedural={onResetProcedural}
+                onLoadDronePreset={onLoadDronePreset}
                 onImportFoundationStl={onImportFoundationStl}
                 onInspectHardwareDetails={onInspectHardwareDetails}
               />

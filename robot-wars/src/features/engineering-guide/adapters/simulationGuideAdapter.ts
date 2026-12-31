@@ -1,5 +1,7 @@
+import { isMultirotorFoundation } from "../../robot-builder/logic/multirotorFrame";
 import { compileSimulationConfig } from "../../simulation/simulationApi";
 import {
+  evaluateMultirotorFlightAdvice,
   evaluateSimulationConfigurationAdvice,
   evaluateSimulationRuntimeAdvice,
 } from "../domain/simulationAdvisorRules";
@@ -33,7 +35,13 @@ export class SimulationGuideAdapter implements EngineeringDomainAnalyzerPort {
       input.simulationRuntime
     );
 
-    return [...configFindings, ...runtimeFindings];
+    const flightFindings = evaluateMultirotorFlightAdvice({
+      isMultirotor: isMultirotorFoundation(input.foundation),
+      flightTest:
+        input.latestFlightTest ?? input.simulationRuntime?.multirotorFlightTest,
+    });
+
+    return [...configFindings, ...runtimeFindings, ...flightFindings];
   }
 }
 

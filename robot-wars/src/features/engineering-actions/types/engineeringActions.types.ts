@@ -13,6 +13,7 @@ import type {
   RobotConnection,
   RobotPart,
 } from "../../robot-builder/mechanicalApi";
+import type { MultirotorHoverTestSummary } from "../../simulation/simulationApi";
 
 export type EngineeringActionDomain = "mechanical" | "electrical";
 
@@ -288,6 +289,7 @@ export type EngineeringConversationIntent =
   | "drone-readiness"
   | "drone-power-safety"
   | "drone-flight-time"
+  | "drone-flight-crash"
   | "drone-what-if"
   | "unsupported";
 
@@ -346,6 +348,7 @@ export interface EngineeringConversationContextSnapshot {
   readonly allowAutomaticActions: boolean;
   readonly report: EngineeringGuideReport | null;
   readonly actionContext?: EngineeringActionContext | null;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
   readonly availableActions: readonly EngineeringAction[];
   readonly proposals: readonly EngineeringActionProposal[];
   readonly targetParts: readonly RobotPart[];
@@ -377,6 +380,7 @@ export interface EngineeringConversationContextProvider {
     readonly finding: EngineeringFinding | null;
     readonly actionContext: EngineeringActionContext | null;
     readonly report?: EngineeringGuideReport | null;
+    readonly latestFlightTest?: MultirotorHoverTestSummary | null;
     readonly allowAutomaticActions?: boolean;
   }) => EngineeringConversationContextSnapshot;
 }

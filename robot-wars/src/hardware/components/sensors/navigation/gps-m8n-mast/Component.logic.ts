@@ -2,5 +2,6 @@ import { createUnsupportedSensorLogic } from "../../../../shared/componentLogicH
 
 export const gpsM8nMastLogic = createUnsupportedSensorLogic({
   sensorKind: "imu",
-  unsupportedReason: "GPS/magnetometer EMI and navigation physics will activate in Phase 3.",
+  unsupportedReason:
+    "GPS/magnetometer mast elevation, EMI clearance diagnostics, and electrical wiring are modeled; live satellite lock and heading-drift simulation are not yet modeled.",
 });

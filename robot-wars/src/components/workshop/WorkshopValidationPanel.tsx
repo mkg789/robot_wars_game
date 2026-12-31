@@ -1,6 +1,14 @@
 import { useState } from "react";
-import type { ElectricalDiagnostic } from "../../features/electrical/types/electrical.types";
+import type { ElectricalConnection, ElectricalDiagnostic } from "../../features/electrical/types/electrical.types";
 import type { AssemblyValidationReport } from "../../features/robot-builder/logic/assemblyValidation";
+import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
+import type {
+  FoundationConfig,
+  RobotConnection,
+  RobotPart,
+} from "../../features/robot-builder/types/robot.types";
+import type { MultirotorHoverTestSummary } from "../../features/simulation/simulationApi";
+import { MultirotorFlightTestPanel } from "./MultirotorFlightTestPanel";
 
 export interface WorkshopValidationPanelProps {
   readonly validationReport: AssemblyValidationReport;
@@ -13,6 +21,13 @@ export interface WorkshopValidationPanelProps {
   ) => void;
   readonly onOpenElectricalWorkspace: () => void;
   readonly onOpenPartInspector: () => void;
+  readonly foundation?: FoundationConfig | null;
+  readonly parts?: readonly RobotPart[];
+  readonly connections?: readonly RobotConnection[];
+  readonly electricalConnections?: readonly ElectricalConnection[];
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
+  readonly onFlightTestComplete?: (result: MultirotorHoverTestSummary) => void;
+  readonly onExplainCrashAndFix?: (result: MultirotorHoverTestSummary) => void;
 }
 
 export function WorkshopValidationPanel({
@@ -24,6 +39,13 @@ export function WorkshopValidationPanel({
   onFocusElectricalDiagnostic,
   onOpenElectricalWorkspace,
   onOpenPartInspector,
+  foundation = null,
+  parts = [],
+  connections = [],
+  electricalConnections = [],
+  latestFlightTest = null,
+  onFlightTestComplete,
+  onExplainCrashAndFix,
 }: WorkshopValidationPanelProps) {
   const [diagFilter, setDiagFilter] = useState<"all" | "error" | "warning" | "info">(
     "all"
@@ -131,6 +153,18 @@ export function WorkshopValidationPanel({
           </div>
         );
       })()}
+
+      {isMultirotorFoundation(foundation) && onFlightTestComplete && (
+        <MultirotorFlightTestPanel
+          foundation={foundation}
+          parts={parts}
+          connections={connections}
+          electricalConnections={electricalConnections}
+          latestFlightTest={latestFlightTest}
+          onFlightTestComplete={onFlightTestComplete}
+          onExplainCrashAndFix={onExplainCrashAndFix}
+        />
+      )}
 
       <div className="workshop-subsystems-grid">
         {validationReport.subsystems.map((sub) => (

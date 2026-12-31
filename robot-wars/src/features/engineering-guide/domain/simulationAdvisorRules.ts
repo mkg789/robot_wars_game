@@ -1,5 +1,6 @@
 import {
   SIMULATION_ARENA_PRESETS,
+  type MultirotorHoverTestSummary,
   type SimulationConfigCompilationResult,
 } from "../../simulation/simulationApi";
 import type {
@@ -710,6 +711,115 @@ export function evaluateSimulationRuntimeAdvice(
           "Verify wheel encoders and IMU power/wiring in Workshop and Electrical workspaces.",
       });
     }
+  }
+
+  return findings;
+}
+
+const FLIGHT_FAILURE_CONSEQUENCES: Readonly<Record<string, string>> = {
+  "flight-flip-on-takeoff":
+    "Immediate roll/pitch divergence flips the quadcopter on takeoff, risking broken propellers, damaged arms, or injury.",
+  "flight-yaw-spin":
+    "Persistent unbalanced reaction torque causes continuous heading rotation and loss of pilot orientation.",
+  "flight-com-drift-tilt":
+    "Asymmetric hover throttle heats one pair of motors/ESCs, wastes battery, and reduces gust/maneuver authority.",
+  "flight-pid-oscillation":
+    "High-frequency roll/pitch overshoot overheats motors, introduces propwash wobble, and can trigger runaway oscillation.",
+  "flight-voltage-sag-brownout":
+    "Pack voltage collapsing below ~3.3 V/cell reduces thrust sharply and risks mid-air FC/ESC brownout reboot.",
+  "flight-insufficient-thrust":
+    "Quadcopter cannot clear the ground plane safely or recover from vertical descent.",
+};
+
+/**
+ * Maps a headless 6-DoF multirotor hover test summary into structured Engineering Guide findings.
+ * Strictly gated to multirotor builds (`isMultirotor === true`) so rover diagnostics remain unchanged.
+ */
+export function evaluateMultirotorFlightAdvice(params: {
+  readonly isMultirotor: boolean;
+  readonly flightTest: MultirotorHoverTestSummary | null | undefined;
+}): readonly EngineeringFinding[] {
+  const { isMultirotor, flightTest } = params;
+  if (!isMultirotor || !flightTest) {
+    return [];
+  }
+
+  const findings: EngineeringFinding[] = [];
+
+  if (flightTest.failures.length === 0 && flightTest.outcome === "stable-hover") {
+    findings.push({
+      id: "sim:flight:stable-hover",
+      code: "flight-stable-hover",
+      domain: "simulation",
+      kind: "passed",
+      verificationStatus: "verified",
+      origin: "runtime",
+      category: "6-DoF Flight Test",
+      title: `Stable hover achieved near ${flightTest.targetAltitudeM.toFixed(1)} m`,
+      explanation: `Quad-X held ${flightTest.finalAltitudeM.toFixed(2)} m (error ${flightTest.altitudeErrorM >= 0 ? "+" : ""}${flightTest.altitudeErrorM.toFixed(2)} m) with peak tilt ${flightTest.peakTiltDeg.toFixed(1)}°, min pack voltage ${flightTest.minPackVoltageV.toFixed(2)} V, and max motor throttle ${flightTest.maxMotorThrottlePct.toFixed(0)}%.`,
+      metrics: {
+        outcome: flightTest.outcome,
+        finalAltitudeM: flightTest.finalAltitudeM,
+        peakTiltDeg: flightTest.peakTiltDeg,
+        minPackVoltageV: flightTest.minPackVoltageV,
+        maxMotorThrottlePct: flightTest.maxMotorThrottlePct,
+      },
+    });
+    return findings;
+  }
+
+  for (const failure of flightTest.failures) {
+    findings.push({
+      id: `sim:flight:${failure.code}`,
+      code: failure.code,
+      domain: "simulation",
+      kind: failure.severity === "error" ? "error" : "warning",
+      verificationStatus: "verified",
+      origin: "runtime",
+      category: "6-DoF Flight Test",
+      title: failure.title,
+      explanation: failure.message,
+      consequence:
+        FLIGHT_FAILURE_CONSEQUENCES[failure.code] ??
+        "Flight stability and hover safety are degraded during 6-DoF simulation.",
+      correctiveAction: failure.rootCauseHint,
+      conditionEvaluated: `6-DoF hover test (${flightTest.durationS.toFixed(1)} s, target ${flightTest.targetAltitudeM.toFixed(1)} m, PID: ${flightTest.pidPreset}, fault: ${flightTest.faultPreset}).`,
+      target: {
+        partId: "foundation-chassis",
+      },
+      metrics: {
+        outcome: flightTest.outcome,
+        peakRollDeg: flightTest.peakRollDeg,
+        peakPitchDeg: flightTest.peakPitchDeg,
+        peakYawRateDegS: flightTest.peakYawRateDegS,
+        minPackVoltageV: flightTest.minPackVoltageV,
+        maxMotorThrottlePct: flightTest.maxMotorThrottlePct,
+        ...(failure.metricValue !== undefined ? { triggerMetric: failure.metricValue } : {}),
+      },
+    });
+  }
+
+  if (flightTest.failures.length === 0 && flightTest.outcome === "degraded-hover") {
+    findings.push({
+      id: "sim:flight:degraded-hover",
+      code: "flight-degraded-hover",
+      domain: "simulation",
+      kind: "warning",
+      verificationStatus: "verified",
+      origin: "runtime",
+      category: "6-DoF Flight Test",
+      title: "Degraded hover performance observed",
+      explanation: `Hover test finished at ${flightTest.finalAltitudeM.toFixed(2)} m (target ${flightTest.targetAltitudeM.toFixed(1)} m), peak tilt ${flightTest.peakTiltDeg.toFixed(1)}°, motor saturation ${flightTest.saturationPct.toFixed(1)}%.`,
+      consequence:
+        "Reduced control headroom makes the drone harder to recover in wind or rapid maneuvers.",
+      correctiveAction: "Review TWR, CoM balance, PID gains, and battery sag headroom.",
+      metrics: {
+        outcome: flightTest.outcome,
+        finalAltitudeM: flightTest.finalAltitudeM,
+        peakTiltDeg: flightTest.peakTiltDeg,
+        saturationPct: flightTest.saturationPct,
+      },
+    });
   }
 
   return findings;

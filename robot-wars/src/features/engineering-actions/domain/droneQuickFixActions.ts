@@ -50,7 +50,7 @@ export function createDroneComRecenterProposal(
   const shiftZ = before.centerOfThrustM[2] - before.centerOfMassM[2];
   const batMass = Math.max(0.01, battery.massKg ?? battery.mass ?? 0.01);
   const totalMass = Math.max(batMass, before.mass.partMassKg);
-  const scale = Math.min(1, totalMass / batMass);
+  const scale = totalMass / batMass;
   const nextX = Number((battery.position[0] + shiftX * scale).toFixed(4));
   const nextZ = Number((battery.position[2] + shiftZ * scale).toFixed(4));
   // Clamp inside central frame envelope to stay clear of prop sweeps

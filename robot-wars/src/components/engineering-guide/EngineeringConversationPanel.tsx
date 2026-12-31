@@ -38,6 +38,7 @@ const DRONE_QUICK_PROMPTS: readonly {
   readonly label: string;
   readonly question: string;
 }[] = [
+  { label: "Explain crash & fix", question: "Explain crash & fix" },
   { label: "Pre-flight check", question: "Is my drone safe to fly?" },
   { label: "Why is my drone imbalanced?", question: "Why is my drone imbalanced?" },
   { label: "Flight time & TWR", question: "How long will it fly?" },

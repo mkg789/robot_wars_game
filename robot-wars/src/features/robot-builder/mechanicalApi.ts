@@ -7,6 +7,17 @@ export {
   type MultirotorPhysicsProfile,
 } from "./logic/dronePhysics";
 export {
+  build250mmAgileQuadPreset,
+  buildDiyEsp32LearningQuadPreset,
+  buildF450TrainerQuadPreset,
+  buildStarterDronePreset,
+  EMPTY_MULTIROTOR_DRIVETRAIN,
+  STARTER_DRONE_PRESETS,
+  type StarterDronePresetAssembly,
+  type StarterDronePresetDescriptor,
+  type StarterDronePresetId,
+} from "./logic/multirotorStarterPresets";
+export {
   validateRobotAssembly,
   type AssemblyDiagnostic,
   type AssemblyDiagnosticCode,

@@ -1,4 +1,7 @@
-import type { SimulationWorldDiagnostics } from "../../simulation/simulationApi";
+import type {
+  MultirotorHoverTestSummary,
+  SimulationWorldDiagnostics,
+} from "../../simulation/simulationApi";
 import type {
   SimulationMotorProtectionObservation,
   SimulationRuntimeObservation,
@@ -18,6 +21,8 @@ export interface SimulationRuntimeMonitorOptions {
   readonly world: SimulationWorldObserverTarget;
   readonly sessionPrefix?: string;
   readonly throttleMs?: number;
+  readonly isMultirotor?: boolean;
+  readonly getLatestFlightTest?: () => MultirotorHoverTestSummary | null;
   readonly onObservation: (observation: SimulationRuntimeObservation) => void;
   readonly onError?: (error: unknown) => void;
 }
@@ -218,6 +223,9 @@ export function createSimulationRuntimeMonitor(
         trippedFuseIds: Array.from(trippedFuseSet),
         activeElectricalFaults: Array.from(activeFaultSet),
         motorProtectionFaults: Array.from(motorFaultMap.values()),
+        ...(options.isMultirotor && options.getLatestFlightTest
+          ? { multirotorFlightTest: options.getLatestFlightTest() }
+          : {}),
       };
       latestObservation = observation;
 

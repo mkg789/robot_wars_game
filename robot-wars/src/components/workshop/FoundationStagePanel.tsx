@@ -2,6 +2,10 @@ import { useState } from "react";
 import { useFoundationModels } from "../../hardware";
 import { MOUNTING_PITCH_PRESETS } from "../../features/robot-builder/logic/mountingPatterns";
 import {
+  STARTER_DRONE_PRESETS,
+  type StarterDronePresetId,
+} from "../../features/robot-builder/logic/multirotorStarterPresets";
+import {
   PROCEDURAL_ARCHITECTURES,
   RAIL_PROFILE_LABELS,
 } from "../../features/robot-builder/logic/proceduralFoundation";
@@ -44,6 +48,7 @@ interface FoundationStagePanelProps {
     }
   ) => void;
   readonly onResetProcedural: (arch?: ProceduralFoundationArchitectureId) => void;
+  readonly onLoadDronePreset?: (presetId: StarterDronePresetId) => void;
   readonly onImportFoundationStl: Parameters<typeof StlImportPanel>[0]["onConfirmImport"];
   readonly onInspectHardwareDetails?: (
     componentId: string,
@@ -59,6 +64,7 @@ export default function FoundationStagePanel({
   onUpdateFoundationDimensions,
   onConfigureProcedural,
   onResetProcedural,
+  onLoadDronePreset,
   onImportFoundationStl,
   onInspectHardwareDetails,
 }: FoundationStagePanelProps) {
@@ -319,9 +325,49 @@ export default function FoundationStagePanel({
           )}
 
           <div className="section-label" style={{ marginTop: 10 }}>
+            STARTER DRONE PRESETS (MULTIROTOR)
+          </div>
+          <div className="foundation-list" data-testid="starter-drone-presets">
+            {STARTER_DRONE_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="foundation-card"
+                data-drone-preset-id={preset.id}
+                onClick={() => onLoadDronePreset?.(preset.id)}
+              >
+                <span className="foundation-card-icon">✦</span>
+                <span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <strong>{preset.name}</strong>
+                    <span
+                      style={{
+                        fontSize: 9,
+                        fontWeight: 700,
+                        padding: "1px 5px",
+                        borderRadius: 4,
+                        background: "rgba(56, 189, 248, 0.18)",
+                        color: "#38bdf8",
+                        border: "1px solid rgba(56, 189, 248, 0.45)",
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      Multirotor
+                    </span>
+                  </span>
+                  <small style={{ display: "block", color: "#93c5fd", marginTop: 1 }}>
+                    {preset.specLine}
+                  </small>
+                  <small>{preset.description}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="section-label" style={{ marginTop: 10 }}>
             QUICK PRESET ENVELOPES ({displayUnit.toUpperCase()})
           </div>
-          <div className="foundation-list">
+          <div className="foundation-list" data-testid="rover-preset-envelopes">
             {foundationModels.map((model) => (
               <div key={model.id} className="wcc-card-row-with-details">
                 <button
@@ -333,9 +379,25 @@ export default function FoundationStagePanel({
                 >
                   <span className="foundation-card-icon">{model.icon}</span>
                   <span>
-                    <strong>
-                      {model.name} ({formatUnitDims(model.length, model.width, model.height)})
-                    </strong>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <strong>
+                        {model.name} ({formatUnitDims(model.length, model.width, model.height)})
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: 9,
+                          fontWeight: 700,
+                          padding: "1px 5px",
+                          borderRadius: 4,
+                          background: "rgba(148, 163, 184, 0.16)",
+                          color: "#cbd5e1",
+                          border: "1px solid rgba(148, 163, 184, 0.35)",
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        Rover
+                      </span>
+                    </span>
                     <small>{model.description}</small>
                   </span>
                 </button>
