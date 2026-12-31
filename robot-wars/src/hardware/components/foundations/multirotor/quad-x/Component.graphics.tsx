@@ -7,6 +7,10 @@ import type {
 } from "../../../../../features/robot-builder/types/robot.types";
 import type { FoundationGraphicsProps } from "../../../../contracts/foundation.contracts";
 import {
+  PROPELLER_CCW_COLOR,
+  PROPELLER_CW_COLOR,
+} from "../../../../shared/dronePrimitives";
+import {
   buildQuadXFrameParts,
   resolveMultirotorFrameConfig,
   type QuadXMotorSlot,
@@ -333,7 +337,8 @@ function createMotorPadDecalTexture(
   ctx.clearRect(0, 0, size, size);
 
   // Subtle CNC brushed anodized ring base
-  const accent = spinDirection === "cw" ? "#38bdf8" : "#f59e0b";
+  const accent =
+    spinDirection === "cw" ? PROPELLER_CW_COLOR : PROPELLER_CCW_COLOR;
   ctx.strokeStyle = isFront ? "#ef4444" : "rgba(148, 163, 184, 0.55)";
   ctx.lineWidth = 8;
   ctx.beginPath();

@@ -13,7 +13,11 @@ export function Brushless2212OutrunnerGraphics({
   color,
   preview = false,
   selected = false,
+  connectedInterfaceIds,
+  isMated = false,
 }: HardwareGraphicsProps) {
+  const phasesMated =
+    isMated || Boolean(connectedInterfaceIds?.includes("bl-motor-drive-input"));
   const [rawLength, rawHeight, rawWidth] = size ?? [
     BRUSHLESS_2212_GEOMETRY.bodyWithBaseCollarLengthM,
     0.028,
@@ -99,38 +103,42 @@ export function Brushless2212OutrunnerGraphics({
     return Array.from({ length: 6 }, (_, i) => (i / 6) * Math.PI * 2);
   }, []);
 
-  // Route 3 silicone phase leads (U, V, W) radially out of the stationary base collar side notch,
-  // staying strictly forward of the rear X-mount plane (x >= mountX + xMountThickness/2)
+  // Route 3 silicone phase leads (U, V, W) radially out of the stationary base collar
+  // along local +Y so that under Quad-X rotation [0, armRotationY, +PI/2], local +X points
+  // straight UP (+Y world) and local +Y points straight INWARD along the arm toward the ESC.
   const wireLeads = useMemo(() => {
     const notchX = baseCollarX;
     const minSafeX = bodyStartX + xMountThickness + bodyLength * 0.02;
     const zSpread = bellRadius * 0.24;
     const specs = [
-      { id: "phase-u", hex: "#dc2626", z: -zSpread },
-      { id: "phase-v", hex: "#facc15", z: 0 },
-      { id: "phase-w", hex: "#1e293b", z: zSpread },
+      { id: "phase-u", sleeveHex: "#dc2626", z: -zSpread },
+      { id: "phase-v", sleeveHex: "#eab308", z: 0 },
+      { id: "phase-w", sleeveHex: "#334155", z: zSpread },
     ];
     const tubeRadius = Math.max(0.0005, radius * 0.048);
     return specs.map((spec) => {
-      const p0 = new THREE.Vector3(notchX, -statorRadius * 0.72, spec.z * 0.55);
-      const p1 = new THREE.Vector3(notchX, -bellRadius * 0.96, spec.z * 0.85);
+      const p0 = new THREE.Vector3(notchX, statorRadius * 0.72, spec.z * 0.55);
+      const p1 = new THREE.Vector3(notchX, bellRadius * 0.96, spec.z * 0.82);
       const p2 = new THREE.Vector3(
-        Math.max(minSafeX, notchX - bodyLength * 0.07),
-        -bellRadius * 1.15,
-        spec.z * 1.05
+        Math.max(minSafeX, notchX - bodyLength * 0.06),
+        bellRadius * 1.12,
+        spec.z * 0.98
       );
       const p3 = new THREE.Vector3(
-        Math.max(minSafeX, notchX - bodyLength * 0.14),
-        -bellRadius * 1.24,
-        spec.z * 1.12
+        Math.max(minSafeX, notchX - bodyLength * 0.12),
+        bellRadius * 1.24,
+        spec.z * 1.06
       );
       const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
       return {
         id: spec.id,
-        hex: spec.hex,
+        hex: "#18181b",
+        sleeveHex: spec.sleeveHex,
         geometry: new THREE.TubeGeometry(curve, 14, tubeRadius, 8, false),
-        tipPos: [p3.x - bodyLength * 0.015, p3.y, p3.z] as [number, number, number],
-        tipRadius: tubeRadius * 1.15,
+        stubPos: [p1.x, p1.y, p1.z] as [number, number, number],
+        tipPos: [p3.x, p3.y + bodyLength * 0.035, p3.z] as [number, number, number],
+        sleevePos: [p3.x, p3.y - bodyLength * 0.015, p3.z] as [number, number, number],
+        tipRadius: tubeRadius * 1.18,
       };
     });
   }, [baseCollarX, bellRadius, bodyLength, bodyStartX, radius, statorRadius, xMountThickness]);
@@ -208,9 +216,9 @@ export function Brushless2212OutrunnerGraphics({
           {...matShared}
         />
       </mesh>
-      {/* Side lead exit grommet collar */}
+      {/* Side lead exit grommet collar (inward +Y side facing arm centerline / ESC) */}
       <mesh
-        position={[baseCollarX, -bellRadius * 0.78, 0]}
+        position={[baseCollarX, bellRadius * 0.78, 0]}
         castShadow={!preview}
       >
         <boxGeometry
@@ -363,18 +371,36 @@ export function Brushless2212OutrunnerGraphics({
         <meshStandardMaterial color="#e2e8f0" metalness={0.95} roughness={0.14} {...matShared} />
       </mesh>
 
-      {/* 3 Silicone Phase Leads (U / V / W) Exiting Radial Base Collar Side Notch */}
+      {/* 3 Silicone Phase Leads (U / V / W) Exiting Radial Base Collar Inward (+Y -> Arm Centerline) */}
       {wireLeads.map((lead) => (
         <group key={lead.id}>
-          <mesh geometry={lead.geometry} castShadow={!preview}>
-            <meshStandardMaterial color={lead.hex} roughness={0.48} metalness={0.08} {...matShared} />
-          </mesh>
-          <mesh position={lead.tipPos} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry
-              args={[lead.tipRadius, lead.tipRadius, bodyLength * 0.06, 10]}
-            />
-            <meshStandardMaterial color="#fbbf24" metalness={0.92} roughness={0.22} {...matShared} />
-          </mesh>
+          {phasesMated ? (
+            /* Short strain-relief exit collar once WireHarnessLayer connects this motor */
+            <mesh position={lead.stubPos}>
+              <cylinderGeometry
+                args={[lead.tipRadius * 1.05, lead.tipRadius * 1.15, bodyLength * 0.06, 10]}
+              />
+              <meshStandardMaterial color={lead.sleeveHex} roughness={0.58} {...matShared} />
+            </mesh>
+          ) : (
+            <>
+              <mesh geometry={lead.geometry} castShadow={!preview}>
+                <meshStandardMaterial color={lead.hex} roughness={0.52} metalness={0.08} {...matShared} />
+              </mesh>
+              <mesh position={lead.sleevePos}>
+                <cylinderGeometry
+                  args={[lead.tipRadius * 1.18, lead.tipRadius * 1.18, bodyLength * 0.045, 10]}
+                />
+                <meshStandardMaterial color={lead.sleeveHex} roughness={0.6} {...matShared} />
+              </mesh>
+              <mesh position={lead.tipPos}>
+                <cylinderGeometry
+                  args={[lead.tipRadius, lead.tipRadius, bodyLength * 0.06, 12]}
+                />
+                <meshStandardMaterial color="#fbbf24" metalness={0.92} roughness={0.2} {...matShared} />
+              </mesh>
+            </>
+          )}
         </group>
       ))}
     </group>

@@ -1627,7 +1627,8 @@ export function validateRobotAssembly(params: {
   }
 
   // Drivetrain completeness advisory when configured or drivetrain motors/wheels exist
-  if (foundation && drivetrain) {
+  // (Rover only — multirotor builds use Quad-X motor/prop parity & droneProfile readiness.)
+  if (foundation && drivetrain && !isMultirotor) {
     const hasMotorsOrWheels = parts.some(
       (p) => isDrivetrainMotorPart(p) || p.type === "Wheel"
     );

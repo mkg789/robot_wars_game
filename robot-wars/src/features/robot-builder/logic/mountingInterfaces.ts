@@ -1,5 +1,6 @@
 import { Euler, Quaternion, Vector3 } from "three";
 import { hardwareRegistry } from "../../../hardware";
+import { getPropellerHubHeight } from "../../../hardware/shared/dronePrimitives";
 import {
   getFoundationGeometryDescriptor,
   getPartBoundingExtents,
@@ -543,9 +544,9 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
               id: "prop-shaft",
               label: "Propeller Hub Shaft (+X / +Y coaxial)",
               kind: "prop-shaft" as const,
-              // Seats prop hub flush on the bearing boss shoulder (3 mm past bell cap, shaft extends 12 mm).
+              // Seats prop hub flush on the 2212 bearing boss shoulder (2.4 mm past bell cap, shaft extends 12 mm).
               // Rotation [0, 0, -PI/2] aligns child prop local +Y along motor local +X (world +Y when upright).
-              position: [localMotorHx + 0.003, 0, 0] as [number, number, number],
+              position: [localMotorHx + 0.0024, 0, 0] as [number, number, number],
               rotation: [0, 0, -Math.PI / 2] as [number, number, number],
               compatibleWith: ["prop-shaft" as const],
               compatibilityStatus: "compatible" as const,
@@ -557,8 +558,8 @@ function resolveStandardEnvelopeInterfaces(part: RobotPart): AttachmentInterface
   }
 
   if (isPropellerPart(part)) {
-    // Matches PropellerGraphics hub height (size[1] * 0.72, centered at y = 0).
-    const hubH = Math.max(0.005, part.size[1] * 0.72);
+    // Matches PropellerGraphics hub height (getPropellerHubHeight(size[1]), centered at y = 0).
+    const hubH = getPropellerHubHeight(part.size[1]);
     return [
       {
         id: "prop-hub",

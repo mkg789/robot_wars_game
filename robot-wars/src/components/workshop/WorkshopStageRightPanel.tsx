@@ -56,13 +56,18 @@ import type {
   MotorMountZone,
   ProceduralFoundationArchitectureId,
   ProceduralFoundationConfig,
+  RobotConnection,
   RobotPart,
   SensorCatalogueId,
   SensorDefinition,
   WheelDefinition,
   WheelDimensionDraft,
 } from "../../features/robot-builder/types/robot.types";
+import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
+import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
+import { evaluateMultirotorLaunchReadiness } from "../../features/robot-builder/logic/multirotorReadiness";
 import { CompletedBuildSummary } from "./CompletedBuildSummary";
+import { MultirotorMixerPanel } from "./MultirotorMixerPanel";
 import { NumericInput } from "./WorkshopSharedControls";
 
 export interface WorkshopStageRightPanelProps {
@@ -163,6 +168,11 @@ export interface WorkshopStageRightPanelProps {
   ) => void;
   readonly onApplySuggestedDrivetrainMapping: (confirmCustomized?: boolean) => boolean;
   readonly onFinishBuild: () => void;
+  readonly connections?: readonly RobotConnection[];
+  readonly electricalConnections?: readonly ElectricalConnection[];
+  readonly onAutoMatchMultirotor?: () => void;
+  readonly onOpenValidation?: () => void;
+  readonly onLaunchSimulation?: () => void;
   readonly onSelectPart?: (partId: string) => void;
   readonly onDeletePart?: (partId: string) => void;
 }
@@ -235,6 +245,11 @@ export function WorkshopStageRightPanel({
   onSetDrivetrainAssignment,
   onApplySuggestedDrivetrainMapping,
   onFinishBuild,
+  connections = [],
+  electricalConnections = [],
+  onAutoMatchMultirotor,
+  onOpenValidation,
+  onLaunchSimulation,
   onSelectPart,
   onDeletePart,
 }: WorkshopStageRightPanelProps) {
@@ -452,6 +467,25 @@ export function WorkshopStageRightPanel({
   }
 
   if (stage === "drivetrain" && foundation) {
+    if (isMultirotorFoundation(foundation)) {
+      const readiness = evaluateMultirotorLaunchReadiness({
+        foundation,
+        parts,
+        connections,
+        electricalConnections,
+      });
+      return (
+        <MultirotorMixerPanel
+          readiness={readiness}
+          onAutoMatchMultirotor={onAutoMatchMultirotor}
+          onOpenValidation={onOpenValidation}
+          onLaunchSimulation={onLaunchSimulation}
+          onFinishBuild={onFinishBuild}
+          onBackToWheels={() => onSetStage("wheels")}
+        />
+      );
+    }
+
     return (
       <>
         <div className="section-label">DRIVETRAIN TYPE</div>
@@ -2000,6 +2034,8 @@ export function WorkshopStageRightPanel({
         projectName={projectName}
         foundation={foundation}
         parts={parts}
+        connections={connections}
+        electricalConnections={electricalConnections}
         installedBatteryDefinition={installedBatteryDefinition}
         installedControllerDefinition={installedControllerDefinition}
         mountedMotors={mountedMotors}

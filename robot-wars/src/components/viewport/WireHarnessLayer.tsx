@@ -96,6 +96,8 @@ function WireTubeMesh({
         exitNormal={item.startAnchor.exitNormal}
         color={item.color}
         highlighted={item.isSelected}
+        terminationType={item.connection.terminationType}
+        mated
       />
       <ConnectorPlugMesh
         plugKind={item.endAnchor.plugKind}
@@ -103,6 +105,8 @@ function WireTubeMesh({
         exitNormal={item.endAnchor.exitNormal}
         color={item.color}
         highlighted={item.isSelected}
+        terminationType={item.connection.terminationType}
+        mated
       />
     </group>
   );

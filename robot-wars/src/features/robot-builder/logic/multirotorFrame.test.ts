@@ -1,8 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Euler, Vector3 } from "three";
+import { Box3, Euler, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import PartInspectorPanel from "../../../components/workshop/PartInspectorPanel";
+import {
+  buildAirfoilBladeGeometry,
+  computePropellerProfileParams,
+  getPropellerHubHeight,
+  PROPELLER_CCW_COLOR,
+  PROPELLER_CW_COLOR,
+} from "../../../hardware/shared/dronePrimitives";
 import { useRobotStore } from "../../../store/robotStore";
 import { hardwareRegistry } from "../../../hardware/registry/hardwareRegistry";
 import { validateRobotAssembly } from "./assemblyValidation";
@@ -397,5 +404,96 @@ describe("Phase 1: Multirotor Archetype, Quad-X Frame & Rotor Mount Interfaces",
     expect(evaluateInterfaceCompatibility(quadDeck, motorMountIface).status).toBe(
       "incompatible"
     );
+  });
+
+  it("keeps all 4 propeller modules compact, horizontal, aerodynamically twisted, color-aligned, and flush on brushless-2212-outrunner", () => {
+    const cases = [
+      { id: "prop-1045-cw", blades: 2 as const, spin: "cw" as const, span: 0.254, maxY: 0.025 },
+      { id: "prop-1045-ccw", blades: 2 as const, spin: "ccw" as const, span: 0.254, maxY: 0.025 },
+      { id: "prop-5045-cw", blades: 3 as const, spin: "cw" as const, span: 0.127, maxY: 0.02 },
+      { id: "prop-5045-ccw", blades: 3 as const, spin: "ccw" as const, span: 0.127, maxY: 0.02 },
+    ];
+
+    for (const c of cases) {
+      const mod = hardwareRegistry.get(c.id)!;
+      expect(mod.specs.dimensions.length).toBeCloseTo(c.span, 3);
+      expect(mod.specs.dimensions.width).toBeCloseTo(c.span, 3);
+      expect(mod.specs.dimensions.height).toBeLessThanOrEqual(c.maxY);
+
+      const profile = computePropellerProfileParams({
+        size: [mod.specs.dimensions.length, mod.specs.dimensions.height, mod.specs.dimensions.width],
+        bladeCount: c.blades,
+        spinDirection: c.spin,
+      });
+      // Compact hub + nut height prevents tall spire regressions
+      expect(profile.hubH + profile.nutH).toBeLessThanOrEqual(c.maxY);
+      expect(profile.maxChord).toBeGreaterThan(profile.bladeThick * 5);
+
+      // Blade geometry lies horizontally in X-Z with proper span & flat vertical thickness
+      const geom = buildAirfoilBladeGeometry(profile);
+      geom.computeBoundingBox();
+      const bbox = geom.boundingBox ?? new Box3();
+      const size = new Vector3();
+      bbox.getSize(size);
+      expect(bbox.max.x).toBeCloseTo(c.span * 0.5, 2);
+      // Chord (Z) >> blade vertical thickness (Y)
+      expect(size.z).toBeGreaterThan(size.y * 1.8);
+      expect(size.y).toBeLessThanOrEqual(c.maxY * 0.85);
+
+      // Verify leading edge faces rotation tangent (+Z for CW viewed from +Y above, -Z for CCW)
+      // and tilts UP (+Y) near mid-span so blade pushes air downward (-Y)
+      const posAttr = geom.getAttribute("position");
+      let highestY = -Infinity;
+      let highestZ = 0;
+      for (let i = 0; i < posAttr.count; i += 1) {
+        const x = posAttr.getX(i);
+        if (x > c.span * 0.18 && x < c.span * 0.35) {
+          const y = posAttr.getY(i);
+          if (y > highestY) {
+            highestY = y;
+            highestZ = posAttr.getZ(i);
+          }
+        }
+      }
+      if (c.spin === "cw") {
+        expect(highestZ).toBeGreaterThan(0);
+      } else {
+        expect(highestZ).toBeLessThan(0);
+      }
+      geom.dispose();
+    }
+
+    // Unified CW/CCW colors match sweep rings and motor-pad decals
+    expect(PROPELLER_CW_COLOR).toBe("#06b6d4");
+    expect(PROPELLER_CCW_COLOR).toBe("#f59e0b");
+
+    // Verify flush seating on 2212 bearing boss (+0.015 + 0.0024 = +0.0174 m from motor center)
+    const motorPart = {
+      id: "m-test",
+      name: "2212",
+      type: "Motor" as const,
+      motorCatalogueId: "brushless-2212-outrunner" as const,
+      position: [0, 0.0722, 0] as [number, number, number],
+      rotation: [0, 0, Math.PI / 2] as [number, number, number],
+      size: [0.03, 0.028, 0.028] as [number, number, number],
+      color: "#d97706",
+      mass: 0.055,
+    };
+    const shaftIface = resolvePartMountingInterfaces(motorPart).find((i) => i.id === "prop-shaft")!;
+    expect(shaftIface.position[0]).toBeCloseTo(0.0174, 4);
+
+    const propPart = {
+      id: "p-test",
+      name: "1045",
+      type: "Wheel" as const,
+      wheelCatalogueId: "prop-1045-cw" as const,
+      position: [0, 0, 0] as [number, number, number],
+      rotation: [0, 0, 0] as [number, number, number],
+      size: [0.254, 0.015, 0.254] as [number, number, number],
+      color: "#1e293b",
+      mass: 0.0115,
+    };
+    const hubIface = resolvePartMountingInterfaces(propPart).find((i) => i.id === "prop-hub")!;
+    expect(hubIface.position[1]).toBeCloseTo(-getPropellerHubHeight(0.015) * 0.5, 5);
   });
 });

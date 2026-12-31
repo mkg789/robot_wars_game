@@ -501,35 +501,35 @@ export const MODULE_CONNECTOR_ANCHORS: Readonly<Record<string, ModuleAnchorMap>>
     "bl-esc-bat-in": {
       plugKind: "xt60",
       exitNormal: [-1, 0, 0],
-      resolveLocalPosition: staticPos(-0.56, 0, -0.1),
+      resolveLocalPosition: staticPos(-0.5, -0.06, -0.22),
     },
     "bl-esc-motor-out": {
-      plugKind: "solder-pad",
+      plugKind: "bullet-35",
       exitNormal: [1, 0, 0],
       resolveLocalPosition: pinPitchPos(
-        [0.56, 0, 0],
+        [0.5, -0.06, 0.05],
         ["bl-esc-out-u", "bl-esc-out-v", "bl-esc-out-w"],
         "z",
-        0.24
+        0.23
       ),
       pinPitchAxis: "z",
-      pinPitchRatio: 0.24,
+      pinPitchRatio: 0.23,
       pinCount: 3,
     },
     "bl-esc-pwm-in": {
       plugKind: "jr-3pin",
       exitNormal: [-1, 0, 0],
-      resolveLocalPosition: staticPos(-0.54, 0, 0.24),
+      resolveLocalPosition: staticPos(-0.5, -0.18, 0.36),
     },
     "bl-esc-bec-out": {
       plugKind: "jr-3pin",
       exitNormal: [-1, 0, 0],
-      resolveLocalPosition: staticPos(-0.54, 0.08, 0.24),
+      resolveLocalPosition: staticPos(-0.5, -0.12, 0.36),
     },
     "bl-esc-gnd": {
       plugKind: "bare-lead",
       exitNormal: [-1, 0, 0],
-      resolveLocalPosition: staticPos(-0.56, -0.08, -0.1),
+      resolveLocalPosition: staticPos(-0.5, -0.06, 0.22),
     },
   },
 
@@ -696,19 +696,20 @@ export const MODULE_CONNECTOR_ANCHORS: Readonly<Record<string, ModuleAnchorMap>>
     },
   },
 
-  // Phase 2 Drone Hardware
+  // Phase 2 Drone Hardware — exits along local +Y so under Quad-X rotation [0, armRotationY, +PI/2]
+  // leads point straight INWARD along the arm toward the ESC / center plate.
   "brushless-2212-outrunner": {
     "bl-motor-drive-input": {
       plugKind: "bullet-35",
-      exitNormal: [-1, 0, 0],
+      exitNormal: [0, 1, 0],
       resolveLocalPosition: pinPitchPos(
-        [-0.5, -0.12, 0],
+        [-0.31, 0.62, 0],
         ["pin-bl-phase-u", "pin-bl-phase-v", "pin-bl-phase-w"],
         "z",
-        0.18
+        0.22
       ),
       pinPitchAxis: "z",
-      pinPitchRatio: 0.18,
+      pinPitchRatio: 0.22,
       pinCount: 3,
     },
   },

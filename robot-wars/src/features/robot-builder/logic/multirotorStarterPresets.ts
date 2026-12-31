@@ -8,6 +8,8 @@
  */
 
 import type { ElectricalConnection } from "../../electrical/types/electrical.types";
+import { buildAutoWireQuadXPlan } from "../../electrical/logic/droneWiringBench";
+import { getPropellerHubHeight } from "../../../hardware/shared/dronePrimitives";
 import type {
   DrivetrainConfiguration,
   FoundationConfig,
@@ -130,7 +132,7 @@ function makeQuadFoundation(overrides?: {
   const baseProc = createDefaultProceduralFoundationConfig("quad-x", {
     length: wb,
     width: wb,
-    height: wb < 0.32 ? 0.042 : 0.055,
+    height: wb < 0.32 ? 0.052 : 0.055,
   });
   const proc = {
     ...baseProc,
@@ -160,8 +162,9 @@ function makeQuadFoundation(overrides?: {
   const armTopY = armPart.position[1] + armPart.size[1] * 0.5;
   const topPlateTopY = topPlate.position[1] + topPlate.size[1] * 0.5;
   const motorPadTopY = motorPad.position[1] + motorPad.size[1] * 0.5;
-  const motorCenterY = motorPadTopY + 0.014;
-  const propCenterY = motorCenterY + 0.024;
+  // 2212 body length is 0.030 m (half = 0.015 m); prop-shaft sits at +0.015 + 0.0024 m (bearing boss top).
+  const motorCenterY = motorPadTopY + 0.015;
+  const propCenterY = motorCenterY + 0.015 + 0.0024 + getPropellerHubHeight(0.015) * 0.5;
 
   return { foundation, assembly, slots, topPlateTopY, armTopY, motorCenterY, propCenterY };
 }
@@ -177,8 +180,11 @@ function buildMatchedRotors(params: {
   const parts: RobotPart[] = [];
   const connections: RobotConnection[] = [];
   const propDiamM = propVariant === "1045" ? 0.254 : 0.127;
-  const propH = propVariant === "1045" ? 0.012 : 0.01;
+  const propH = propVariant === "1045" ? 0.015 : 0.012;
   const propMass = propVariant === "1045" ? 0.0115 : 0.0045;
+  const restYawAngles = [0.28, -0.45, 0.52, -0.22] as const;
+  const adjustedPropCenterY =
+    propCenterY - getPropellerHubHeight(0.015) * 0.5 + getPropellerHubHeight(propH) * 0.5;
 
   for (const slot of slots) {
     const motorId = `motor-${slot.id}`;
@@ -200,7 +206,8 @@ function buildMatchedRotors(params: {
       type: "Motor",
       motorCatalogueId: "brushless-2212-outrunner",
       position: [slot.tipX, motorCenterY, slot.tipZ],
-      rotation: [0, 0, Math.PI / 2],
+      // Local +X points up (+Y world); local +Y points straight inward along the diagonal arm toward the ESC.
+      rotation: [0, slot.armRotationY, Math.PI / 2],
       size: [0.03, 0.028, 0.028],
       color: agilePlaceholder ? "#ea580c" : "#d97706",
       mass: agilePlaceholder ? 0.032 : 0.055,
@@ -249,8 +256,8 @@ function buildMatchedRotors(params: {
       name: `${propVariant === "1045" ? "10×4.5\"" : "5×4.5\""} Prop (${slot.spinDirection.toUpperCase()})`,
       type: "Wheel",
       wheelCatalogueId: propCat,
-      position: [slot.tipX, propCenterY, slot.tipZ],
-      rotation: [0, 0, 0],
+      position: [slot.tipX, adjustedPropCenterY, slot.tipZ],
+      rotation: [0, restYawAngles[slot.index - 1], 0],
       size: [propDiamM, propH, propDiamM],
       color: "#1e293b",
       mass: propMass,
@@ -265,13 +272,23 @@ function buildMatchedRotors(params: {
       childId: propId,
       type: "Mechanical",
       parentMountPointId: "prop-shaft",
-      childMountPointId: "part-center",
-      relativePosition: [0, propCenterY - motorCenterY, 0],
-      relativeRotation: [0, 0, 0],
+      childMountPointId: "prop-hub",
+      relativePosition: [0, adjustedPropCenterY - motorCenterY, 0],
+      relativeRotation: [0, restYawAngles[slot.index - 1], 0],
     });
   }
 
   return { parts, connections };
+}
+
+function materializePresetWires(
+  prefix: string,
+  planned: Array<Omit<ElectricalConnection, "id">>
+): ElectricalConnection[] {
+  return planned.map((conn, idx) => ({
+    ...conn,
+    id: `${prefix}-${idx + 1}`,
+  }));
 }
 
 /** Preset 1: F450 3S Trainer Quad */
@@ -292,7 +309,7 @@ export function buildF450TrainerQuadPreset(): StarterDronePresetAssembly {
       name: "3S 2200mAh LiPo",
       type: "Battery",
       batteryCatalogueId: "standard-lipo",
-      position: [0, 0.064, 0],
+      position: [0, 0.061, 0],
       rotation: [0, 0, 0],
       size: [0.105, 0.024, 0.034],
       color: "#b45309",
@@ -305,7 +322,7 @@ export function buildF450TrainerQuadPreset(): StarterDronePresetAssembly {
       name: "35A 4-in-1 Brushless ESC",
       type: "Motor Driver",
       motorDriverCatalogueId: "esc-4in1-35a",
-      position: [0, 0.082, 0],
+      position: [0, 0.079, 0],
       rotation: [0, 0, 0],
       size: [0.044, 0.008, 0.042],
       color: "#1f2937",
@@ -318,7 +335,7 @@ export function buildF450TrainerQuadPreset(): StarterDronePresetAssembly {
       name: "F405 Flight Controller",
       type: "Controller",
       controllerCatalogueId: "fc-f405-stack",
-      position: [0, 0.095, 0],
+      position: [0, 0.09, 0],
       rotation: [0, 0, 0],
       size: [0.036, 0.008, 0.036],
       color: "#111827",
@@ -331,7 +348,8 @@ export function buildF450TrainerQuadPreset(): StarterDronePresetAssembly {
       name: "2.4 GHz ELRS / SBUS Receiver",
       type: "Communication Module",
       communicationCatalogueId: "rc-rx-elrs-24g",
-      position: [-0.028, topPlateTopY + 0.003, 0],
+      // Placed rear-center on top plate clear of the centered GPS mast base ([-0.025..+0.025]).
+      position: [-0.04, topPlateTopY + 0.003, 0],
       rotation: [0, 0, 0],
       size: [0.022, 0.006, 0.015],
       color: "#111827",
@@ -355,24 +373,67 @@ export function buildF450TrainerQuadPreset(): StarterDronePresetAssembly {
     },
   ];
 
-  const electricalConnections: ElectricalConnection[] = [
+  const allParts = [assembly.rootPart, ...assembly.memberParts, ...extraParts];
+  const coreWires = buildAutoWireQuadXPlan({
+    foundation,
+    parts: allParts,
+    existingConnections: [],
+    phaseTermination: "solder",
+  });
+  const peripheralWires: Array<Omit<ElectricalConnection, "id">> = [
     {
-      id: "wire-bat-esc",
-      sourcePartId: "bat-main",
-      sourceInterfaceId: "bat-power-out",
-      targetPartId: "esc-4in1",
-      targetInterfaceId: "esc4-bat-in",
+      sourcePartId: "rx-elrs",
+      sourceInterfaceId: "rx-uart-out",
+      targetPartId: "fc-main",
+      targetInterfaceId: "fc-uart-rx",
+      connectionType: "bus",
+      signalProtocol: "uart",
+      terminationType: "dupont",
+      wireMetadata: { wireGaugeAwg: 28, color: "#38bdf8" },
+      provenance: { method: "user-supplied" },
+    },
+    {
+      sourcePartId: "fc-main",
+      sourceInterfaceId: "fc-bec-5v",
+      targetPartId: "rx-elrs",
+      targetInterfaceId: "rx-pwr-in",
       connectionType: "power",
-      wireMetadata: { wireGaugeAwg: 14 },
+      terminationType: "dupont",
+      wireMetadata: { wireGaugeAwg: 26, color: "#dc2626" },
+      provenance: { method: "user-supplied" },
+    },
+    {
+      sourcePartId: "gps-mast",
+      sourceInterfaceId: "gps-uart-i2c",
+      targetPartId: "fc-main",
+      targetInterfaceId: "fc-gps-i2c",
+      connectionType: "bus",
+      signalProtocol: "i2c",
+      terminationType: "jst-sh",
+      wireMetadata: { wireGaugeAwg: 28, color: "#22c55e" },
+      provenance: { method: "user-supplied" },
+    },
+    {
+      sourcePartId: "fc-main",
+      sourceInterfaceId: "fc-bec-5v",
+      targetPartId: "gps-mast",
+      targetInterfaceId: "gps-pwr-in",
+      connectionType: "power",
+      terminationType: "jst-sh",
+      wireMetadata: { wireGaugeAwg: 26, color: "#dc2626" },
       provenance: { method: "user-supplied" },
     },
   ];
+  const electricalConnections = materializePresetWires("wire-f450", [
+    ...coreWires,
+    ...peripheralWires,
+  ]);
 
   return {
     preset: STARTER_DRONE_PRESETS[0],
     projectName: STARTER_DRONE_PRESETS[0].name,
     foundation,
-    parts: [assembly.rootPart, ...assembly.memberParts, ...extraParts],
+    parts: allParts,
     connections: [...assembly.memberConnections, ...rotors.connections],
     electricalConnections,
     drivetrain: EMPTY_MULTIROTOR_DRIVETRAIN,
@@ -416,7 +477,7 @@ export function build250mmAgileQuadPreset(): StarterDronePresetAssembly {
       name: "3S 2200mAh LiPo",
       type: "Battery",
       batteryCatalogueId: "standard-lipo",
-      position: [0, 0.044, 0],
+      position: [0, 0.041, 0],
       rotation: [0, 0, 0],
       size: [0.105, 0.024, 0.034],
       color: "#b45309",
@@ -429,7 +490,7 @@ export function build250mmAgileQuadPreset(): StarterDronePresetAssembly {
       name: "35A 4-in-1 Brushless ESC",
       type: "Motor Driver",
       motorDriverCatalogueId: "esc-4in1-35a",
-      position: [0, 0.06, 0],
+      position: [0, 0.0585, 0],
       rotation: [0, 0, 0],
       size: [0.044, 0.008, 0.042],
       color: "#1f2937",
@@ -442,7 +503,7 @@ export function build250mmAgileQuadPreset(): StarterDronePresetAssembly {
       name: "F405 Flight Controller",
       type: "Controller",
       controllerCatalogueId: "fc-f405-stack",
-      position: [0, 0.072, 0],
+      position: [0, 0.0685, 0],
       rotation: [0, 0, 0],
       size: [0.036, 0.008, 0.036],
       color: "#111827",
@@ -465,24 +526,46 @@ export function build250mmAgileQuadPreset(): StarterDronePresetAssembly {
     },
   ];
 
-  const electricalConnections: ElectricalConnection[] = [
+  const allParts = [assembly.rootPart, ...scaledMembers, ...extraParts];
+  const coreWires = buildAutoWireQuadXPlan({
+    foundation,
+    parts: allParts,
+    existingConnections: [],
+    phaseTermination: "solder",
+  });
+  const peripheralWires: Array<Omit<ElectricalConnection, "id">> = [
     {
-      id: "wire-bat-esc",
-      sourcePartId: "bat-main",
-      sourceInterfaceId: "bat-power-out",
-      targetPartId: "esc-4in1",
-      targetInterfaceId: "esc4-bat-in",
+      sourcePartId: "rx-elrs",
+      sourceInterfaceId: "rx-uart-out",
+      targetPartId: "fc-main",
+      targetInterfaceId: "fc-uart-rx",
+      connectionType: "bus",
+      signalProtocol: "uart",
+      terminationType: "dupont",
+      wireMetadata: { wireGaugeAwg: 28, color: "#38bdf8" },
+      provenance: { method: "user-supplied" },
+    },
+    {
+      sourcePartId: "fc-main",
+      sourceInterfaceId: "fc-bec-5v",
+      targetPartId: "rx-elrs",
+      targetInterfaceId: "rx-pwr-in",
       connectionType: "power",
-      wireMetadata: { wireGaugeAwg: 14 },
+      terminationType: "dupont",
+      wireMetadata: { wireGaugeAwg: 26, color: "#dc2626" },
       provenance: { method: "user-supplied" },
     },
   ];
+  const electricalConnections = materializePresetWires("wire-250", [
+    ...coreWires,
+    ...peripheralWires,
+  ]);
 
   return {
     preset: STARTER_DRONE_PRESETS[1],
     projectName: STARTER_DRONE_PRESETS[1].name,
     foundation,
-    parts: [assembly.rootPart, ...scaledMembers, ...extraParts],
+    parts: allParts,
     connections: [...assembly.memberConnections, ...rotors.connections],
     electricalConnections,
     drivetrain: EMPTY_MULTIROTOR_DRIVETRAIN,
@@ -549,6 +632,7 @@ export function buildDiyEsp32LearningQuadPreset(): StarterDronePresetAssembly {
       name: "MPU-6050 6-Axis IMU",
       type: "Sensor",
       sensorCatalogueId: "imu-mpu6050",
+      electricalCatalogueId: "elec-mpu6050-imu",
       position: [0.015, topPlateTopY + 0.014, 0],
       rotation: [0, 0, 0],
       size: [0.021, 0.003, 0.016],
@@ -562,7 +646,8 @@ export function buildDiyEsp32LearningQuadPreset(): StarterDronePresetAssembly {
       name: "BMP280 Barometer",
       type: "Sensor",
       sensorCatalogueId: "baro-bmp280",
-      position: [-0.018, topPlateTopY + 0.014, 0.012],
+      electricalCatalogueId: "baro-bmp280",
+      position: [-0.018, topPlateTopY + 0.0145, 0.012],
       rotation: [0, 0, 0],
       size: [0.015, 0.004, 0.012],
       color: "#6366f1",
@@ -575,6 +660,7 @@ export function buildDiyEsp32LearningQuadPreset(): StarterDronePresetAssembly {
       name: "Ultrasonic HC-SR04",
       type: "Sensor",
       sensorCatalogueId: "ultrasonic-hc-sr04",
+      electricalCatalogueId: "elec-hcsr04-ultrasonic",
       position: [0.052, topPlateTopY + 0.01, 0],
       rotation: [0, 0, 0],
       size: [0.045, 0.02, 0.015],
@@ -585,35 +671,77 @@ export function buildDiyEsp32LearningQuadPreset(): StarterDronePresetAssembly {
     },
   ];
 
-  // Clean single-BEC wiring: ONLY M1's 5V BEC powers the ESP32 5V rail (M2–M4 red 5V leads isolated)
-  const electricalConnections: ElectricalConnection[] = [
-    ...slots.map((slot) => ({
-      id: `wire-bat-${slot.id}`,
-      sourcePartId: "bat-main",
-      sourceInterfaceId: "bat-power-out",
-      targetPartId: `esc-${slot.id}`,
-      targetInterfaceId: "bl-esc-bat-in",
-      connectionType: "power" as const,
-      wireMetadata: { wireGaugeAwg: 16 },
-      provenance: { method: "user-supplied" as const },
-    })),
+  // Clean single-BEC pre-wired quad: ONLY M1's 5V BEC powers the ESP32 5V rail (M2–M4 becCut: true)
+  const allParts = [assembly.rootPart, ...assembly.memberParts, ...extraParts];
+  const coreWires = buildAutoWireQuadXPlan({
+    foundation,
+    parts: allParts,
+    existingConnections: [],
+    phaseTermination: "solder",
+  });
+  const sensorWires: Array<Omit<ElectricalConnection, "id">> = [
     {
-      id: "wire-m1-bec-esp32",
-      sourcePartId: "esc-m1",
-      sourceInterfaceId: "bl-esc-bec-out",
+      sourcePartId: "sensor-imu",
+      sourceInterfaceId: "elec-mpu6050-imu-sig-out",
       targetPartId: "ctrl-esp32",
-      targetInterfaceId: "ctrl-vin",
-      connectionType: "power",
-      wireMetadata: { wireGaugeAwg: 22 },
+      targetInterfaceId: "ctrl-gpio-signals",
+      connectionType: "bus",
+      signalProtocol: "i2c",
+      terminationType: "dupont",
+      wireMetadata: { wireGaugeAwg: 28, color: "#22c55e" },
+      provenance: { method: "user-supplied" },
+    },
+    {
+      sourcePartId: "sensor-baro",
+      sourceInterfaceId: "baro-bmp280-sig-out",
+      targetPartId: "ctrl-esp32",
+      targetInterfaceId: "ctrl-gpio-signals",
+      connectionType: "bus",
+      signalProtocol: "i2c",
+      terminationType: "dupont",
+      wireMetadata: { wireGaugeAwg: 28, color: "#a855f7" },
+      provenance: { method: "user-supplied" },
+    },
+    {
+      sourcePartId: "sensor-sonar",
+      sourceInterfaceId: "elec-hcsr04-ultrasonic-sig-out",
+      targetPartId: "ctrl-esp32",
+      targetInterfaceId: "ctrl-gpio-signals",
+      connectionType: "signal",
+      terminationType: "dupont",
+      wireMetadata: { wireGaugeAwg: 28, color: "#f59e0b" },
       provenance: { method: "user-supplied" },
     },
   ];
+  // Use ctrl-pin targetPinId="ctrl-vin" on M1 BEC wire so it preserves the Batch 1 interface contract
+  const normalizedCoreWires = coreWires.map((w) =>
+    w.sourcePartId === "esc-m1" &&
+    w.sourceInterfaceId === "bl-esc-bec-out" &&
+    w.targetPartId === "ctrl-esp32" &&
+    w.targetInterfaceId === "ctrl-power-in"
+      ? { ...w, targetPinId: "ctrl-vin" }
+      : w
+  );
+  const electricalConnections = materializePresetWires("wire-diy", [
+    ...normalizedCoreWires,
+    ...sensorWires,
+  ]);
+  // Give the primary M1 BEC feed a stable ID expected by Batch 1 & matrix tests
+  const m1BecWire = electricalConnections.find(
+    (w) =>
+      w.sourcePartId === "esc-m1" &&
+      w.sourceInterfaceId === "bl-esc-bec-out" &&
+      w.targetPartId === "ctrl-esp32"
+  );
+  if (m1BecWire) {
+    (m1BecWire as { id: string }).id = "wire-m1-bec-esp32";
+  }
 
   return {
     preset: STARTER_DRONE_PRESETS[2],
     projectName: STARTER_DRONE_PRESETS[2].name,
     foundation,
-    parts: [assembly.rootPart, ...assembly.memberParts, ...extraParts],
+    parts: allParts,
     connections: [...assembly.memberConnections, ...rotors.connections],
     electricalConnections,
     drivetrain: EMPTY_MULTIROTOR_DRIVETRAIN,

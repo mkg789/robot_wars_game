@@ -20,6 +20,11 @@ import RobotObject from "./RobotObject";
 import ComponentManipulationControls from "./ComponentManipulationControls";
 import { WireHarnessLayer } from "./WireHarnessLayer";
 import {
+  getPropellerHubHeight,
+  PROPELLER_CCW_COLOR,
+  PROPELLER_CW_COLOR,
+} from "../../hardware/shared/dronePrimitives";
+import {
   computeQuadXMotorLayout,
   isMultirotorFoundation,
   resolveMultirotorFrameConfig,
@@ -844,52 +849,68 @@ export default function RobotScene({
       <directionalLight position={[-5, 4, -4]} intensity={0.48} />
 
       {/* Robot Components */}
-      {parts
-        .filter(
-          (part) =>
-            part.id !== hiddenWheelId && !hiddenPartIdSet.has(part.id)
-        )
-        .map((part) => (
-          <RobotObject
-            key={part.id}
-            part={part}
-            selected={selectedId === part.id}
-            highlighted={
-              mountCandidate?.motorId === part.id ||
-              mountCandidate?.wheelId === part.id ||
-              (stage === "wheels" && selectedWheelMotorId === part.id)
-            }
-            attached={Boolean(
-              part.parentAttachmentId || attachedChildIdSet.has(part.id)
-            )}
-            transformMode={transformMode}
-            hasProceduralMembers={hasProceduralMembers}
-            foundation={foundationProp ?? foundation}
-            onSelect={() => setSelectedId(part.id)}
-            onTransformUpdate={(position, rotation, size) =>
-              updatePartTransform(part.id, position, rotation, size)
-            }
-            onTransformStart={() => setOrbitEnabled(false)}
-            onTransformEnd={() => {
-              triggerChassisClickCooldown();
-              onInteractionFinished?.();
-              setOrbitEnabled(true);
-            }}
-            onWheelTransformEnd={(position) =>
-              handleWheelTransformEnd(part.id, position)
-            }
-            onComponentPointerDown={(event) =>
-              handleComponentDirectPointerDown(part, event)
-            }
-            onHoverInteractiveChange={onHoverInteractiveChange}
-            suppressChassisClick={
-              isDirectDragging ||
-              activeRotationAxis !== null ||
-              suppressChassisCooldown ||
-              (selectedManipulablePart !== null && transformMode === "translate")
-            }
-          />
-        ))}
+      {(() => {
+        const connectedByPart = new Map<string, string[]>();
+        for (const conn of electricalConnections) {
+          const srcList = connectedByPart.get(conn.sourcePartId) ?? [];
+          if (!srcList.includes(conn.sourceInterfaceId)) {
+            srcList.push(conn.sourceInterfaceId);
+          }
+          connectedByPart.set(conn.sourcePartId, srcList);
+          const dstList = connectedByPart.get(conn.targetPartId) ?? [];
+          if (!dstList.includes(conn.targetInterfaceId)) {
+            dstList.push(conn.targetInterfaceId);
+          }
+          connectedByPart.set(conn.targetPartId, dstList);
+        }
+        return parts
+          .filter(
+            (part) =>
+              part.id !== hiddenWheelId && !hiddenPartIdSet.has(part.id)
+          )
+          .map((part) => (
+            <RobotObject
+              key={part.id}
+              part={part}
+              selected={selectedId === part.id}
+              highlighted={
+                mountCandidate?.motorId === part.id ||
+                mountCandidate?.wheelId === part.id ||
+                (stage === "wheels" && selectedWheelMotorId === part.id)
+              }
+              attached={Boolean(
+                part.parentAttachmentId || attachedChildIdSet.has(part.id)
+              )}
+              transformMode={transformMode}
+              hasProceduralMembers={hasProceduralMembers}
+              foundation={foundationProp ?? foundation}
+              connectedInterfaceIds={connectedByPart.get(part.id)}
+              onSelect={() => setSelectedId(part.id)}
+              onTransformUpdate={(position, rotation, size) =>
+                updatePartTransform(part.id, position, rotation, size)
+              }
+              onTransformStart={() => setOrbitEnabled(false)}
+              onTransformEnd={() => {
+                triggerChassisClickCooldown();
+                onInteractionFinished?.();
+                setOrbitEnabled(true);
+              }}
+              onWheelTransformEnd={(position) =>
+                handleWheelTransformEnd(part.id, position)
+              }
+              onComponentPointerDown={(event) =>
+                handleComponentDirectPointerDown(part, event)
+              }
+              onHoverInteractiveChange={onHoverInteractiveChange}
+              suppressChassisClick={
+                isDirectDragging ||
+                activeRotationAxis !== null ||
+                suppressChassisCooldown ||
+                (selectedManipulablePart !== null && transformMode === "translate")
+              }
+            />
+          ));
+      })()}
 
       <ComponentManipulationControls
         selectedPart={selectedManipulablePart}
@@ -1123,19 +1144,28 @@ export default function RobotScene({
         if (!isMultirotorFoundation(activeFoundation)) return null;
         const quadCfg = resolveMultirotorFrameConfig(activeFoundation);
         const slots = computeQuadXMotorLayout(quadCfg);
-        const diskY =
+        const motorPadTopY =
           (quadCfg.includeLandingSkids ? quadCfg.landingSkidHeightM : 0) +
           0.003 +
-          quadCfg.armThicknessM +
-          0.028;
+          quadCfg.armThicknessM * 1.15;
+        // Fallback matches 2212 body (0.030) + bearing boss (0.0024) + prop hub half-height.
+        const fallbackDiskY =
+          motorPadTopY + 0.03 + 0.0024 + getPropellerHubHeight(0.015) * 0.5;
         return (
           <group name="multirotor-prop-sweep-guides">
             {slots.map((slot) => {
-              const hasRealProp = parts.some((p) => {
+              const mountedProp = parts.find((p) => {
                 const mod = hardwareRegistry.resolveForPart(p);
                 if (!mod?.specs.propellerProfile) return false;
                 return Math.hypot(p.position[0] - slot.tipX, p.position[2] - slot.tipZ) < 0.05;
               });
+              const hasRealProp = Boolean(mountedProp);
+              // Snap ring Y directly to the mounted propeller's blade mid-plane.
+              const diskY = mountedProp ? mountedProp.position[1] : fallbackDiskY;
+              const ringColor =
+                slot.spinDirection === "cw"
+                  ? PROPELLER_CW_COLOR
+                  : PROPELLER_CCW_COLOR;
               return (
                 <group
                   key={slot.id}
@@ -1146,7 +1176,7 @@ export default function RobotScene({
                     <mesh raycast={NO_RAYCAST}>
                       <circleGeometry args={[quadCfg.propClearanceRadiusM, 36]} />
                       <meshBasicMaterial
-                        color={slot.spinDirection === "cw" ? "#38bdf8" : "#f59e0b"}
+                        color={ringColor}
                         transparent
                         opacity={0.09}
                         depthWrite={false}
@@ -1162,9 +1192,9 @@ export default function RobotScene({
                       ]}
                     />
                     <meshBasicMaterial
-                      color={slot.spinDirection === "cw" ? "#38bdf8" : "#f59e0b"}
+                      color={ringColor}
                       transparent
-                      opacity={hasRealProp ? 0.3 : 0.45}
+                      opacity={hasRealProp ? 0.34 : 0.45}
                       depthWrite={false}
                     />
                   </mesh>

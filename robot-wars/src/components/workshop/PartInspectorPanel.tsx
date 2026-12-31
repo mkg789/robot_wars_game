@@ -1455,6 +1455,7 @@ export default function PartInspectorPanel({
       <ElectricalInspectorSection
         part={part}
         parts={parts}
+        foundation={foundation}
         electricalConnections={electricalConnections}
         onRemoveElectricalConnection={onRemoveElectricalConnection}
       />

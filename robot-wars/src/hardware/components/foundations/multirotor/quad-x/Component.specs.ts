@@ -8,5 +8,5 @@ export const quadXFoundationSpecs: ProceduralArchitectureSpec = {
   icon: "✕",
   description:
     "Parametric 450-class X-frame with 4 diagonal arms, motor-mount pads, central FC stack plates, nose arrow, and landing skids.",
-  defaultDimensions: { length: 0.36, width: 0.36, height: 0.05, thickness: 0.003 },
+  defaultDimensions: { length: 0.45, width: 0.45, height: 0.05, thickness: 0.003 },
 };

@@ -5,7 +5,10 @@ import {
   generateRobotBom,
 } from "../../features/bom/bomGenerator";
 import { useFoundationModels } from "../../hardware";
+import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import type { PoweredWheelAssembly } from "../../features/robot-builder/logic/drivetrain";
+import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
+import { evaluateMultirotorLaunchReadiness } from "../../features/robot-builder/logic/multirotorReadiness";
 import {
   formatAcceleration,
   formatAngle,
@@ -26,6 +29,7 @@ import type {
   ControllerDefinition,
   DrivetrainConfiguration,
   FoundationConfig,
+  RobotConnection,
   RobotPart,
 } from "../../features/robot-builder/types/robot.types";
 
@@ -33,6 +37,8 @@ export interface CompletedBuildSummaryProps {
   readonly projectName?: string;
   readonly foundation: FoundationConfig;
   readonly parts?: readonly RobotPart[];
+  readonly connections?: readonly RobotConnection[];
+  readonly electricalConnections?: readonly ElectricalConnection[];
   readonly installedBatteryDefinition: BatteryDefinition | undefined;
   readonly installedControllerDefinition: ControllerDefinition | undefined;
   readonly mountedMotors: RobotPart[];
@@ -84,6 +90,8 @@ export function CompletedBuildSummary({
   projectName = "Robot Build",
   foundation,
   parts = [],
+  connections = [],
+  electricalConnections = [],
   installedBatteryDefinition,
   installedControllerDefinition,
   mountedMotors,
@@ -98,6 +106,15 @@ export function CompletedBuildSummary({
   onSetStage,
 }: CompletedBuildSummaryProps) {
   const foundationModels = useFoundationModels();
+  const isMultirotor = isMultirotorFoundation(foundation);
+  const multirotorReadiness = isMultirotor
+    ? evaluateMultirotorLaunchReadiness({
+        foundation,
+        parts,
+        connections,
+        electricalConnections,
+      })
+    : null;
   const bom = generateRobotBom({
     projectName,
     foundation,
@@ -130,51 +147,86 @@ export function CompletedBuildSummary({
           <span>{mountedMotors.length}</span>
         </div>
         <div className="property-row">
-          <span>Installed wheels</span>
+          <span>{isMultirotor ? "Installed propellers" : "Installed wheels"}</span>
           <span>{mountedWheels.length}</span>
         </div>
       </div>
 
-      <div className="section-label">MOTORS & WHEELS</div>
+      <div className="section-label">
+        {isMultirotor ? "MOTORS & PROPELLERS" : "MOTORS & WHEELS"}
+      </div>
       {mountedMotors.map((motor) => (
         <div className="installed-motor" key={motor.id}>
           <span>{motor.name}</span>
           <small>
             {getMotorLocationLabel(motor)}
             {" · "}
-            {wheelByMotorId.get(motor.id)?.name ?? "No wheel"}
+            {wheelByMotorId.get(motor.id)?.name ??
+              (isMultirotor ? "No propeller" : "No wheel")}
           </small>
         </div>
       ))}
 
-      <div className="section-label">DRIVETRAIN</div>
-      <div className="drivetrain-summary-card">
-        <strong>
-          {drivetrain.type === "differential-2"
-            ? "Differential Drive · 2 wheel"
-            : "4-Wheel Differential Drive"}
-        </strong>
-        <span className="drivetrain-status valid">Configuration valid</span>
-        {(["left", "right"] as const).map((side) => (
-          <div className="drivetrain-summary-side" key={side}>
-            <strong>{side === "left" ? "Left" : "Right"} drive group</strong>
-            {drivetrain[side].map((assignment, index) => {
-              if (!assignment) return null;
-              const assembly = poweredWheelAssemblies.find(
-                (item) =>
-                  item.motorId === assignment.motorId &&
-                  item.wheelId === assignment.wheelId
-              );
-              return assembly ? (
-                <small key={`${side}-complete-${index}`}>
-                  {assembly.mountingLocation}: {assembly.motor.name} ·{" "}
-                  {assembly.wheel.name}
+      {isMultirotor && multirotorReadiness ? (
+        <>
+          <div className="section-label">MIXER &amp; ROTOR LAYOUT</div>
+          <div className="drivetrain-summary-card">
+            <strong>Quad-X Multirotor</strong>
+            <span
+              className={`drivetrain-status ${
+                multirotorReadiness.status === "ready"
+                  ? "valid"
+                  : multirotorReadiness.status === "warning"
+                    ? "warning"
+                    : "invalid"
+              }`}
+            >
+              {multirotorReadiness.statusLabel}
+            </span>
+            {multirotorReadiness.slots.map((slot) => (
+              <div className="drivetrain-summary-side" key={slot.id}>
+                <strong>
+                  {slot.label} ({slot.cornerCode} {slot.expectedSpin.toUpperCase()})
+                </strong>
+                <small>
+                  {slot.motorName ?? "No motor"} · {slot.propName ?? "No prop"} ({slot.badgeText})
                 </small>
-              ) : null;
-            })}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </>
+      ) : (
+        <>
+          <div className="section-label">DRIVETRAIN</div>
+          <div className="drivetrain-summary-card">
+            <strong>
+              {drivetrain.type === "differential-2"
+                ? "Differential Drive · 2 wheel"
+                : "4-Wheel Differential Drive"}
+            </strong>
+            <span className="drivetrain-status valid">Configuration valid</span>
+            {(["left", "right"] as const).map((side) => (
+              <div className="drivetrain-summary-side" key={side}>
+                <strong>{side === "left" ? "Left" : "Right"} drive group</strong>
+                {drivetrain[side].map((assignment, index) => {
+                  if (!assignment) return null;
+                  const assembly = poweredWheelAssemblies.find(
+                    (item) =>
+                      item.motorId === assignment.motorId &&
+                      item.wheelId === assignment.wheelId
+                  );
+                  return assembly ? (
+                    <small key={`${side}-complete-${index}`}>
+                      {assembly.mountingLocation}: {assembly.motor.name} ·{" "}
+                      {assembly.wheel.name}
+                    </small>
+                  ) : null;
+                })}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="section-label">THEORETICAL PERFORMANCE</div>
       <div className="motor-spec-card">
@@ -532,7 +584,7 @@ export function CompletedBuildSummary({
         className="stage-back-button"
         onClick={() => onSetStage("drivetrain")}
       >
-        Edit Drivetrain
+        {isMultirotor ? "Edit Mixer" : "Edit Drivetrain"}
       </button>
       <button
         className="stage-back-button"
@@ -562,7 +614,7 @@ export function CompletedBuildSummary({
         className="stage-back-button"
         onClick={() => onSetStage("wheels")}
       >
-        Edit Wheels
+        {isMultirotor ? "Edit Props" : "Edit Wheels"}
       </button>
     </>
   );

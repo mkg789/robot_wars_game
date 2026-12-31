@@ -324,6 +324,14 @@ export interface ElectricalWireMetadata {
   readonly shielded?: boolean;
 }
 
+export type ElectricalTerminationType =
+  | "solder"
+  | "bullet-35"
+  | "xt60"
+  | "jst-sh"
+  | "dupont"
+  | "direct";
+
 export interface ElectricalConnection {
   readonly id: string;
   readonly sourcePartId: string;
@@ -335,6 +343,12 @@ export interface ElectricalConnection {
   readonly connectionType: ElectricalConnectionKind;
   readonly signalProtocol?: ElectricalSignalType;
   readonly wireMetadata?: ElectricalWireMetadata;
+  /** Physical termination style rendered in 3D and shown in the Drone Wiring Bench. */
+  readonly terminationType?: ElectricalTerminationType;
+  /** Brushless 3-phase lead order ("acb" swaps two phases to reverse motor spin direction). */
+  readonly motorPhaseOrder?: "abc" | "acb";
+  /** When true on an ESC BEC / signal connection, the red 5V BEC wire is disconnected to avoid contention. */
+  readonly becCut?: boolean;
   readonly notes?: string;
   readonly provenance: ElectricalProvenance;
   readonly validationStatus?: ElectricalCompatibilityStatus;

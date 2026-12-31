@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { evaluateElectricalCompatibility } from "../../features/electrical/logic/electricalCompatibility";
+import { inferDefaultTermination } from "../../features/electrical/logic/droneWiringBench";
 import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
 import type {
   ElectricalCompatibilityResult,
@@ -11,7 +12,11 @@ import type {
   ElectricalInterfaceSpec,
   ElectricalSignalType,
 } from "../../features/electrical/types/electrical.types";
-import type { RobotPart } from "../../features/robot-builder/types/robot.types";
+import type {
+  FoundationConfig,
+  RobotPart,
+} from "../../features/robot-builder/types/robot.types";
+import { DroneWiringBenchSection } from "../workshop/DroneWiringBenchSection";
 
 export interface WiringDraftState {
   sourcePartId: string;
@@ -28,6 +33,7 @@ export interface WiringDraftState {
 }
 
 interface ElectricalWiringPanelProps {
+  readonly foundation?: FoundationConfig | null;
   readonly parts: readonly RobotPart[];
   readonly electricalConnections: readonly ElectricalConnection[];
   readonly connectionResults: Readonly<Record<string, ElectricalCompatibilityResult>>;
@@ -211,6 +217,7 @@ function CompatibilitySummaryCard({
 }
 
 export default function ElectricalWiringPanel({
+  foundation = null,
   parts,
   electricalConnections,
   connectionResults,
@@ -425,6 +432,8 @@ export default function ElectricalWiringPanel({
         : undefined;
     const trimmedColor = draft.wireColor.trim() || undefined;
 
+    const srcPartObj = parts.find((p) => p.id === draft.sourcePartId);
+    const dstPartObj = parts.find((p) => p.id === draft.targetPartId);
     const createdId = onCreateConnection({
       sourcePartId: draft.sourcePartId,
       sourceInterfaceId: draft.sourceInterfaceId,
@@ -436,6 +445,12 @@ export default function ElectricalWiringPanel({
       signalProtocol: draft.signalProtocol
         ? (draft.signalProtocol as ElectricalSignalType)
         : undefined,
+      terminationType: inferDefaultTermination({
+        sourcePart: srcPartObj,
+        sourceInterfaceId: draft.sourceInterfaceId,
+        targetPart: dstPartObj,
+        targetInterfaceId: draft.targetInterfaceId,
+      }),
       wireMetadata:
         validGauge !== undefined || trimmedColor !== undefined
           ? {
@@ -478,6 +493,14 @@ export default function ElectricalWiringPanel({
 
   return (
     <div className="electrical-wiring-panel">
+      <DroneWiringBenchSection
+        foundation={foundation}
+        parts={parts}
+        electricalConnections={electricalConnections}
+        onCreateConnection={onCreateConnection}
+        onUpdateConnection={onUpdateConnection}
+        onRemoveConnection={onRemoveConnection}
+      />
       {/* Guided Interactive Wiring Builder */}
       <div className="section-label">CREATE ELECTRICAL CONNECTION</div>
 

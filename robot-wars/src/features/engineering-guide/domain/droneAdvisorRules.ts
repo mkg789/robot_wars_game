@@ -54,6 +54,30 @@ export const DRONE_ADVICE_BY_CODE: Readonly<Record<string, DroneAdviceMetadata>>
     ],
     relatedHardwareIds: ["prop-1045-cw", "prop-1045-ccw", "prop-5045-cw", "prop-5045-ccw"],
   },
+  "drone-motor-unwired": {
+    category: "Multirotor Wiring Safety",
+    consequence:
+      "Any brushless motor missing its 3-phase ESC connection produces zero thrust and torque, tipping or flipping the frame on liftoff.",
+    realFlightSymptom:
+      "Motor fails to beep or spin during arming; drone pitches sharply toward the dead corner or fails to lift off.",
+    mitigationSteps: [
+      "Solder U/V/W leads or plug 3.5 mm bullets between each arm ESC (or 4-in-1 pad bank) and its corner motor.",
+      "Use Auto-Wire & Solder All (Quad-X) in the Drone Wiring Bench to complete all 4 corners cleanly.",
+    ],
+    relatedHardwareIds: ["brushless-2212-outrunner", "elec-esc-brushless-30a", "esc-4in1-35a"],
+  },
+  "drone-phase-reversed": {
+    category: "Multirotor Rotor Parity",
+    consequence:
+      "Swapping two brushless phase leads (ACB) reverses motor rotation and reaction yaw torque relative to the mounted propeller.",
+    realFlightSymptom:
+      "Uncontrolled yaw spin or inverted flip immediately after throttle-up.",
+    mitigationSteps: [
+      "Toggle Swap 2 Phases back to ABC in the Drone Wiring Bench or match the propeller CW/CCW direction.",
+      "Always verify actual motor spin with propellers removed before arming.",
+    ],
+    relatedHardwareIds: ["brushless-2212-outrunner", "elec-esc-brushless-30a", "esc-4in1-35a"],
+  },
   "drone-prop-size-mismatch": {
     category: "Multirotor Rotor Parity",
     consequence:

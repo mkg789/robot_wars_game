@@ -22,6 +22,7 @@ import type {
   RobotConnection,
   RobotPart,
 } from "../../robot-builder/types/robot.types";
+import { buildAutoWireQuadXPlan } from "../../electrical/logic/droneWiringBench";
 import { runMultirotorHoverTest } from "./multirotorFlightDiagnosis";
 import {
   computeSingleRotorBodyWrench,
@@ -154,22 +155,19 @@ function buildBalanced450Quad(): {
     }
   );
 
+  const allParts = [assembly.rootPart, ...assembly.memberParts, ...extraParts];
+  const wired = buildAutoWireQuadXPlan({
+    foundation,
+    parts: allParts,
+    existingConnections: [],
+    phaseTermination: "solder",
+  }).map((c, idx) => ({ ...c, id: `wire-test-${idx + 1}` }));
+
   return {
     foundation,
-    parts: [assembly.rootPart, ...assembly.memberParts, ...extraParts],
+    parts: allParts,
     connections: [...assembly.memberConnections, ...extraConns],
-    electricalConnections: [
-      {
-        id: "wire-bat-esc",
-        sourcePartId: "bat-main",
-        sourceInterfaceId: "bat-power-out",
-        targetPartId: "esc-4in1",
-        targetInterfaceId: "esc4-bat-in",
-        connectionType: "power",
-        wireMetadata: { wireGaugeAwg: 14 },
-        provenance: { method: "user-supplied" },
-      },
-    ],
+    electricalConnections: wired,
   };
 }
 

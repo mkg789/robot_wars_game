@@ -373,6 +373,14 @@ export function buildWireControlPoints(params: {
         return points.map((pt) => [pt.x, pt.y, pt.z] as const);
       }
     }
+    // Keep short ESC -> motor 3-phase leads along the same arm strictly below prop sweeps
+    if (innerR >= 0.085 && outerR >= 0.085) {
+      const channelY = Math.min(ar.propSweepFloorY - 0.01, ar.armTopWorldY + 0.004);
+      const mid = p1.clone().lerp(p2, 0.5).addScaledVector(sideDir, bundleOffset);
+      mid.y = channelY;
+      points.push(mid, p2, pEnd);
+      return points.map((pt) => [pt.x, pt.y, pt.z] as const);
+    }
     // Keep central stack/battery XT60 leads tucked inside the center deck below prop sweeps
     if (innerR < 0.085 && outerR < 0.085) {
       const clampedY = Math.min(

@@ -20,6 +20,7 @@ import {
   getPartBoxExtents,
   getPartCylinderDimensions,
 } from "../../features/robot-builder/logic/geometryAdapters";
+import { isPropellerPart } from "../../features/robot-builder/logic/mountingInterfaces";
 import type {
   FoundationConfig,
   RobotPart,
@@ -48,6 +49,7 @@ type RobotObjectProps = {
   highlighted?: boolean;
   hasProceduralMembers?: boolean;
   foundation?: FoundationConfig | null;
+  connectedInterfaceIds?: readonly string[];
 };
 
 function FallbackPrimitiveMesh({
@@ -162,6 +164,24 @@ function InvisiblePickProxy({
   );
 }
 
+export function dispatchRobotObjectClick(params: {
+  readonly event: { readonly stopPropagation: () => void };
+  readonly isFoundationStructural: boolean;
+  readonly suppressChassisClick: boolean;
+  readonly allowFoundationClickInMode: boolean;
+  readonly onSelect: () => void;
+}): boolean {
+  if (
+    params.isFoundationStructural &&
+    (params.suppressChassisClick || !params.allowFoundationClickInMode)
+  ) {
+    return false;
+  }
+  params.event.stopPropagation();
+  params.onSelect();
+  return true;
+}
+
 export default function RobotObject({
   part,
   selected,
@@ -179,6 +199,7 @@ export default function RobotObject({
   highlighted = false,
   hasProceduralMembers = false,
   foundation = null,
+  connectedInterfaceIds,
 }: RobotObjectProps) {
   const groupRef = useRef<Group>(null);
   const isTransformingRef = useRef(false);
@@ -311,14 +332,13 @@ export default function RobotObject({
           : undefined
       }
       onClick={(event) => {
-        event.stopPropagation();
-        if (
-          isFoundationStructural &&
-          (suppressChassisClick || !allowFoundationClickInMode)
-        ) {
-          return;
-        }
-        onSelect();
+        dispatchRobotObjectClick({
+          event,
+          isFoundationStructural,
+          suppressChassisClick,
+          allowFoundationClickInMode,
+          onSelect,
+        });
       }}
       onDoubleClick={(event) => {
         if (!isFoundationStructural) return;
@@ -361,7 +381,7 @@ export default function RobotObject({
       ) : componentModule ? (
         <componentModule.Graphics
           size={
-            part.type === "Wheel"
+            part.type === "Wheel" && !isPropellerPart(part)
               ? [
                   cylinderDimensions.width,
                   cylinderDimensions.diameter,
@@ -376,6 +396,7 @@ export default function RobotObject({
           proceduralDatumOnly={
             part.id === "foundation-chassis" ? hasProceduralMembers : undefined
           }
+          connectedInterfaceIds={connectedInterfaceIds}
         />
       ) : part.id === "foundation-chassis" ? (
         <ChassisBaseGraphics

@@ -10,6 +10,8 @@ import {
   suggestDrivetrainMapping,
   validateDrivetrain,
 } from "../features/robot-builder/logic/drivetrain";
+import { isMultirotorFoundation } from "../features/robot-builder/logic/multirotorFrame";
+import { evaluateMultirotorLaunchReadiness } from "../features/robot-builder/logic/multirotorReadiness";
 import {
   registerDecodedProjectAssets,
 } from "../features/persistence/logic/projectSerialization";
@@ -346,16 +348,28 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
 
     setStage: (stage) =>
       set((state) => {
-        if (
-          stage === "completed" &&
-          !validateDrivetrain(
-            state.drivetrain,
-            state.parts,
-            state.connections,
-            state.foundation
-          ).isValid
-        ) {
-          return state;
+        if (stage === "completed") {
+          if (isMultirotorFoundation(state.foundation)) {
+            if (
+              !evaluateMultirotorLaunchReadiness({
+                foundation: state.foundation,
+                parts: state.parts,
+                connections: state.connections,
+                electricalConnections: state.electricalConnections,
+              }).canLaunch
+            ) {
+              return state;
+            }
+          } else if (
+            !validateDrivetrain(
+              state.drivetrain,
+              state.parts,
+              state.connections,
+              state.foundation
+            ).isValid
+          ) {
+            return state;
+          }
         }
 
         const enablePlacementMode =
@@ -370,7 +384,9 @@ export const useRobotStore = create<RobotStore>((rawSet, get) => {
           ...(enablePlacementMode
             ? { transformMode: "translate" as const, moveAxis: "free" as const }
             : {}),
-          ...(stage === "drivetrain" && !state.drivetrain.mappingCustomized
+          ...(stage === "drivetrain" &&
+          !state.drivetrain.mappingCustomized &&
+          !isMultirotorFoundation(state.foundation)
             ? {
                 drivetrain: suggestDrivetrainMapping(
                   state.drivetrain.type,

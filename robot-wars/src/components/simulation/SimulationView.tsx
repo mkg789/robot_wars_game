@@ -55,6 +55,9 @@ import type {
   RobotRuntimeState,
 } from "../../integration/robotRuntimeContracts";
 import { useRobotStore } from "../../store/robotStore";
+import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
+import type { MultirotorHoverTestSummary } from "../../features/simulation/simulationApi";
+import { MultirotorSimulationView } from "./MultirotorSimulationView";
 import {
   createSimulationRuntimeMonitor,
   DEFAULT_RUNTIME_MONITOR_THROTTLE_MS,
@@ -85,6 +88,8 @@ interface SimulationViewProps {
   readonly onExitSimulation: () => void;
   readonly initialViewMode?: "arena" | "programming";
   readonly focusedInstructionId?: string | null;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
+  readonly onFlightTestComplete?: (result: MultirotorHoverTestSummary) => void;
 }
 
 type KeyAction = keyof SimulationDriveControls;
@@ -139,7 +144,21 @@ function getMissionObservation(world: SimulationWorld): MissionObservation {
  * Coordinates SimulationWorld lifecycle, keyboard/UI drive controls, 3D viewport,
  * collision visualization, and read-only telemetry presentation.
  */
-export default function SimulationView({
+export default function SimulationView(props: SimulationViewProps) {
+  const foundation = useRobotStore((state) => state.foundation);
+  if (isMultirotorFoundation(foundation)) {
+    return (
+      <MultirotorSimulationView
+        onExitSimulation={props.onExitSimulation}
+        latestFlightTest={props.latestFlightTest}
+        onFlightTestComplete={props.onFlightTestComplete}
+      />
+    );
+  }
+  return <RoverSimulationView {...props} />;
+}
+
+function RoverSimulationView({
   onExitSimulation,
   initialViewMode = "arena",
   focusedInstructionId = null,

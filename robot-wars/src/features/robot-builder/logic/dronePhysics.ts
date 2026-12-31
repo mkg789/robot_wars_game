@@ -43,6 +43,8 @@ export type DroneDiagnosticCode =
   | "drone-low-twr"
   | "drone-com-cot-offset"
   | "drone-prop-parity-mismatch"
+  | "drone-phase-reversed"
+  | "drone-motor-unwired"
   | "drone-prop-size-mismatch"
   | "drone-prop-collision"
   | "drone-wire-in-prop-sweep"
@@ -146,6 +148,9 @@ export interface MultirotorPhysicsProfile {
     readonly maxWireAwgLimitedA: number | null;
     readonly becSourcePartIds: readonly string[];
     readonly becContentionDetected: boolean;
+    readonly becCutCount: number;
+    readonly unwiredMotorPartIds: readonly string[];
+    readonly reversedPhaseMotorPartIds: readonly string[];
   };
   readonly vibrationEmi: {
     readonly fcSoftMounted: boolean | null;
@@ -583,12 +588,27 @@ export function evaluateMultirotorPhysics(params: {
       rotorCountWithProps += 1;
       diameterSet.add(propSpec.diameterIn);
       pitchSet.add(propSpec.pitchIn);
-      if (propProfile.spinDirection === "cw") cwCount += 1;
+
+      // Factor swapped brushless phase leads (motorPhaseOrder === "acb") into effective rotation.
+      const motorPhasesSwapped = electricalConnections.some(
+        (c) =>
+          (c.sourcePartId === motor.id || c.targetPartId === motor.id) &&
+          c.motorPhaseOrder === "acb"
+      );
+      const effectiveSpin: "cw" | "ccw" = motorPhasesSwapped
+        ? propProfile.spinDirection === "cw"
+          ? "ccw"
+          : "cw"
+        : propProfile.spinDirection;
+
+      if (effectiveSpin === "cw") cwCount += 1;
       else ccwCount += 1;
 
-      if (propProfile.spinDirection !== slot.spinDirection) {
+      if (effectiveSpin !== slot.spinDirection) {
         parityIssues.push(
-          `${slot.id.toUpperCase()} (${slot.corner}) expects ${slot.spinDirection.toUpperCase()} prop, found ${propProfile.spinDirection.toUpperCase()}`
+          motorPhasesSwapped
+            ? `${slot.id.toUpperCase()} (${slot.corner}) expects ${slot.spinDirection.toUpperCase()}, effective ${effectiveSpin.toUpperCase()} (swapped U/V/W phases)`
+            : `${slot.id.toUpperCase()} (${slot.corner}) expects ${slot.spinDirection.toUpperCase()} prop, found ${propProfile.spinDirection.toUpperCase()}`
         );
       }
 
@@ -1079,6 +1099,54 @@ export function evaluateMultirotorPhysics(params: {
   }
 
   // 9. Multi-BEC Contention Detection (2+ ESC 5V BEC outputs connected to same rail/net)
+  const becCutCount = electricalConnections.filter((c) => c.becCut === true).length;
+  const unwiredMotorPartIds: string[] = [];
+  const reversedPhaseMotorPartIds: string[] = [];
+  if (electricalConnections.length > 0) {
+    for (const slot of slotReports) {
+      if (!slot.motorPartId) continue;
+      const motorConns = electricalConnections.filter(
+        (c) =>
+          c.sourcePartId === slot.motorPartId || c.targetPartId === slot.motorPartId
+      );
+      if (motorConns.length === 0) {
+        unwiredMotorPartIds.push(slot.motorPartId);
+      } else if (motorConns.some((c) => c.motorPhaseOrder === "acb")) {
+        reversedPhaseMotorPartIds.push(slot.motorPartId);
+      }
+    }
+  }
+  if (unwiredMotorPartIds.length > 0) {
+    diagnostics.push({
+      id: "drone-motor-unwired",
+      code: "drone-motor-unwired",
+      severity: "warning",
+      subsystem: "motors",
+      partId: unwiredMotorPartIds[0],
+      affectedPartIds: unwiredMotorPartIds,
+      title: "Unwired brushless motor(s) detected",
+      message: `${unwiredMotorPartIds.length} motor(s) lack ESC 3-phase wiring and will produce 0 thrust in flight simulation.`,
+      reason: "A brushless outrunner requires all 3 phase leads (U/V/W) soldered or bullet-plugged to an ESC channel.",
+      conditionEvaluated: "Checked electricalConnections touching each mounted Quad-X motor.",
+      correctiveAction: "Use Auto-Wire & Solder All (Quad-X) or solder U/V/W leads in the Drone Wiring Bench.",
+    });
+  }
+  if (reversedPhaseMotorPartIds.length > 0) {
+    diagnostics.push({
+      id: "drone-phase-reversed",
+      code: "drone-phase-reversed",
+      severity: "warning",
+      subsystem: "motors",
+      partId: reversedPhaseMotorPartIds[0],
+      affectedPartIds: reversedPhaseMotorPartIds,
+      title: "Swapped motor phase order (ACB)",
+      message: `${reversedPhaseMotorPartIds.length} motor(s) use swapped phase order (ACB), reversing electrical rotation relative to the prop.`,
+      reason: "Swapping any two brushless phase leads reverses motor spin and yaw reaction torque.",
+      conditionEvaluated: "Inspected motorPhaseOrder on ESC-to-motor electricalConnections.",
+      correctiveAction: "Toggle Swap 2 Phases back to ABC in the Drone Wiring Bench or match the mounted propeller spin.",
+    });
+  }
+
   const becNodes = new Map<string, string>(); // `${partId}::${ifaceId}` -> partId
   for (const part of parts) {
     if (part.type !== "Motor Driver") continue;
@@ -1099,6 +1167,8 @@ export function evaluateMultirotorPhysics(params: {
   };
   for (const conn of electricalConnections) {
     if (conn.connectionType === "ground") continue;
+    // Skip ESC 5V BEC leads explicitly cut by the builder to eliminate multi-BEC contention.
+    if (conn.becCut === true) continue;
     const a = `${conn.sourcePartId}::${conn.sourceInterfaceId}`;
     const b = `${conn.targetPartId}::${conn.targetInterfaceId}`;
     linkNodes(a, b);
@@ -1302,6 +1372,9 @@ export function evaluateMultirotorPhysics(params: {
       maxWireAwgLimitedA,
       becSourcePartIds,
       becContentionDetected,
+      becCutCount,
+      unwiredMotorPartIds,
+      reversedPhaseMotorPartIds,
     },
     vibrationEmi: {
       fcSoftMounted,

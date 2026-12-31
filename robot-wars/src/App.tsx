@@ -23,6 +23,8 @@ import {
   shouldPersistProjectAutosave,
 } from "./features/persistence/logic/projectStorage";
 import type { MountCandidate } from "./features/robot-builder/logic/mounting";
+import { isMultirotorFoundation } from "./features/robot-builder/logic/multirotorFrame";
+import { evaluateMultirotorLaunchReadiness } from "./features/robot-builder/logic/multirotorReadiness";
 import {
   assessDestructivePartDelete,
   handleTabListKeyDown,
@@ -404,6 +406,47 @@ function App() {
     );
   };
 
+  const handleAutoMatchMultirotor = () => {
+    const initial = useRobotStore.getState();
+    if (!initial.foundation || !isMultirotorFoundation(initial.foundation)) {
+      return;
+    }
+    const wheelbaseM =
+      initial.foundation.multirotor?.wheelbaseM ??
+      initial.foundation.procedural?.multirotor?.wheelbaseM ??
+      0.45;
+    const has5045 = initial.parts.some((p) =>
+      p.wheelCatalogueId?.includes("5045")
+    );
+    const propSize = has5045 || wheelbaseM <= 0.3 ? "5045" : "1045";
+
+    const readiness = evaluateMultirotorLaunchReadiness({
+      foundation: initial.foundation,
+      parts: initial.parts,
+      connections: initial.connections,
+      electricalConnections: initial.electricalConnections,
+    });
+
+    for (const slot of readiness.slots) {
+      let motorId = slot.motorPartId;
+      if (!motorId) {
+        motorId = initial.installHardwareComponent("brushless-2212-outrunner", {
+          parentId: "foundation-chassis",
+          parentInterfaceId: `arm-tip-${slot.id}`,
+        });
+      }
+      if (!motorId) continue;
+
+      if (slot.status === "spin-mismatch" && slot.propPartId) {
+        initial.deletePartById(slot.propPartId);
+      }
+      if (slot.status === "missing-motor" || slot.status === "missing-prop" || slot.status === "spin-mismatch") {
+        const targetPropId = `prop-${propSize}-${slot.expectedSpin}`;
+        initial.installHardwareComponent(targetPropId, { motorId });
+      }
+    }
+  };
+
   const requestCameraFocus = (frame: CameraFocusFrame | null) => {
     if (!frame) return;
     setCameraFocusRequest((request) => ({
@@ -651,6 +694,8 @@ function App() {
         key={store.projectRevision}
         initialViewMode={simNavTarget?.viewMode ?? "arena"}
         focusedInstructionId={simNavTarget?.instructionId ?? null}
+        latestFlightTest={latestFlightTest}
+        onFlightTestComplete={(res) => setLatestFlightTest(res)}
         onExitSimulation={() => {
           setSimNavTarget(null);
           setWorkspaceMode("workshop");
@@ -1086,6 +1131,11 @@ function App() {
                     store.applySuggestedDrivetrainMapping
                   }
                   onFinishBuild={store.finishBuild}
+                  connections={store.connections}
+                  electricalConnections={store.electricalConnections}
+                  onAutoMatchMultirotor={handleAutoMatchMultirotor}
+                  onOpenValidation={handleOpenValidation}
+                  onLaunchSimulation={() => setWorkspaceMode("simulation")}
                   onSelectPart={handleSelectAssemblyPart}
                   onDeletePart={handleRequestDeletePart}
                 />

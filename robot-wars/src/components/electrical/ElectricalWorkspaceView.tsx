@@ -634,6 +634,7 @@ export default function ElectricalWorkspaceView({
         >
           {rightTab === "wiring" ? (
             <ElectricalWiringPanel
+              foundation={foundation}
               parts={parts}
               electricalConnections={electricalConnections}
               connectionResults={electricalReport.connectionResults}

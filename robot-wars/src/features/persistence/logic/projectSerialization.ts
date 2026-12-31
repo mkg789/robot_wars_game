@@ -463,6 +463,80 @@ export function stringifyRobotProject(input: ProjectSerializeInput): string {
   return JSON.stringify(serializeRobotProject(input), null, 2);
 }
 
+const VALID_TERMINATION_TYPES = new Set([
+  "solder",
+  "bullet-35",
+  "xt60",
+  "jst-sh",
+  "dupont",
+  "direct",
+]);
+
+const VALID_PHASE_ORDERS = new Set(["abc", "acb"]);
+
+function sanitizeElectricalConnectionRecord(
+  raw: unknown,
+  warnings: string[]
+): ElectricalConnection | null {
+  if (
+    !isPlainObject(raw) ||
+    typeof raw.id !== "string" ||
+    raw.id.length === 0 ||
+    typeof raw.sourcePartId !== "string" ||
+    raw.sourcePartId.length === 0 ||
+    typeof raw.targetPartId !== "string" ||
+    raw.targetPartId.length === 0 ||
+    typeof raw.sourceInterfaceId !== "string" ||
+    raw.sourceInterfaceId.length === 0 ||
+    typeof raw.targetInterfaceId !== "string" ||
+    raw.targetInterfaceId.length === 0 ||
+    (raw.connectionType !== undefined &&
+      (typeof raw.connectionType !== "string" ||
+        !VALID_ELECTRICAL_KINDS.has(
+          raw.connectionType as ElectricalConnectionKind
+        )))
+  ) {
+    return null;
+  }
+
+  const cloned = structuredClone(raw) as unknown as ElectricalConnection & {
+    terminationType?: unknown;
+    motorPhaseOrder?: unknown;
+    becCut?: unknown;
+  };
+
+  if (cloned.terminationType !== undefined) {
+    if (
+      typeof cloned.terminationType !== "string" ||
+      !VALID_TERMINATION_TYPES.has(cloned.terminationType)
+    ) {
+      warnings.push(
+        `Ignored invalid terminationType '${String(cloned.terminationType)}' on wire '${cloned.id}'.`
+      );
+      delete cloned.terminationType;
+    }
+  }
+  if (cloned.motorPhaseOrder !== undefined) {
+    if (
+      typeof cloned.motorPhaseOrder !== "string" ||
+      !VALID_PHASE_ORDERS.has(cloned.motorPhaseOrder)
+    ) {
+      warnings.push(
+        `Ignored invalid motorPhaseOrder '${String(cloned.motorPhaseOrder)}' on wire '${cloned.id}'.`
+      );
+      delete cloned.motorPhaseOrder;
+    }
+  }
+  if (cloned.becCut !== undefined && typeof cloned.becCut !== "boolean") {
+    warnings.push(
+      `Ignored invalid becCut value on wire '${cloned.id}'.`
+    );
+    delete cloned.becCut;
+  }
+
+  return cloned as ElectricalConnection;
+}
+
 /**
  * Parses, migrates, validates, and sanitizes a serialized Robot Wars project JSON string or object
  * without mutating global stores or STL registries.
@@ -585,37 +659,17 @@ export function parseAndValidateRobotProject(
   const rawFoundation = validateFoundationPayload(rawBuild.foundation, warnings);
 
   const rawElectrical = isPlainObject(v2.electrical) ? v2.electrical : {};
-  const rawElectricalConnections: ElectricalConnection[] = Array.isArray(
-    rawElectrical.connections
-  )
-    ? structuredClone(
-        rawElectrical.connections.filter(
-          (c): c is ElectricalConnection =>
-            isPlainObject(c) &&
-            typeof c.id === "string" &&
-            c.id.length > 0 &&
-            typeof c.sourcePartId === "string" &&
-            c.sourcePartId.length > 0 &&
-            typeof c.targetPartId === "string" &&
-            c.targetPartId.length > 0 &&
-            typeof c.sourceInterfaceId === "string" &&
-            c.sourceInterfaceId.length > 0 &&
-            typeof c.targetInterfaceId === "string" &&
-            c.targetInterfaceId.length > 0 &&
-            (c.connectionType === undefined ||
-              (typeof c.connectionType === "string" &&
-                VALID_ELECTRICAL_KINDS.has(
-                  c.connectionType as ElectricalConnectionKind
-                )))
-        )
-      )
-    : [];
-
-  if (
-    Array.isArray(rawElectrical.connections) &&
-    rawElectricalConnections.length < rawElectrical.connections.length
-  ) {
-    warnings.push("Skipped one or more malformed electrical connection entries.");
+  const rawElectricalConnections: ElectricalConnection[] = [];
+  if (Array.isArray(rawElectrical.connections)) {
+    for (const entry of rawElectrical.connections) {
+      const sanitized = sanitizeElectricalConnectionRecord(entry, warnings);
+      if (sanitized) {
+        rawElectricalConnections.push(sanitized);
+      }
+    }
+    if (rawElectricalConnections.length < rawElectrical.connections.length) {
+      warnings.push("Skipped one or more malformed electrical connection entries.");
+    }
   }
 
   // Decode & validate STL assets before graph sanitization

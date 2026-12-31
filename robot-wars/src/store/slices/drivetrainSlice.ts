@@ -28,6 +28,8 @@ import {
   sanitizeAssemblyGraph,
 } from "../../features/robot-builder/mechanicalApi";
 import { validateMotorReplacementElectricalCompatibility } from "../../features/electrical/electricalApi";
+import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
+import { evaluateMultirotorLaunchReadiness } from "../../features/robot-builder/logic/multirotorReadiness";
 import {
   getBatteryCatalogue,
   getControllerCatalogue,
@@ -597,8 +599,23 @@ export function createDrivetrainSlice(
 
     finishBuild: () =>
       set((state) => {
+        if (state.stage !== "drivetrain") {
+          return state;
+        }
+        if (isMultirotorFoundation(state.foundation)) {
+          if (
+            !evaluateMultirotorLaunchReadiness({
+              foundation: state.foundation,
+              parts: state.parts,
+              connections: state.connections,
+              electricalConnections: state.electricalConnections,
+            }).canLaunch
+          ) {
+            return state;
+          }
+          return { stage: "completed", transformMode: "select" };
+        }
         if (
-          state.stage !== "drivetrain" ||
           !validateDrivetrain(
             state.drivetrain,
             state.parts,

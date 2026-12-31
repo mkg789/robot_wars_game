@@ -207,7 +207,15 @@ function createLipoLabelTexture(aspect: number): THREE.CanvasTexture {
 export function StandardLipoGraphics({
   size,
   selected = false,
+  connectedInterfaceIds,
+  isMated = false,
 }: HardwareGraphicsProps) {
+  const xt60Mated =
+    isMated ||
+    Boolean(
+      connectedInterfaceIds?.includes("bat-power-out") ||
+        connectedInterfaceIds?.includes("bat-gnd")
+    );
   const L = Math.max(size[0], 0.001); // length (x)
   const H = Math.max(size[1], 0.001); // height (y)
   const W = Math.max(size[2], 0.001); // width  (z)
@@ -336,14 +344,15 @@ export function StandardLipoGraphics({
     const bevT = xt.d * 0.03;
     const faceZ = xt.d / 2 + bevT;
 
-    // JST-XH 4-pin balance plug (local -X = mating face, local Z = pin row)
+    // JST-XH 4-pin balance plug tucked neatly along the battery side flank
+    // (protective horizontal orientation flush with the pack side wall)
     const jst = {
       w: L * 0.108,
       h: L * 0.05,
       d: L * 0.056,
       pitch: L * 0.0217,
-      pos: new THREE.Vector3(exitX - L * 0.21, -H * 0.36, W * 0.46),
-      rot: new THREE.Euler(0, 0.35, 0),
+      pos: new THREE.Vector3(exitX + L * 0.09, -H * 0.18, W * 0.5 + L * 0.032),
+      rot: new THREE.Euler(0, Math.PI / 2, 0),
     };
 
     const toWorld = (v: THREE.Vector3, pos: THREE.Vector3, rot: THREE.Euler) =>
@@ -500,35 +509,38 @@ export function StandardLipoGraphics({
         <planeGeometry args={[labelLength, labelWidth]} />
       </mesh>
 
-      {/* Power leads */}
-      <mesh geometry={build.redGeo} material={materials.redWire} castShadow />
-      <mesh geometry={build.blackGeo} material={materials.blackWire} castShadow />
+      {/* Power leads & floating XT60 plug (hidden when mated via WireHarnessLayer) */}
+      {!xt60Mated && (
+        <>
+          <mesh geometry={build.redGeo} material={materials.redWire} castShadow />
+          <mesh geometry={build.blackGeo} material={materials.blackWire} castShadow />
 
-      {/* XT60 connector */}
-      <group
-        position={[xt.pos.x, xt.pos.y, xt.pos.z]}
-        rotation={[xt.rot.x, xt.rot.y, xt.rot.z]}
-      >
-        <mesh
-          geometry={build.xtBody}
-          material={materials.xt60}
-          castShadow
-          receiveShadow
-        />
-        {([-1, 1] as const).map((s) => (
-          <group key={s} position={[s * pinHalf, 0, faceZ]}>
-            <mesh rotation={[Math.PI / 2, 0, 0]} material={materials.gold}>
-              <cylinderGeometry args={[socketR, socketR, socketLen, 20]} />
-            </mesh>
+          <group
+            position={[xt.pos.x, xt.pos.y, xt.pos.z]}
+            rotation={[xt.rot.x, xt.rot.y, xt.rot.z]}
+          >
             <mesh
-              position={[0, 0, socketLen / 2 + micro * 0.2]}
-              material={materials.hole}
-            >
-              <circleGeometry args={[socketR * 0.55, 20]} />
-            </mesh>
+              geometry={build.xtBody}
+              material={materials.xt60}
+              castShadow
+              receiveShadow
+            />
+            {([-1, 1] as const).map((s) => (
+              <group key={s} position={[s * pinHalf, 0, faceZ]}>
+                <mesh rotation={[Math.PI / 2, 0, 0]} material={materials.gold}>
+                  <cylinderGeometry args={[socketR, socketR, socketLen, 20]} />
+                </mesh>
+                <mesh
+                  position={[0, 0, socketLen / 2 + micro * 0.2]}
+                  material={materials.hole}
+                >
+                  <circleGeometry args={[socketR * 0.55, 20]} />
+                </mesh>
+              </group>
+            ))}
           </group>
-        ))}
-      </group>
+        </>
+      )}
 
       {/* Balance leads */}
       {build.balanceGeos.map((geo, i) => (

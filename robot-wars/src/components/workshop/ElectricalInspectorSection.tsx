@@ -2,12 +2,17 @@ import { useMemo, useState } from "react";
 import { useHardwareRegistryVersion } from "../../hardware";
 import { resolvePartElectricalSpec } from "../../features/electrical/logic/electricalComponentAdapters";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
-import type { RobotPart } from "../../features/robot-builder/types/robot.types";
+import type {
+  FoundationConfig,
+  RobotPart,
+} from "../../features/robot-builder/types/robot.types";
 import { useRobotStore } from "../../store/robotStore";
+import { DroneWiringBenchSection } from "./DroneWiringBenchSection";
 
 interface ElectricalInspectorSectionProps {
   readonly part: RobotPart;
   readonly parts: readonly RobotPart[];
+  readonly foundation?: FoundationConfig | null;
   readonly electricalConnections: readonly ElectricalConnection[];
   readonly onRemoveElectricalConnection?: (connectionId: string) => void;
   readonly onToggleSwitch?: (partId: string, switchClosed: boolean) => void;
@@ -16,6 +21,7 @@ interface ElectricalInspectorSectionProps {
 export default function ElectricalInspectorSection({
   part,
   parts,
+  foundation = null,
   electricalConnections,
   onRemoveElectricalConnection,
   onToggleSwitch,
@@ -262,6 +268,9 @@ export default function ElectricalInspectorSection({
               <div className="installed-motor" key={conn.id}>
                 <span>
                   {conn.connectionType}: {peerName}
+                  {conn.terminationType ? ` (${conn.terminationType})` : ""}
+                  {conn.becCut ? " [BEC CUT]" : ""}
+                  {conn.motorPhaseOrder === "acb" ? " [REV ACB]" : ""}
                 </span>
                 {onRemoveElectricalConnection && (
                   <button
@@ -276,6 +285,18 @@ export default function ElectricalInspectorSection({
             );
           })}
         </>
+      )}
+
+      {["Motor", "Motor Driver", "Battery", "Controller", "Power Module"].includes(
+        part.type
+      ) && (
+        <DroneWiringBenchSection
+          foundation={foundation}
+          parts={parts}
+          electricalConnections={electricalConnections}
+          focusedPartId={part.id}
+          onRemoveConnection={onRemoveElectricalConnection}
+        />
       )}
     </div>
   );

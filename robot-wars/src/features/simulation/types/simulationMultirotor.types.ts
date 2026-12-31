@@ -84,8 +84,12 @@ export interface MultirotorMotorPlantSpec {
   readonly maxCurrentA: number;
   /** First-order spin-up time constant in seconds. */
   readonly tauS: number;
-  /** Fault multiplier (0..1). */
+  /** Fault multiplier (0..1, or negative when reversed phases oppose prop blade pitch). */
   readonly thrustScale: number;
+  /** False when electricalConnections are supplied and this motor has no ESC phase lead. */
+  readonly wired?: boolean;
+  /** True when motorPhaseOrder === "acb" swaps two phase leads to reverse electrical rotation. */
+  readonly phaseReversed?: boolean;
 }
 
 export interface MultirotorBatteryPlantSpec {
@@ -125,6 +129,12 @@ export interface MultirotorPlantConfig {
   readonly comCotOffsetPct: number;
   readonly twr: number;
   readonly totalMaxThrustN: number;
+  /** Electrical coupling state (defaults to true when electricalConnections is omitted). */
+  readonly hasBatteryPower?: boolean;
+  readonly hasFlightController?: boolean;
+  readonly becContentionDetected?: boolean;
+  readonly unwiredMotorIds?: readonly MultirotorMotorId[];
+  readonly reversedPhaseMotorIds?: readonly MultirotorMotorId[];
 }
 
 export interface MultirotorSimState {
@@ -172,7 +182,10 @@ export type MultirotorFlightFailureCode =
   | "flight-com-drift-tilt"
   | "flight-pid-oscillation"
   | "flight-voltage-sag-brownout"
-  | "flight-insufficient-thrust";
+  | "flight-insufficient-thrust"
+  | "flight-motor-unwired"
+  | "flight-no-power"
+  | "flight-no-fc";
 
 export interface MultirotorFlightFailure {
   readonly code: MultirotorFlightFailureCode;
@@ -234,4 +247,7 @@ export interface MultirotorHoverTestSummary {
   readonly failures: readonly MultirotorFlightFailure[];
   readonly failureCodes: readonly MultirotorFlightFailureCode[];
   readonly samples: readonly MultirotorTelemetrySample[];
+  readonly becContentionDetected?: boolean;
+  readonly unwiredMotorIds?: readonly MultirotorMotorId[];
+  readonly reversedPhaseMotorIds?: readonly MultirotorMotorId[];
 }

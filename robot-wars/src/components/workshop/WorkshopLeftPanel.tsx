@@ -46,6 +46,7 @@ import type {
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
 import { isPropellerModule } from "../../features/robot-builder/logic/mountingInterfaces";
 import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
+import { evaluateMultirotorLaunchReadiness } from "../../features/robot-builder/logic/multirotorReadiness";
 import type { StarterDronePresetId } from "../../features/robot-builder/logic/multirotorStarterPresets";
 import { AssemblyHierarchyTree } from "./AssemblyHierarchyTree";
 import FoundationStagePanel from "./FoundationStagePanel";
@@ -948,6 +949,13 @@ export function WorkshopLeftPanel({
                 const isComplete = stepIdx < currentIdx;
                 const isClickable =
                   step.id === "foundation" || Boolean(foundation?.confirmed);
+                const isQuadX = isMultirotorFoundation(foundation);
+                const stepLabel =
+                  isQuadX && step.id === "wheels"
+                    ? "Props"
+                    : isQuadX && step.id === "drivetrain"
+                      ? "Mixer"
+                      : step.label;
                 return (
                   <button
                     key={step.id}
@@ -966,7 +974,7 @@ export function WorkshopLeftPanel({
                     }}
                   >
                     <span>{step.num}</span>
-                    {step.label}
+                    {stepLabel}
                   </button>
                 );
               })}
@@ -1345,30 +1353,71 @@ export function WorkshopLeftPanel({
                 </button>
               </>
             ) : stage === "drivetrain" ? (
-              <>
-                <div className="section-label">DRIVETRAIN CONFIGURATION</div>
-                <p className="builder-intro">
-                  Map mounted motor and wheel assemblies to the left and right
-                  drive groups.
-                </p>
-                <div
-                  className={`drivetrain-status ${
-                    drivetrainValidation.isValid ? "valid" : "invalid"
-                  }`}
-                  role="status"
-                >
-                  {drivetrainValidation.isValid
-                    ? "Configuration ready"
-                    : "Configuration needs attention"}
-                </div>
-                <button
-                  type="button"
-                  className="stage-back-button"
-                  onClick={() => onSetStage("wheels")}
-                >
-                  ← Back to Wheels
-                </button>
-              </>
+              isMultirotorFoundation(foundation) ? (
+                (() => {
+                  const readiness = evaluateMultirotorLaunchReadiness({
+                    foundation,
+                    parts,
+                    connections,
+                    electricalConnections,
+                  });
+                  return (
+                    <>
+                      <div className="section-label">MOTOR &amp; MIXER (QUAD-X)</div>
+                      <p className="builder-intro">
+                        Verify Betaflight Quad-X pilot-perspective assignments for M1
+                        (RR CCW), M2 (FR CW), M3 (RL CW), and M4 (FL CCW) in the right
+                        panel. Faulted or incomplete builds with at least one motor
+                        can still launch hover tests for diagnosis.
+                      </p>
+                      <div
+                        className={`drivetrain-status ${
+                          readiness.status === "ready"
+                            ? "valid"
+                            : readiness.status === "warning"
+                              ? "warning"
+                              : "invalid"
+                        }`}
+                        role="status"
+                      >
+                        {readiness.statusLabel}
+                      </div>
+                      <button
+                        type="button"
+                        className="stage-back-button"
+                        onClick={() => onSetStage("wheels")}
+                      >
+                        ← Back to Propellers &amp; Wheels
+                      </button>
+                    </>
+                  );
+                })()
+              ) : (
+                <>
+                  <div className="section-label">DRIVETRAIN CONFIGURATION</div>
+                  <p className="builder-intro">
+                    Map mounted motor and wheel assemblies to the left and right
+                    drive groups.
+                  </p>
+                  <div
+                    className={`drivetrain-status ${
+                      drivetrainValidation.isValid ? "valid" : "invalid"
+                    }`}
+                    role="status"
+                  >
+                    {drivetrainValidation.isValid
+                      ? "Configuration ready"
+                      : "Configuration needs attention"}
+                  </div>
+                  <button
+                    type="button"
+                    className="stage-back-button"
+                    onClick={() => onSetStage("wheels")}
+                  >
+                    ← Back to Wheels
+                  </button>
+                </>
+              )
             ) : stage === "sensors" ? (
               <>
                 <div className="section-label">

@@ -7,13 +7,13 @@ export const prop1045CcwSpecs: HardwareComponentSpecs = {
     "1045 2-blade counter-clockwise nylon/carbon-reinforced propeller for 2212 1000KV 3S F450-class multirotors (~11.5 g).",
   category: "wheels",
   subcategory: "propellers",
-  dimensions: { length: 0.254, height: 0.012, width: 0.254 },
+  dimensions: { length: 0.254, height: 0.015, width: 0.254 },
   massKg: 0.0115,
   color: "#1e293b",
   geometry: {
     shape: "cylinder",
     diameter: 0.254,
-    axialWidth: 0.012,
+    axialWidth: 0.015,
     axis: "y",
   },
   propellerProfile: {

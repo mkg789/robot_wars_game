@@ -105,7 +105,7 @@ describe("Phase 4: Drone Advisor Rules, Knowledge Base & Causal Root-Cause Graph
       expect(meta!.realFlightSymptom.length).toBeGreaterThan(10);
       expect(meta!.mitigationSteps.length).toBeGreaterThan(0);
     }
-    expect(Object.keys(DRONE_ADVICE_BY_CODE)).toHaveLength(13);
+    expect(Object.keys(DRONE_ADVICE_BY_CODE)).toHaveLength(15);
     expect(DRONE_ENGINEERING_KNOWLEDGE).toHaveLength(8);
   });
 

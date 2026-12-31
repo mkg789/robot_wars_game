@@ -135,6 +135,8 @@ export function buildDroneCausalGroups(params: {
   const propGeomDiags = dDiags.filter(
     (d) =>
       d.code === "drone-prop-parity-mismatch" ||
+      d.code === "drone-phase-reversed" ||
+      d.code === "drone-motor-unwired" ||
       d.code === "drone-prop-size-mismatch" ||
       d.code === "drone-prop-collision" ||
       d.code === "drone-wire-in-prop-sweep"

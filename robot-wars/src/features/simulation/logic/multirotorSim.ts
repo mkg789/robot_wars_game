@@ -242,10 +242,14 @@ export function buildMultirotorPlantConfig(params: {
     foundation,
     parts,
     connections = [],
-    electricalConnections = [],
+    electricalConnections,
     faults = {},
     seed = 20260501,
   } = params;
+  // Explicit contract: when electricalConnections is provided (even []), enforce strict
+  // real-world wiring checks. When omitted (undefined), retain ideal defaults for low-level tests.
+  const enforceWiring = electricalConnections !== undefined;
+  const elecConns = electricalConnections ?? [];
 
   if (!foundation || !isMultirotorFoundation(foundation)) {
     return null;
@@ -255,7 +259,7 @@ export function buildMultirotorPlantConfig(params: {
     foundation,
     parts,
     connections,
-    electricalConnections,
+    electricalConnections: elecConns,
   });
   if (!profile) return null;
 
@@ -282,6 +286,9 @@ export function buildMultirotorPlantConfig(params: {
   const comY = profile.centerOfMassM[1] + comShift[1];
   const comZ = profile.centerOfMassM[2] + comShift[2];
 
+  const unwiredMotorIds: Array<"m1" | "m2" | "m3" | "m4"> = [];
+  const reversedPhaseMotorIds: Array<"m1" | "m2" | "m3" | "m4"> = [];
+
   const motorSpecs: MultirotorMotorPlantSpec[] = quadSlots.map((slot, idx) => {
     const slotReport = profile.parity.slots[idx];
     const motorPart = slotReport?.motorPartId ? partMap.get(slotReport.motorPartId) : undefined;
@@ -290,14 +297,37 @@ export function buildMultirotorPlantConfig(params: {
     const posY = motorPart ? motorPart.position[1] : profile.centerOfThrustM[1];
     const posZ = motorPart ? motorPart.position[2] : slot.tipZ;
 
+    // Inspect electrical wiring for this motor when strict wiring coupling is enabled
+    const motorConns = motorPart
+      ? elecConns.filter(
+          (c) => c.sourcePartId === motorPart.id || c.targetPartId === motorPart.id
+        )
+      : [];
+    const wired = enforceWiring ? Boolean(motorPart && motorConns.length > 0) : true;
+    const phaseReversed = enforceWiring
+      ? motorConns.some((c) => c.motorPhaseOrder === "acb")
+      : false;
+    if (enforceWiring && !wired) unwiredMotorIds.push(slot.id);
+    if (phaseReversed) reversedPhaseMotorIds.push(slot.id);
+
     const kT = Math.max(0, slotReport?.maxThrustN ?? 0);
     const kQRatio = resolvePropKqOverKt(propPart);
     const kQ = kT * kQRatio;
-    const mountedSpin: MultirotorSpinDirection =
+    const physicalSpin: MultirotorSpinDirection =
       faults.overridePropSpins?.[slot.id] ??
       slotReport?.propSpin ??
       slot.spinDirection;
-    const thrustScale = clamp(faults.motorThrustScale?.[slot.id] ?? 1, -0.5, 1.5);
+    const mountedSpin: MultirotorSpinDirection = phaseReversed
+      ? physicalSpin === "cw"
+        ? "ccw"
+        : "cw"
+      : physicalSpin;
+    const faultThrustScale = clamp(faults.motorThrustScale?.[slot.id] ?? 1, -0.5, 1.5);
+    const effectiveThrustScale = !wired
+      ? 0
+      : phaseReversed
+        ? faultThrustScale * -0.25
+        : faultThrustScale;
 
     return {
       id: slot.id,
@@ -309,14 +339,28 @@ export function buildMultirotorPlantConfig(params: {
       kQ,
       maxCurrentA: Math.max(1, slotReport?.maxCurrentA ?? 12),
       tauS: DEFAULT_MOTOR_TAU_S,
-      thrustScale,
+      thrustScale: effectiveThrustScale,
+      wired,
+      phaseReversed,
     };
   });
 
-  // Resolve real battery pack parameters (internal resistance, capacity, cutoff)
+  // Real-world battery & flight-controller presence checks when electricalConnections is provided
   const batteryPart = profile.electrical.batteryPartId
     ? partMap.get(profile.electrical.batteryPartId)
     : undefined;
+  const hasBatteryConnection = Boolean(
+    batteryPart &&
+      elecConns.some(
+        (c) =>
+          c.connectionType !== "ground" &&
+          (c.sourcePartId === batteryPart.id || c.targetPartId === batteryPart.id)
+      )
+  );
+  const hasBatteryPower = enforceWiring ? Boolean(batteryPart && hasBatteryConnection) : true;
+  const hasFlightController = enforceWiring
+    ? parts.some((p) => p.type === "Controller")
+    : true;
   const batteryMod = batteryPart ? hardwareRegistry.resolveForPart(batteryPart) : undefined;
   const batteryEng =
     batteryMod?.specs.engineeringSpec?.category === "battery"
@@ -326,33 +370,42 @@ export function buildMultirotorPlantConfig(params: {
     ? resolvePartElectricalSpec(batteryPart)?.batterySpec
     : undefined;
 
-  const nominalVoltageV = Math.max(3.7, profile.electrical.batteryVoltageV);
+  const nominalVoltageV = hasBatteryPower
+    ? Math.max(3.7, profile.electrical.batteryVoltageV)
+    : 0;
   const cellCountS = Math.max(
     1,
-    profile.electrical.batteryCellsS ?? Math.round(nominalVoltageV / 3.7)
+    profile.electrical.batteryCellsS ?? Math.round((nominalVoltageV || 11.1) / 3.7)
   );
-  const openCircuitVoltageV =
-    batteryEng?.electrical?.fullyChargedVoltageV ??
-    batteryElecSpec?.maxVoltageV ??
-    cellCountS * 4.05;
+  const openCircuitVoltageV = hasBatteryPower
+    ? batteryEng?.electrical?.fullyChargedVoltageV ??
+      batteryElecSpec?.maxVoltageV ??
+      cellCountS * 4.05
+    : 0;
   // Use slightly settled resting voltage (92% between nominal and full -> realistic bench hover LiPo)
-  const startOcvV = nominalVoltageV + (openCircuitVoltageV - nominalVoltageV) * 0.45;
-  const cutoffVoltageV =
-    batteryEng?.electrical?.cutoffVoltageV ??
-    batteryElecSpec?.minOperatingVoltageV ??
-    cellCountS * 3.0;
-  const capacityMah =
-    batteryEng?.electrical?.capacityMah ??
-    batteryMod?.specs.batteryProfile?.capacityMah ??
-    batteryElecSpec?.capacityMah ??
-    2200;
-  const internalResistanceOhm = Math.max(
-    0.002,
-    faults.batteryInternalResistanceOhmOverride ??
-      batteryEng?.electrical?.internalResistanceOhm ??
-      batteryElecSpec?.internalResistanceOhm ??
-      0.025
-  );
+  const startOcvV = hasBatteryPower
+    ? nominalVoltageV + (openCircuitVoltageV - nominalVoltageV) * 0.45
+    : 0;
+  const cutoffVoltageV = hasBatteryPower
+    ? batteryEng?.electrical?.cutoffVoltageV ??
+      batteryElecSpec?.minOperatingVoltageV ??
+      cellCountS * 3.0
+    : 0;
+  const capacityMah = hasBatteryPower
+    ? batteryEng?.electrical?.capacityMah ??
+      batteryMod?.specs.batteryProfile?.capacityMah ??
+      batteryElecSpec?.capacityMah ??
+      2200
+    : 0;
+  const internalResistanceOhm = hasBatteryPower
+    ? Math.max(
+        0.002,
+        faults.batteryInternalResistanceOhmOverride ??
+          batteryEng?.electrical?.internalResistanceOhm ??
+          batteryElecSpec?.internalResistanceOhm ??
+          0.025
+      )
+    : 0;
   const continuousDischargeA =
     profile.electrical.batteryContDischargeA ?? Math.max(20, (capacityMah / 1000) * 25);
   const peakDischargeA =
@@ -393,8 +446,13 @@ export function buildMultirotorPlantConfig(params: {
     idleCurrentA: Math.max(0.1, profile.propulsion.electronicsIdleCurrentA),
     seed: seed >>> 0,
     comCotOffsetPct: profile.comCotOffset.pctOfWheelbase,
-    twr: profile.propulsion.thrustToWeightRatio,
-    totalMaxThrustN: profile.propulsion.totalMaxThrustN,
+    twr: hasBatteryPower && hasFlightController ? profile.propulsion.thrustToWeightRatio : 0,
+    totalMaxThrustN: hasBatteryPower && hasFlightController ? profile.propulsion.totalMaxThrustN : 0,
+    hasBatteryPower,
+    hasFlightController,
+    becContentionDetected: profile.electrical.becContentionDetected,
+    unwiredMotorIds,
+    reversedPhaseMotorIds,
   };
 }
 
@@ -581,7 +639,11 @@ export function stepMultirotorSimulation(params: {
   }
 
   // 5. Battery terminal voltage sag & motor electrical current draw
-  const voltRatio = clamp(state.packVoltageV / plant.battery.nominalVoltageV, 0.35, 1.35);
+  const powered = plant.hasBatteryPower !== false && plant.hasFlightController !== false;
+  const voltRatio =
+    powered && plant.battery.nominalVoltageV > 0
+      ? clamp(state.packVoltageV / plant.battery.nominalVoltageV, 0.35, 1.35)
+      : 0;
   let totalThrustBodyY = 0;
   let totalTorqueX = 0;
   let totalTorqueY = 0;
@@ -616,22 +678,30 @@ export function stepMultirotorSimulation(params: {
     motorCurrentSumA += m.maxCurrentA * Math.pow(Math.max(0, omega), 2.15);
   }
 
-  const totalCurrentA = motorCurrentSumA + plant.idleCurrentA + plant.battery.extraLoadCurrentA;
+  const totalCurrentA = powered
+    ? motorCurrentSumA + plant.idleCurrentA + plant.battery.extraLoadCurrentA
+    : 0;
   state.totalCurrentA = totalCurrentA;
-  const socDrop = (totalCurrentA * dtS) / (plant.battery.capacityAh * 3600);
+  const socDrop =
+    powered && plant.battery.capacityAh > 0
+      ? (totalCurrentA * dtS) / (plant.battery.capacityAh * 3600)
+      : 0;
   state.batterySoc = clamp(state.batterySoc - socDrop, 0, 1);
   // Open-circuit voltage drops gently with SoC; internal resistance causes immediate sag under load
-  const ocvNow =
-    plant.battery.cutoffVoltageV +
-    (plant.battery.openCircuitVoltageV - plant.battery.cutoffVoltageV) *
-      (0.3 + 0.7 * state.batterySoc);
-  let terminalV = ocvNow - totalCurrentA * plant.battery.internalResistanceOhm;
+  const ocvNow = powered
+    ? plant.battery.cutoffVoltageV +
+      (plant.battery.openCircuitVoltageV - plant.battery.cutoffVoltageV) *
+        (0.3 + 0.7 * state.batterySoc)
+    : 0;
+  let terminalV = powered
+    ? ocvNow - totalCurrentA * plant.battery.internalResistanceOhm
+    : 0;
   // Additional sag penalty if current exceeds battery C-rating continuous limit
-  if (totalCurrentA > plant.battery.continuousDischargeA) {
+  if (powered && totalCurrentA > plant.battery.continuousDischargeA) {
     const excessA = totalCurrentA - plant.battery.continuousDischargeA;
     terminalV -= excessA * plant.battery.internalResistanceOhm * 1.6;
   }
-  if (plant.battery.sagLimitV !== null) {
+  if (powered && plant.battery.sagLimitV !== null) {
     terminalV = Math.min(terminalV, plant.battery.sagLimitV);
   }
   state.packVoltageV = Math.max(0, terminalV);

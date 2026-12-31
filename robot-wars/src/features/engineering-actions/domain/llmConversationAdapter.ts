@@ -28,6 +28,7 @@ const VALID_INTENTS: ReadonlySet<EngineeringConversationIntent> = new Set([
   "drone-readiness",
   "drone-power-safety",
   "drone-flight-time",
+  "drone-flight-crash",
   "drone-what-if",
   "unsupported",
 ]);
@@ -75,7 +76,13 @@ export function buildGroundedDroneSystemPrompt(
       lines.push(`- PDB cont/peak: ${dp.electrical.pdbContA} A / ${dp.electrical.pdbPeakA ?? "?"} A`);
     }
     lines.push(`- Prop parity: ${dp.parity.status} (${dp.parity.cwCount} CW / ${dp.parity.ccwCount} CCW)`);
-    lines.push(`- BEC contention: ${dp.electrical.becContentionDetected ? "YES" : "NO"}`);
+    lines.push(`- BEC contention: ${dp.electrical.becContentionDetected ? "YES" : "NO"} (BEC leads cut: ${dp.electrical.becCutCount})`);
+    if (dp.electrical.unwiredMotorPartIds.length > 0) {
+      lines.push(`- Unwired motors (0 thrust): ${dp.electrical.unwiredMotorPartIds.join(", ")}`);
+    }
+    if (dp.electrical.reversedPhaseMotorPartIds.length > 0) {
+      lines.push(`- Reversed-phase motors (ACB): ${dp.electrical.reversedPhaseMotorPartIds.join(", ")}`);
+    }
   }
 
   if (causalGroups.length > 0) {

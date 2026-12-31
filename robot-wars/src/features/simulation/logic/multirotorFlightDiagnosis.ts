@@ -347,6 +347,41 @@ export function runMultirotorHoverTest(
   // Diagnose structured flight failure codes
   const failures: MultirotorFlightFailure[] = [];
 
+  if (plant.hasFlightController === false) {
+    failures.push({
+      code: "flight-no-fc",
+      severity: "error",
+      title: "Cannot arm: no flight controller installed",
+      message: "No flight controller was detected on the Quad-X assembly; motors remain disarmed.",
+      rootCauseHint: "Install a flight controller (e.g., fc-f405-stack or esp32-devkit) and wire ESC signal leads.",
+      triggerTimeS: 0,
+    });
+  }
+
+  if (plant.hasBatteryPower === false) {
+    failures.push({
+      code: "flight-no-power",
+      severity: "error",
+      title: "No battery / XT60 power feed",
+      message: "Pack power is unavailable because no battery is installed or its XT60 feed is disconnected.",
+      rootCauseHint: "Install a LiPo pack and plug the XT60 lead into your PDB, 4-in-1 ESC, or arm ESCs.",
+      triggerTimeS: 0,
+    });
+  }
+
+  const unwiredIds = plant.unwiredMotorIds ?? [];
+  if (unwiredIds.length > 0) {
+    failures.push({
+      code: "flight-motor-unwired",
+      severity: "error",
+      title: "Unwired motor(s) produce zero thrust",
+      message: `Motors without ESC phase wiring (${unwiredIds.map((id) => id.toUpperCase()).join(", ")}) cannot spin and produce 0 N thrust.`,
+      rootCauseHint: "Use Auto-Wire & Solder All (Quad-X) or solder/plug 3-phase U/V/W leads in the Drone Wiring Bench.",
+      triggerTimeS: 0,
+      metricValue: unwiredIds.length,
+    });
+  }
+
   if (firstFlipTimeS !== null) {
     failures.push({
       code: "flight-flip-on-takeoff",
@@ -398,8 +433,10 @@ export function runMultirotorHoverTest(
   }
 
   if (
-    firstBrownoutTimeS !== null ||
-    minCellVoltageV < plant.battery.brownoutCellVoltageV
+    plant.hasBatteryPower !== false &&
+    plant.hasFlightController !== false &&
+    (firstBrownoutTimeS !== null ||
+      minCellVoltageV < plant.battery.brownoutCellVoltageV)
   ) {
     failures.push({
       code: "flight-voltage-sag-brownout",
@@ -459,7 +496,11 @@ export function runMultirotorHoverTest(
   let outcome: MultirotorFlightOutcome;
   if (crashedAtS !== null || firstFlipTimeS !== null) {
     outcome = "crashed";
-  } else if (failures.some((f) => f.code === "flight-insufficient-thrust")) {
+  } else if (
+    plant.hasBatteryPower === false ||
+    plant.hasFlightController === false ||
+    failures.some((f) => f.code === "flight-insufficient-thrust")
+  ) {
     outcome = "no-liftoff";
   } else if (
     failures.length > 0 ||
@@ -510,5 +551,8 @@ export function runMultirotorHoverTest(
     failures,
     failureCodes,
     samples,
+    becContentionDetected: plant.becContentionDetected,
+    unwiredMotorIds: plant.unwiredMotorIds,
+    reversedPhaseMotorIds: plant.reversedPhaseMotorIds,
   };
 }

@@ -289,15 +289,15 @@ export function buildQuadXFrameParts(params: {
     "fc-stack-center"
   );
 
-  // 4 corner standoffs tying bottom and top center plates
+  // 4 corner standoffs tying bottom and top center plates (pilot perspective: +X front, +Z right, -Z left)
   const sOffX = centerPlateSizeM * 0.36;
   const sOffZ = centerPlateSizeM * 0.28;
   const standoffY = bottomPlateWorldY + plateThickM * 0.5 + standoffH * 0.5;
   for (const [key, sx, sz] of [
-    ["fl", 1, 1],
-    ["fr", 1, -1],
-    ["rl", -1, 1],
-    ["rr", -1, -1],
+    ["fr", 1, 1],
+    ["fl", 1, -1],
+    ["rr", -1, 1],
+    ["rl", -1, -1],
   ] as const) {
     attach(
       `foundation-member-quad-standoff-${key}`,
@@ -389,7 +389,7 @@ export function getQuadXMountInterfaces(
   const cfg = resolveMultirotorFrameConfig(foundation);
   const slots = computeQuadXMotorLayout(cfg);
   const rootY =
-    (foundation.rideHeightM ?? 0) + foundation.height * 0.5;
+    resolveFoundationRideHeightM(foundation) + foundation.height * 0.5;
   const skidH = cfg.includeLandingSkids ? cfg.landingSkidHeightM : 0;
   const plateThickM = 0.003;
   const bottomPlateWorldY = skidH + plateThickM * 0.5;

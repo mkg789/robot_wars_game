@@ -284,6 +284,10 @@ export interface HardwareGraphicsProps {
   readonly part?: RobotPart;
   readonly specs: HardwareComponentSpecs;
   readonly proceduralDatumOnly?: boolean;
+  /** Interface IDs connected by active WireHarnessLayer routes (hides floating open pigtails). */
+  readonly connectedInterfaceIds?: readonly string[];
+  /** Explicit mated state hint for decorative stub suppression. */
+  readonly isMated?: boolean;
 }
 
 export interface HardwareSensorBehavior {

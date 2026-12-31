@@ -7,13 +7,13 @@ export const prop5045CwSpecs: HardwareComponentSpecs = {
     "5045 3-blade clockwise polycarbonate FPV propeller for 250 mm-class multirotors (~4.5 g).",
   category: "wheels",
   subcategory: "propellers",
-  dimensions: { length: 0.127, height: 0.01, width: 0.127 },
+  dimensions: { length: 0.127, height: 0.012, width: 0.127 },
   massKg: 0.0045,
   color: "#1e293b",
   geometry: {
     shape: "cylinder",
     diameter: 0.127,
-    axialWidth: 0.01,
+    axialWidth: 0.012,
     axis: "y",
   },
   propellerProfile: {
