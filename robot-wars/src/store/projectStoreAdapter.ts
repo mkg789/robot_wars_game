@@ -8,9 +8,13 @@ import type {
   ProjectLoadResult,
   RobotWarsProject,
 } from "../features/persistence/types/project.types";
+import type { MultirotorHoverTestSummary } from "../features/simulation/types/simulationMultirotor.types";
 import { useRobotStore, type RobotStore } from "./robotStore";
 
-function buildSerializeInput(state: RobotStore) {
+function buildSerializeInput(
+  state: RobotStore,
+  latestFlightTest?: MultirotorHoverTestSummary | null
+) {
   const savedPrograms = loadSavedVisualPrograms();
   return {
     projectName: state.projectName,
@@ -25,21 +29,24 @@ function buildSerializeInput(state: RobotStore) {
     hiddenPartIds: state.hiddenPartIds,
     selectedId: state.selectedId,
     selectedArenaId: state.selectedArenaId,
+    ...(latestFlightTest ? { latestFlightTest } : {}),
     visualProgram: state.visualProgram,
     savedPrograms: savedPrograms.length > 0 ? savedPrograms : undefined,
   };
 }
 
 export function exportProjectFromStore(
-  state: RobotStore = useRobotStore.getState()
+  state: RobotStore = useRobotStore.getState(),
+  latestFlightTest?: MultirotorHoverTestSummary | null
 ): RobotWarsProject {
-  return serializeRobotProject(buildSerializeInput(state));
+  return serializeRobotProject(buildSerializeInput(state, latestFlightTest));
 }
 
 export function exportProjectJsonFromStore(
-  state: RobotStore = useRobotStore.getState()
+  state: RobotStore = useRobotStore.getState(),
+  latestFlightTest?: MultirotorHoverTestSummary | null
 ): string {
-  return stringifyRobotProject(buildSerializeInput(state));
+  return stringifyRobotProject(buildSerializeInput(state, latestFlightTest));
 }
 
 export function importProjectIntoStore(

@@ -16,7 +16,10 @@ import type {
   EngineeringActionProposal,
   MechanicalPositionChange,
 } from "../types/engineeringActions.types";
-import { createDroneComRecenterProposal } from "./droneQuickFixActions";
+import {
+  createDroneComRecenterProposal,
+  createDroneGpsRaiseProposal,
+} from "./droneQuickFixActions";
 import { computeAssemblyActionFingerprint } from "./stateFingerprint";
 
 const SUPPORTED_MECHANICAL_CODES = new Set<string>([
@@ -334,7 +337,11 @@ export const mechanicalPositionActionHandler: EngineeringActionHandler = {
   domain: "mechanical",
 
   supportsFinding(finding) {
-    if (finding.domain === "mechanical" && finding.code === "drone-com-cot-offset") {
+    if (
+      finding.domain === "mechanical" &&
+      (finding.code === "drone-com-cot-offset" ||
+        finding.code === "drone-emi-proximity")
+    ) {
       return true;
     }
     return (
@@ -347,6 +354,9 @@ export const mechanicalPositionActionHandler: EngineeringActionHandler = {
   createProposal(finding, context) {
     if (finding.code === "drone-com-cot-offset") {
       return createDroneComRecenterProposal(finding, context);
+    }
+    if (finding.code === "drone-emi-proximity") {
+      return createDroneGpsRaiseProposal(finding, context);
     }
     const partId = finding.target?.partId;
     if (!partId) return null;

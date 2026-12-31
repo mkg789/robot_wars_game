@@ -8,6 +8,7 @@ import type {
   RobotConnection,
   RobotPart,
 } from "../../robot-builder/types/robot.types";
+import type { MultirotorHoverTestSummary } from "../../simulation/types/simulationMultirotor.types";
 
 export const PROJECT_FORMAT_ID = "robot-wars-project" as const;
 export const CURRENT_PROJECT_SCHEMA_VERSION = 3 as const;
@@ -22,6 +23,7 @@ export interface SerializedMeshAsset {
 
 export interface ProjectSimulationSettings {
   readonly selectedArenaId: string;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
 }
 
 export interface ProjectProgrammingState {
@@ -99,6 +101,7 @@ export interface ProjectSerializeInput {
   readonly hiddenPartIds: readonly string[];
   readonly selectedId: string | null;
   readonly selectedArenaId: string;
+  readonly latestFlightTest?: MultirotorHoverTestSummary | null;
   readonly visualProgram: VisualRobotProgram;
   readonly savedPrograms?: readonly VisualRobotProgram[];
 }

@@ -94,6 +94,7 @@ export interface ElectricalWiringRepairChange {
   readonly addedConnections: readonly (Omit<ElectricalConnection, "id"> & {
     readonly id?: string;
   })[];
+  readonly updatedConnections?: readonly ElectricalConnection[];
   readonly removedConnectionIds: readonly string[];
   readonly affectedConnections: readonly AffectedConnectionOutcome[];
 }

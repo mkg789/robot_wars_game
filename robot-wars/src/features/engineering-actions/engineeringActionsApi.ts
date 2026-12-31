@@ -51,8 +51,12 @@ export {
 } from "./domain/actionExecutor";
 export { suggestFindingSolution } from "./domain/suggestFindingSolution";
 export {
+  createDroneAutoWireProposal,
+  createDroneBecCutProposal,
   createDroneComRecenterProposal,
+  createDroneGpsRaiseProposal,
   createDronePdbUpgradeRecommendation,
+  createDronePhaseRestoreProposal,
   createDronePropParityProposal,
 } from "./domain/droneQuickFixActions";
 export {

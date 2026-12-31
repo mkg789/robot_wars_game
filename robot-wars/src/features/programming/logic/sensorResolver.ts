@@ -38,6 +38,8 @@ export function classifyPartSensorKind(
   if (lookup.includes("accel")) return "accelerometer";
   if (lookup.includes("gyro")) return "gyroscope";
   if (lookup.includes("encoder")) return "encoder";
+  if (lookup.includes("baro") || lookup.includes("bmp")) return "barometer";
+  if (lookup.includes("gps") || lookup.includes("gnss")) return "gps";
   if (lookup.includes("temp")) return "temperature";
 
   return null;

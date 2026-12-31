@@ -18,11 +18,23 @@ import type {
   EngineeringActionPreview,
   EngineeringActionProposal,
 } from "../types/engineeringActions.types";
+import {
+  createDroneAutoWireProposal,
+  createDroneBecCutProposal,
+  createDronePhaseRestoreProposal,
+} from "./droneQuickFixActions";
 import { computeAssemblyActionFingerprint } from "./stateFingerprint";
 
 const SUPPORTED_WIRING_CODES = new Set<string>([
   "missing-ground-reference",
   "missing-power-connection",
+]);
+
+const SUPPORTED_DRONE_WIRING_CODES = new Set<string>([
+  "drone-multi-bec-contention",
+  "drone-phase-reversed",
+  "drone-motor-unwired",
+  "flight-no-power",
 ]);
 
 function connectionSignature(conn: {
@@ -123,14 +135,20 @@ function validateWiringRepairChange(
     context.electricalConnections.map(connectionSignature)
   );
 
-  if (change.addedConnections.length === 0 && change.removedConnectionIds.length === 0) {
+  const updatedConns = change.updatedConnections ?? [];
+  if (
+    change.addedConnections.length === 0 &&
+    updatedConns.length === 0 &&
+    change.removedConnectionIds.length === 0
+  ) {
     issues.push("Wiring proposal contains no connection changes.");
   }
 
+  const updatedById = new Map(updatedConns.map((c) => [c.id, c]));
   const candidateConnections: ElectricalConnection[] =
-    context.electricalConnections.filter(
-      (c) => !change.removedConnectionIds.includes(c.id)
-    );
+    context.electricalConnections
+      .filter((c) => !change.removedConnectionIds.includes(c.id))
+      .map((c) => updatedById.get(c.id) ?? c);
 
   for (let i = 0; i < change.addedConnections.length; i += 1) {
     const conn = change.addedConnections[i];
@@ -252,6 +270,13 @@ export const electricalWiringActionHandler: EngineeringActionHandler = {
   domain: "electrical",
 
   supportsFinding(finding) {
+    if (SUPPORTED_DRONE_WIRING_CODES.has(finding.code)) {
+      return (
+        finding.domain === "mechanical" ||
+        finding.domain === "electrical" ||
+        (finding.code === "flight-no-power" && finding.domain === "simulation")
+      );
+    }
     return (
       finding.domain === "electrical" &&
       SUPPORTED_WIRING_CODES.has(finding.code) &&
@@ -260,6 +285,18 @@ export const electricalWiringActionHandler: EngineeringActionHandler = {
   },
 
   createProposal(finding, context) {
+    if (finding.code === "drone-multi-bec-contention") {
+      return createDroneBecCutProposal(finding, context);
+    }
+    if (finding.code === "drone-phase-reversed") {
+      return createDronePhaseRestoreProposal(finding, context);
+    }
+    if (
+      finding.code === "drone-motor-unwired" ||
+      finding.code === "flight-no-power"
+    ) {
+      return createDroneAutoWireProposal(finding, context);
+    }
     const targetPartId = finding.target?.partId;
     if (!targetPartId) return null;
 
@@ -605,6 +642,7 @@ export const electricalWiringActionHandler: EngineeringActionHandler = {
 
     return port.applyElectricalTransaction({
       addedConnections: change.addedConnections,
+      updatedConnections: change.updatedConnections,
       removedConnectionIds: change.removedConnectionIds,
     });
   },

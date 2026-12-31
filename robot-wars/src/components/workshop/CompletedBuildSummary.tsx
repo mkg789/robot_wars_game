@@ -119,6 +119,7 @@ export function CompletedBuildSummary({
     projectName,
     foundation,
     parts,
+    electricalConnections,
   });
   return (
     <>
@@ -546,6 +547,66 @@ export function CompletedBuildSummary({
                 </span>
               </div>
             ))}
+          </div>
+        )}
+        {bom.connectorSummary && (
+          <div
+            data-testid="bom-connector-summary"
+            style={{
+              marginTop: 6,
+              paddingTop: 6,
+              borderTop: "1px solid rgba(148, 163, 184, 0.2)",
+              fontSize: 11,
+            }}
+          >
+            <div className="section-label" style={{ marginBottom: 4 }}>
+              CONNECTORS &amp; TERMINATIONS
+            </div>
+            {bom.connectorSummary.xt60MatedPairs > 0 && (
+              <div className="property-row">
+                <span>XT60 mated pairs</span>
+                <span>{bom.connectorSummary.xt60MatedPairs}</span>
+              </div>
+            )}
+            {bom.connectorSummary.bullet35Pairs > 0 && (
+              <div className="property-row">
+                <span>3.5 mm bullet pairs</span>
+                <span>{bom.connectorSummary.bullet35Pairs}</span>
+              </div>
+            )}
+            {bom.connectorSummary.jstShLeads > 0 && (
+              <div className="property-row">
+                <span>JST-SH leads</span>
+                <span>{bom.connectorSummary.jstShLeads}</span>
+              </div>
+            )}
+            {bom.connectorSummary.dupontLeads > 0 && (
+              <div className="property-row">
+                <span>DuPont leads</span>
+                <span>{bom.connectorSummary.dupontLeads}</span>
+              </div>
+            )}
+            {bom.connectorSummary.solderJoints > 0 && (
+              <div className="property-row">
+                <span>Solder joints (pads)</span>
+                <span>
+                  {bom.connectorSummary.solderJoints} ({bom.connectorSummary.solderPads})
+                </span>
+              </div>
+            )}
+            {bom.connectorSummary.becCutCount > 0 && (
+              <div className="property-row">
+                <span>Cut 5 V BEC wires</span>
+                <span>{bom.connectorSummary.becCutCount}</span>
+              </div>
+            )}
+            {bom.connectorSummary.heatShrinkNotes.length > 0 && (
+              <div style={{ marginTop: 4, fontSize: 10, color: "#94a3b8", lineHeight: 1.35 }}>
+                {bom.connectorSummary.heatShrinkNotes.map((note) => (
+                  <div key={note}>• {note}</div>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <div className="bom-export-actions">

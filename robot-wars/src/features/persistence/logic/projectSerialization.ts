@@ -33,6 +33,16 @@ import type {
   StlLengthUnit,
 } from "../../robot-builder/types/robot.types";
 import { SIMULATION_ARENA_PRESETS } from "../../simulation/logic/simulationWorld";
+import type {
+  MultirotorFaultPresetId,
+  MultirotorFlightFailure,
+  MultirotorFlightFailureCode,
+  MultirotorFlightOutcome,
+  MultirotorHoverTestSummary,
+  MultirotorMotorId,
+  MultirotorPidPresetId,
+  MultirotorTelemetrySample,
+} from "../../simulation/types/simulationMultirotor.types";
 import {
   CURRENT_PROJECT_SCHEMA_VERSION,
   PROJECT_FORMAT_ID,
@@ -448,6 +458,9 @@ export function serializeRobotProject(
     },
     simulation: {
       selectedArenaId: input.selectedArenaId,
+      ...(input.latestFlightTest
+        ? { latestFlightTest: structuredClone(input.latestFlightTest) }
+        : {}),
     },
     programming: {
       activeProgram: structuredClone(input.visualProgram),
@@ -473,6 +486,260 @@ const VALID_TERMINATION_TYPES = new Set([
 ]);
 
 const VALID_PHASE_ORDERS = new Set(["abc", "acb"]);
+
+const VALID_FLIGHT_OUTCOMES: ReadonlySet<MultirotorFlightOutcome> = new Set([
+  "stable-hover",
+  "degraded-hover",
+  "crashed",
+  "no-liftoff",
+]);
+
+const VALID_PID_PRESETS: ReadonlySet<MultirotorPidPresetId> = new Set([
+  "calm",
+  "default",
+  "aggressive",
+]);
+
+const VALID_FAULT_PRESETS: ReadonlySet<MultirotorFaultPresetId> = new Set([
+  "none",
+  "swap-m1-prop-cw",
+  "fc-yaw-90",
+  "heavy-sag",
+]);
+
+const VALID_FLIGHT_FAILURE_CODES: ReadonlySet<MultirotorFlightFailureCode> = new Set([
+  "flight-flip-on-takeoff",
+  "flight-yaw-spin",
+  "flight-com-drift-tilt",
+  "flight-pid-oscillation",
+  "flight-voltage-sag-brownout",
+  "flight-insufficient-thrust",
+  "flight-motor-unwired",
+  "flight-no-power",
+  "flight-no-fc",
+]);
+
+const VALID_MOTOR_IDS: ReadonlySet<MultirotorMotorId> = new Set([
+  "m1",
+  "m2",
+  "m3",
+  "m4",
+]);
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isFiniteTuple4(
+  value: unknown
+): value is readonly [number, number, number, number] {
+  return (
+    Array.isArray(value) &&
+    value.length === 4 &&
+    value.every((n) => isFiniteNumber(n))
+  );
+}
+
+function sanitizeLatestFlightTest(
+  raw: unknown,
+  warnings: string[]
+): MultirotorHoverTestSummary | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isPlainObject(raw)) {
+    warnings.push("Ignored malformed 'simulation.latestFlightTest' payload.");
+    return undefined;
+  }
+  const requiredFiniteFields = [
+    "targetAltitudeM",
+    "durationS",
+    "dtS",
+    "twr",
+    "massKg",
+    "maxAltitudeM",
+    "finalAltitudeM",
+    "altitudeErrorM",
+    "peakRollDeg",
+    "peakPitchDeg",
+    "peakTiltDeg",
+    "peakYawDeg",
+    "peakYawRateDegS",
+    "minPackVoltageV",
+    "minCellVoltageV",
+    "nominalPackVoltageV",
+    "maxMotorThrottlePct",
+    "saturationPct",
+    "saturationEvents",
+    "rollSignReversals",
+    "pitchSignReversals",
+    "airborneTimeS",
+  ] as const;
+
+  if (
+    typeof raw.outcome !== "string" ||
+    !VALID_FLIGHT_OUTCOMES.has(raw.outcome as MultirotorFlightOutcome) ||
+    typeof raw.pidPreset !== "string" ||
+    !VALID_PID_PRESETS.has(raw.pidPreset as MultirotorPidPresetId) ||
+    typeof raw.faultPreset !== "string" ||
+    !VALID_FAULT_PRESETS.has(raw.faultPreset as MultirotorFaultPresetId) ||
+    !requiredFiniteFields.every((k) => isFiniteNumber(raw[k])) ||
+    !(raw.crashedAtS === null || isFiniteNumber(raw.crashedAtS)) ||
+    !isFiniteTuple4(raw.maxMotorThrottlePerSlotPct) ||
+    !Array.isArray(raw.failures) ||
+    !Array.isArray(raw.failureCodes) ||
+    !Array.isArray(raw.samples)
+  ) {
+    warnings.push("Ignored malformed 'simulation.latestFlightTest' summary fields.");
+    return undefined;
+  }
+
+  const failures: MultirotorFlightFailure[] = [];
+  for (const item of raw.failures) {
+    if (
+      !isPlainObject(item) ||
+      typeof item.code !== "string" ||
+      !VALID_FLIGHT_FAILURE_CODES.has(item.code as MultirotorFlightFailureCode) ||
+      (item.severity !== "error" && item.severity !== "warning") ||
+      typeof item.title !== "string" ||
+      typeof item.message !== "string" ||
+      typeof item.rootCauseHint !== "string" ||
+      !(item.triggerTimeS === null || isFiniteNumber(item.triggerTimeS)) ||
+      (item.metricValue !== undefined && !isFiniteNumber(item.metricValue))
+    ) {
+      warnings.push("Ignored malformed 'simulation.latestFlightTest' failure entry.");
+      return undefined;
+    }
+    failures.push({
+      code: item.code as MultirotorFlightFailureCode,
+      severity: item.severity,
+      title: item.title,
+      message: item.message,
+      rootCauseHint: item.rootCauseHint,
+      triggerTimeS: item.triggerTimeS,
+      ...(item.metricValue !== undefined ? { metricValue: item.metricValue } : {}),
+    });
+  }
+
+  const failureCodes: MultirotorFlightFailureCode[] = [];
+  for (const code of raw.failureCodes) {
+    if (
+      typeof code !== "string" ||
+      !VALID_FLIGHT_FAILURE_CODES.has(code as MultirotorFlightFailureCode)
+    ) {
+      warnings.push("Ignored malformed 'simulation.latestFlightTest' failure code.");
+      return undefined;
+    }
+    failureCodes.push(code as MultirotorFlightFailureCode);
+  }
+
+  const sampleFiniteFields = [
+    "tS",
+    "xM",
+    "yM",
+    "zM",
+    "vyMps",
+    "rollDeg",
+    "pitchDeg",
+    "yawDeg",
+    "rollRateDegS",
+    "pitchRateDegS",
+    "yawRateDegS",
+    "packVoltageV",
+    "totalCurrentA",
+  ] as const;
+
+  const samples: MultirotorTelemetrySample[] = [];
+  for (const s of raw.samples) {
+    if (
+      !isPlainObject(s) ||
+      !sampleFiniteFields.every((k) => isFiniteNumber(s[k])) ||
+      !isFiniteTuple4(s.motorThrottlePct) ||
+      typeof s.saturated !== "boolean" ||
+      typeof s.grounded !== "boolean"
+    ) {
+      warnings.push("Ignored malformed 'simulation.latestFlightTest' telemetry sample.");
+      return undefined;
+    }
+    samples.push({
+      tS: s.tS as number,
+      xM: s.xM as number,
+      yM: s.yM as number,
+      zM: s.zM as number,
+      vyMps: s.vyMps as number,
+      rollDeg: s.rollDeg as number,
+      pitchDeg: s.pitchDeg as number,
+      yawDeg: s.yawDeg as number,
+      rollRateDegS: s.rollRateDegS as number,
+      pitchRateDegS: s.pitchRateDegS as number,
+      yawRateDegS: s.yawRateDegS as number,
+      motorThrottlePct: [
+        s.motorThrottlePct[0],
+        s.motorThrottlePct[1],
+        s.motorThrottlePct[2],
+        s.motorThrottlePct[3],
+      ],
+      packVoltageV: s.packVoltageV as number,
+      totalCurrentA: s.totalCurrentA as number,
+      saturated: s.saturated,
+      grounded: s.grounded,
+    });
+  }
+
+  const unwiredMotorIds = Array.isArray(raw.unwiredMotorIds)
+    ? raw.unwiredMotorIds.filter(
+        (id): id is MultirotorMotorId =>
+          typeof id === "string" && VALID_MOTOR_IDS.has(id as MultirotorMotorId)
+      )
+    : undefined;
+  const reversedPhaseMotorIds = Array.isArray(raw.reversedPhaseMotorIds)
+    ? raw.reversedPhaseMotorIds.filter(
+        (id): id is MultirotorMotorId =>
+          typeof id === "string" && VALID_MOTOR_IDS.has(id as MultirotorMotorId)
+      )
+    : undefined;
+
+  return {
+    outcome: raw.outcome as MultirotorFlightOutcome,
+    targetAltitudeM: raw.targetAltitudeM as number,
+    durationS: raw.durationS as number,
+    dtS: raw.dtS as number,
+    pidPreset: raw.pidPreset as MultirotorPidPresetId,
+    faultPreset: raw.faultPreset as MultirotorFaultPresetId,
+    twr: raw.twr as number,
+    massKg: raw.massKg as number,
+    maxAltitudeM: raw.maxAltitudeM as number,
+    finalAltitudeM: raw.finalAltitudeM as number,
+    altitudeErrorM: raw.altitudeErrorM as number,
+    peakRollDeg: raw.peakRollDeg as number,
+    peakPitchDeg: raw.peakPitchDeg as number,
+    peakTiltDeg: raw.peakTiltDeg as number,
+    peakYawDeg: raw.peakYawDeg as number,
+    peakYawRateDegS: raw.peakYawRateDegS as number,
+    minPackVoltageV: raw.minPackVoltageV as number,
+    minCellVoltageV: raw.minCellVoltageV as number,
+    nominalPackVoltageV: raw.nominalPackVoltageV as number,
+    maxMotorThrottlePct: raw.maxMotorThrottlePct as number,
+    maxMotorThrottlePerSlotPct: [
+      raw.maxMotorThrottlePerSlotPct[0],
+      raw.maxMotorThrottlePerSlotPct[1],
+      raw.maxMotorThrottlePerSlotPct[2],
+      raw.maxMotorThrottlePerSlotPct[3],
+    ],
+    saturationPct: raw.saturationPct as number,
+    saturationEvents: raw.saturationEvents as number,
+    rollSignReversals: raw.rollSignReversals as number,
+    pitchSignReversals: raw.pitchSignReversals as number,
+    crashedAtS: raw.crashedAtS as number | null,
+    airborneTimeS: raw.airborneTimeS as number,
+    failures,
+    failureCodes,
+    samples,
+    ...(typeof raw.becContentionDetected === "boolean"
+      ? { becContentionDetected: raw.becContentionDetected }
+      : {}),
+    ...(unwiredMotorIds ? { unwiredMotorIds } : {}),
+    ...(reversedPhaseMotorIds ? { reversedPhaseMotorIds } : {}),
+  };
+}
 
 function sanitizeElectricalConnectionRecord(
   raw: unknown,
@@ -812,6 +1079,10 @@ export function parseAndValidateRobotProject(
       `Arena preset '${requestedArenaId}' is unavailable; defaulted to '${selectedArenaId}'.`
     );
   }
+  const latestFlightTest = sanitizeLatestFlightTest(
+    rawSim.latestFlightTest,
+    warnings
+  );
 
   const validSensorIds = new Set(
     resolveRobotSensors({
@@ -874,6 +1145,7 @@ export function parseAndValidateRobotProject(
     },
     simulation: {
       selectedArenaId,
+      ...(latestFlightTest ? { latestFlightTest } : {}),
     },
     programming: {
       activeProgram,

@@ -358,8 +358,9 @@ export function sanitizeAssemblyGraph(
     ? input.selectedElectricalConnectionId
     : null;
 
-  const selectedPartPins = nextSelectedId
-    ? resolvePartElectricalSpec(partsById.get(nextSelectedId)!)?.pins
+  const selectedPart = nextSelectedId ? partsById.get(nextSelectedId) : undefined;
+  const selectedPartPins = selectedPart
+    ? resolvePartElectricalSpec(selectedPart)?.pins
     : undefined;
   const nextSelectedElectricalPinId =
     input.selectedElectricalPinId &&

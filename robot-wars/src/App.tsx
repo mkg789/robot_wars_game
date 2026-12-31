@@ -84,6 +84,10 @@ function App() {
   >("stage");
   const [latestFlightTest, setLatestFlightTest] =
     useState<MultirotorHoverTestSummary | null>(null);
+  const latestFlightTestRef = useRef<MultirotorHoverTestSummary | null>(null);
+  useEffect(() => {
+    latestFlightTestRef.current = latestFlightTest;
+  }, [latestFlightTest]);
   const [electricalRightTab, setElectricalRightTab] = useState<
     "wiring" | "inspector" | "diagnostics" | "guide"
   >("wiring");
@@ -473,7 +477,7 @@ function App() {
       autosaveTimerRef.current = null;
       const snapshotState = useRobotStore.getState();
       if (!shouldPersistProjectAutosave(snapshotState)) return;
-      const project = exportProjectFromStore(snapshotState);
+      const project = exportProjectFromStore(snapshotState, latestFlightTestRef.current);
       const res = saveProjectAutosave(project);
       setHasRecoverableAutosave(false);
       if (res.warning) {
@@ -497,6 +501,7 @@ function App() {
     store.selectedArenaId,
     store.visualProgram,
     store.historyPast,
+    latestFlightTest,
   ]);
 
   // Flush unsaved project changes synchronously before page unload/hide so edits inside
@@ -506,7 +511,7 @@ function App() {
       cancelPendingAutosave();
       const latest = useRobotStore.getState();
       if (!shouldPersistProjectAutosave(latest)) return;
-      saveProjectAutosave(exportProjectFromStore(latest));
+      saveProjectAutosave(exportProjectFromStore(latest, latestFlightTestRef.current));
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     window.addEventListener("pagehide", handleBeforeUnload);
@@ -518,7 +523,7 @@ function App() {
 
   const handleSaveProject = () => {
     cancelPendingAutosave();
-    const project = exportProjectFromStore(useRobotStore.getState());
+    const project = exportProjectFromStore(useRobotStore.getState(), latestFlightTestRef.current);
     downloadRobotProjectFile(project);
     const res = saveProjectAutosave(project);
     setProjectNotice({
@@ -543,6 +548,7 @@ function App() {
     setMountCandidate(null);
     setWorkspaceMode("workshop");
     setRightPanelTab("stage");
+    setLatestFlightTest(result.project.simulation.latestFlightTest ?? null);
     setHasRecoverableAutosave(false);
     setProjectNotice({
       tone: result.warnings.length > 0 ? "warning" : "info",
@@ -598,6 +604,7 @@ function App() {
   const performResetBuild = () => {
     cancelPendingAutosave();
     store.startNewBuild();
+    setLatestFlightTest(null);
     clearProjectAutosave();
     setHasRecoverableAutosave(false);
     setProjectNotice(null);

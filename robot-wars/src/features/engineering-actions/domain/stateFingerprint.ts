@@ -66,6 +66,9 @@ export function computeAssemblyActionFingerprint(
       targetPinId: c.targetPinId ?? null,
       connectionType: c.connectionType,
       signalProtocol: c.signalProtocol ?? null,
+      terminationType: c.terminationType ?? null,
+      motorPhaseOrder: c.motorPhaseOrder ?? null,
+      becCut: c.becCut ?? null,
       wireGaugeAwg: c.wireMetadata?.wireGaugeAwg ?? null,
     }));
 

@@ -540,6 +540,8 @@ function mapSensorSimulationKind(
     case "accelerometer":
     case "gyroscope":
     case "temperature":
+    case "barometer":
+    case "gps":
       return rawKind;
     case "line-array":
     case "line-sensor":

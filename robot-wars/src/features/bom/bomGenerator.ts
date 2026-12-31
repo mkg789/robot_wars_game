@@ -1,3 +1,4 @@
+import type { ElectricalConnection } from "../electrical/types/electrical.types";
 import type {
   ComponentType,
   FoundationConfig,
@@ -5,6 +6,19 @@ import type {
 } from "../robot-builder/types/robot.types";
 import { builtInHardwareComponents, hardwareRegistry } from "../../hardware";
 import type { HardwarePricingSpec } from "../../hardware/contracts";
+
+export interface BomConnectorSummary {
+  readonly xt60MatedPairs: number;
+  readonly bullet35Pairs: number;
+  readonly jstShLeads: number;
+  readonly dupontLeads: number;
+  readonly solderJoints: number;
+  readonly solderPads: number;
+  readonly directLinks: number;
+  readonly phaseReversedWires: number;
+  readonly becCutCount: number;
+  readonly heatShrinkNotes: readonly string[];
+}
 
 export interface BomLineItem {
   readonly key: string;
@@ -34,6 +48,7 @@ export interface RobotBomReport {
   readonly unpricedLineCount: number;
   readonly hasCompletePricing: boolean;
   readonly currency: "USD";
+  readonly connectorSummary?: BomConnectorSummary;
 }
 
 const BUILT_IN_ID_SET = new Set(builtInHardwareComponents.map((m) => m.id));
@@ -118,6 +133,98 @@ function normalizeDisplayName(part: RobotPart, catalogueId?: string): string {
   return part.name.replace(/\s*\(Passive\)\s*$/i, "").trim();
 }
 
+function computeBomConnectorSummary(
+  electricalConnections?: readonly ElectricalConnection[]
+): BomConnectorSummary | undefined {
+  if (!electricalConnections || electricalConnections.length === 0) {
+    return undefined;
+  }
+  const hasMetadata = electricalConnections.some(
+    (c) =>
+      c.terminationType !== undefined ||
+      c.motorPhaseOrder !== undefined ||
+      c.becCut !== undefined
+  );
+  if (!hasMetadata) {
+    return undefined;
+  }
+
+  let xt60MatedPairs = 0;
+  let bullet35Pairs = 0;
+  let jstShLeads = 0;
+  let dupontLeads = 0;
+  let solderJoints = 0;
+  let directLinks = 0;
+  let phaseReversedWires = 0;
+  let becCutCount = 0;
+
+  for (const conn of electricalConnections) {
+    switch (conn.terminationType) {
+      case "xt60":
+        xt60MatedPairs += 1;
+        break;
+      case "bullet-35":
+        bullet35Pairs += 1;
+        break;
+      case "jst-sh":
+        jstShLeads += 1;
+        break;
+      case "dupont":
+        dupontLeads += 1;
+        break;
+      case "solder":
+        solderJoints += 1;
+        break;
+      case "direct":
+        directLinks += 1;
+        break;
+      default:
+        break;
+    }
+    if (conn.motorPhaseOrder === "acb") {
+      phaseReversedWires += 1;
+    }
+    if (conn.becCut === true) {
+      becCutCount += 1;
+    }
+  }
+
+  const heatShrinkNotes: string[] = [];
+  if (bullet35Pairs > 0) {
+    heatShrinkNotes.push(
+      `Sleeve ${bullet35Pairs} 3.5 mm gold bullet joint(s) with 4–6 mm heat-shrink.`
+    );
+  }
+  if (solderJoints > 0) {
+    heatShrinkNotes.push(
+      `Strain-relieve ${solderJoints} soldered wire joint(s) (${solderJoints * 2} pads) and inspect for cold joints/bridges.`
+    );
+  }
+  if (becCutCount > 0) {
+    heatShrinkNotes.push(
+      `Insulate ${becCutCount} cut/depinned 5 V BEC red wire(s) with heat-shrink to prevent shorts.`
+    );
+  }
+  if (phaseReversedWires > 0) {
+    heatShrinkNotes.push(
+      `${phaseReversedWires} wire(s) use swapped phase order (ACB) for reversed motor rotation.`
+    );
+  }
+
+  return {
+    xt60MatedPairs,
+    bullet35Pairs,
+    jstShLeads,
+    dupontLeads,
+    solderJoints,
+    solderPads: solderJoints * 2,
+    directLinks,
+    phaseReversedWires,
+    becCutCount,
+    heatShrinkNotes,
+  };
+}
+
 /**
  * Generates an itemized Bill of Materials from the active assembly without
  * fabricating missing component prices.
@@ -126,6 +233,7 @@ export function generateRobotBom(params: {
   readonly projectName: string;
   readonly parts: readonly RobotPart[];
   readonly foundation?: FoundationConfig | null;
+  readonly electricalConnections?: readonly ElectricalConnection[];
   readonly remoteComponentIds?: ReadonlySet<string>;
   readonly generatedAtIso?: string;
 }): RobotBomReport {
@@ -133,6 +241,7 @@ export function generateRobotBom(params: {
     projectName,
     parts,
     foundation,
+    electricalConnections,
     remoteComponentIds,
     generatedAtIso = new Date().toISOString(),
   } = params;
@@ -228,6 +337,8 @@ export function generateRobotBom(params: {
   ).length;
   const unpricedLineCount = items.length - pricedLineCount;
 
+  const connectorSummary = computeBomConnectorSummary(electricalConnections);
+
   return {
     projectName: projectName.trim() || "Untitled Robot",
     generatedAtIso,
@@ -239,6 +350,7 @@ export function generateRobotBom(params: {
     unpricedLineCount,
     hasCompletePricing: items.length > 0 && unpricedLineCount === 0,
     currency: "USD",
+    ...(connectorSummary ? { connectorSummary } : {}),
   };
 }
 
@@ -287,6 +399,39 @@ export function formatBomAsCsv(bom: RobotBomReport): string {
       item.source,
     ].join(",")
   );
+
+  if (bom.connectorSummary) {
+    const cs = bom.connectorSummary;
+    const summaryRows: string[] = [
+      "",
+      "Connectors & Terminations,Count,Notes",
+    ];
+    if (cs.xt60MatedPairs > 0) {
+      summaryRows.push(`XT60 mated pairs,${cs.xt60MatedPairs},Main battery power feed`);
+    }
+    if (cs.bullet35Pairs > 0) {
+      summaryRows.push(`3.5 mm gold bullet pairs,${cs.bullet35Pairs},ESC-to-motor phase couplers`);
+    }
+    if (cs.jstShLeads > 0) {
+      summaryRows.push(`JST-SH leads,${cs.jstShLeads},Signal/telemetry harness`);
+    }
+    if (cs.dupontLeads > 0) {
+      summaryRows.push(`DuPont leads,${cs.dupontLeads},PWM/BEC/sensor jumpers`);
+    }
+    if (cs.solderJoints > 0) {
+      summaryRows.push(`Solder joints,${cs.solderJoints},${cs.solderPads} pads total`);
+    }
+    if (cs.directLinks > 0) {
+      summaryRows.push(`Direct links,${cs.directLinks},Direct terminal connections`);
+    }
+    if (cs.becCutCount > 0) {
+      summaryRows.push(`BEC 5 V wires cut,${cs.becCutCount},Insulate with heat-shrink`);
+    }
+    if (cs.phaseReversedWires > 0) {
+      summaryRows.push(`Phase-reversed wires (ACB),${cs.phaseReversedWires},Reversed brushless spin`);
+    }
+    return [header, ...rows, ...summaryRows].join("\n");
+  }
 
   return [header, ...rows].join("\n");
 }

@@ -4,7 +4,7 @@ import type { HardwareComponentLogic } from "../../../../contracts";
 
 export const gpsM8nMastLogic: HardwareComponentLogic = {
   ...createUnsupportedSensorLogic({
-    sensorKind: "imu",
+    sensorKind: "gps",
     unsupportedReason:
       "GPS/magnetometer mast elevation, EMI clearance diagnostics, and electrical wiring are modeled; live satellite lock and heading-drift simulation are not yet modeled.",
   }),

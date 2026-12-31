@@ -7,7 +7,9 @@ export type SupportedSensorKind =
   | "tof-distance"
   | "accelerometer"
   | "gyroscope"
-  | "temperature";
+  | "temperature"
+  | "barometer"
+  | "gps";
 
 export type SensorAvailabilityStatus =
   | "ready"
