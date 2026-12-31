@@ -477,7 +477,9 @@ export function isAxialBrushlessMotorPart(part: RobotPart | null | undefined): b
   if (!part || part.type !== "Motor") return false;
   return (
     part.motorCatalogueId === "brushless-2212-outrunner" ||
+    part.motorCatalogueId === "brushless-2205-2300kv" ||
     part.electricalCatalogueId === "elec-brushless-2212" ||
+    part.electricalCatalogueId === "elec-brushless-2205" ||
     (part.engineeringSpec?.category === "motor" &&
       Boolean(part.engineeringSpec.technology?.startsWith("brushless-dc")) &&
       part.engineeringSpec.mounting?.patternType === "face-mount")

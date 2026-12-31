@@ -489,8 +489,8 @@ describe("Catalogue Migration: Canonical Dimensional & Physical Types", () => {
   });
 
   describe("batteryCatalogue", () => {
-    it("contains all 5 batteries with canonical BoxGeometry and electrical specs", () => {
-      expect(batteryCatalogue).toHaveLength(5);
+    it("contains all 7 batteries with canonical BoxGeometry and electrical specs", () => {
+      expect(batteryCatalogue).toHaveLength(7);
 
       for (const battery of batteryCatalogue) {
         expect(battery.geometry.shape).toBe("box");

@@ -38,7 +38,7 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
   it("filters modules by name, ID, legacyIds, voltage, protocol, and Library origin", () => {
     const groups = getHardwareCategoryGroups();
     const allModules = groups.flatMap((g) => g.items);
-    expect(allModules).toHaveLength(72);
+    expect(allModules).toHaveLength(79);
 
     const tof = hardwareRegistry.get("elec-vl53l0x-tof")!;
     const l298n = hardwareRegistry.get("elec-l298n-hbridge")!;
@@ -271,8 +271,8 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     );
 
     expect(panelHtml).toContain("Guided Steps");
-    expect(panelHtml).toContain("All Hardware (72)");
-    expect(panelHtml).toContain("POWER &amp; BATTERY CATALOGUE (11)");
+    expect(panelHtml).toContain("All Hardware (79)");
+    expect(panelHtml).toContain("POWER &amp; BATTERY CATALOGUE (14)");
     expect(panelHtml).toContain("DC-DC Buck Converter (5V 3A)");
     expect(panelHtml).toContain("4×AA NiMH Battery Pack (4.8V)");
   });
@@ -469,10 +469,10 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
     );
 
     expect(panelHtml).toContain('aria-label="Motors step sections"');
-    expect(panelHtml).toContain("All (15)");
-    expect(panelHtml).toContain("Motors (8)");
+    expect(panelHtml).toContain("All (16)");
+    expect(panelHtml).toContain("Motors (9)");
     expect(panelHtml).toContain("Motor Drivers (7)");
-    expect(panelHtml).toContain("MOTORS &amp; ACTUATORS (8)");
+    expect(panelHtml).toContain("MOTORS &amp; ACTUATORS (9)");
     expect(panelHtml).toContain("MOTOR DRIVERS (7)");
     expect(panelHtml).toContain('aria-label="Filter motor driver subcategory"');
     expect(panelHtml).toContain(">H-Bridge<");
@@ -636,8 +636,8 @@ describe("Workshop Catalogue Browser, Filters & Cards", () => {
 
     expect(panelHtml).toContain('aria-label="Controller step sections"');
     expect(panelHtml).toContain("Controllers (");
-    expect(panelHtml).toContain("Connectivity &amp; Adapters (7)");
-    expect(panelHtml).toContain("CONNECTIVITY &amp; ADAPTERS (7)");
+    expect(panelHtml).toContain("Connectivity &amp; Adapters (10)");
+    expect(panelHtml).toContain("CONNECTIVITY &amp; ADAPTERS (10)");
     expect(panelHtml).toContain('aria-label="Filter connectivity subcategory"');
     for (const id of [
       "elec-xt60-adapter",

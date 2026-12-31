@@ -1,0 +1,96 @@
+import type { HardwareComponentSpecs } from "../../../../contracts";
+import { estimatedProv, makeGroundPair } from "../../../../shared/electricalBuilders";
+
+const VTX_PROV = estimatedProv("5.8 GHz SmartAudio FPV VTX reference spec");
+
+export const vtx58ghzSmartSpecs: HardwareComponentSpecs = {
+  id: "vtx-58ghz-smart",
+  legacyIds: ["elec-vtx-58g"],
+  name: "5.8 GHz SmartAudio VTX",
+  description:
+    "Compact 5.8 GHz FPV video transmitter (5–26 V / GND / Video / SmartAudio) with angled whip antenna clear of prop sweeps.",
+  category: "communication-modules",
+  subcategory: "fpv",
+  dimensions: { length: 0.028, height: 0.008, width: 0.028 },
+  massKg: 0.008,
+  color: "#0f766e",
+  geometry: { shape: "box", length: 0.028, height: 0.008, width: 0.028 },
+  connectivityProfile: {
+    connectivityKind: "transceiver",
+    protocol: "5.8 GHz Analog + SmartAudio",
+    logicVoltageV: 3.3,
+    maxVoltageV: 26.0,
+    maxCurrentA: 0.38,
+    frequencyBand: "5.8 GHz",
+    workshopElectrical: {
+      nominalVoltageV: 12.0,
+      minVoltageV: 5.0,
+      maxVoltageV: 26.0,
+      continuousCurrentA: 0.35,
+    },
+  },
+  workshopProfile: {
+    mountCategory: "plate-mount",
+    selectable: true,
+  },
+  electricalCatalogueProfile: {
+    id: "vtx-58ghz-smart",
+    name: "5.8 GHz SmartAudio VTX",
+    category: "connectivity",
+    description: "5.8 GHz SmartAudio VTX with U.FL/SMA whip antenna (5–26 V input).",
+    partType: "Communication Module",
+    dimensions: { length: 0.028, height: 0.008, width: 0.028 },
+    massKg: 0.008,
+    color: "#0f766e",
+    mechanicalMountCategory: "plate-mount",
+    provenance: VTX_PROV,
+    assumptions: ["Never power a VTX without an attached 5.8 GHz antenna."],
+    electricalSpecTemplate: {
+      componentType: "other",
+      model: "5.8GHz SmartAudio VTX",
+      interfaces: [
+        {
+          interfaceId: "vtx-pwr-in",
+          name: "5–26V Power Input",
+          role: "power-input",
+          voltageSpec: { minV: 5.0, nominalV: 12.0, maxV: 26.0 },
+          currentSpec: { nominalA: 0.35, maxContinuousA: 0.5 },
+          pinIds: ["vtx-vin"],
+          groundReferenceInterfaceId: "vtx-gnd",
+          provenance: VTX_PROV,
+        },
+        {
+          interfaceId: "vtx-vid-in",
+          name: "Video In (CVBS)",
+          role: "signal-input",
+          voltageSpec: { minV: 0, nominalV: 1.0, maxV: 2.0 },
+          supportedSignals: ["analog"],
+          pinIds: ["vtx-vid"],
+          groundReferenceInterfaceId: "vtx-gnd",
+          provenance: VTX_PROV,
+        },
+        {
+          interfaceId: "vtx-smartaudio",
+          name: "SmartAudio Telemetry",
+          role: "signal-input",
+          voltageSpec: { minV: 0, nominalV: 3.3, maxV: 5.5, logicLevelV: 3.3 },
+          supportedSignals: ["uart"],
+          pinIds: ["vtx-sa"],
+          groundReferenceInterfaceId: "vtx-gnd",
+          provenance: VTX_PROV,
+        },
+        makeGroundPair("vtx", VTX_PROV).iface,
+      ],
+      pins: [
+        { pinId: "vtx-vin", pinName: "5V-26V", pinType: "power", role: "power-input", direction: "input", supportedVoltage: { minV: 5.0, maxV: 26.0 }, signalTypes: [], isPower: true, provenance: VTX_PROV },
+        { pinId: "vtx-vid", pinName: "VID", pinType: "signal", role: "signal-input", direction: "input", supportedVoltage: { minV: 0, maxV: 2.0 }, signalTypes: ["analog"], provenance: VTX_PROV },
+        { pinId: "vtx-sa", pinName: "SA", pinType: "signal", role: "signal-input", direction: "input", supportedVoltage: { minV: 0, maxV: 5.5, logicLevelV: 3.3 }, signalTypes: ["uart"], provenance: VTX_PROV },
+        makeGroundPair("vtx", VTX_PROV).pin,
+      ],
+      connectors: [],
+      assumptions: ["Angle whip antenna up and rearward clear of propeller sweep."],
+      unknownFields: [],
+      provenance: VTX_PROV,
+    },
+  },
+};

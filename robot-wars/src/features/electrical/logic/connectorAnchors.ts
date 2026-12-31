@@ -121,6 +121,8 @@ export const MODULE_CONNECTOR_ANCHORS: Readonly<Record<string, ModuleAnchorMap>>
   "standard-lipo": LIPO_ANCHORS,
   "compact-lipo": LIPO_ANCHORS,
   "heavy-duty-lipo": LIPO_ANCHORS,
+  "lipo-4s-1500mah-100c": LIPO_ANCHORS,
+  "lipo-6s-1300mah-100c": LIPO_ANCHORS,
 
   "elec-pdb-xt60": {
     "pdb-pwr-in": {
@@ -712,6 +714,46 @@ export const MODULE_CONNECTOR_ANCHORS: Readonly<Record<string, ModuleAnchorMap>>
       pinPitchRatio: 0.22,
       pinCount: 3,
     },
+  },
+
+  "brushless-2205-2300kv": {
+    "bl-motor-drive-input": {
+      plugKind: "bullet-35",
+      exitNormal: [0, 1, 0],
+      resolveLocalPosition: pinPitchPos(
+        [-0.31, 0.62, 0],
+        ["pin-bl-phase-u", "pin-bl-phase-v", "pin-bl-phase-w"],
+        "z",
+        0.22
+      ),
+      pinPitchAxis: "z",
+      pinPitchRatio: 0.22,
+      pinCount: 3,
+    },
+  },
+
+  "fpv-camera-micro": {
+    "fpv-cam-pwr-in": { plugKind: "jst-sh", exitNormal: [-1, 0, 0], resolveLocalPosition: staticPos(-0.48, -0.22, -0.2) },
+    "fpv-cam-gnd": { plugKind: "jst-sh", exitNormal: [-1, 0, 0], resolveLocalPosition: staticPos(-0.48, -0.22, 0) },
+    "fpv-cam-vid-out": { plugKind: "jst-sh", exitNormal: [-1, 0, 0], resolveLocalPosition: staticPos(-0.48, -0.22, 0.2) },
+  },
+
+  "vtx-58ghz-smart": {
+    "vtx-pwr-in": { plugKind: "solder-pad", exitNormal: [1, 0, 0], resolveLocalPosition: staticPos(0.45, 0.2, -0.3) },
+    "vtx-gnd": { plugKind: "solder-pad", exitNormal: [1, 0, 0], resolveLocalPosition: staticPos(0.45, 0.2, -0.1) },
+    "vtx-vid-in": { plugKind: "solder-pad", exitNormal: [1, 0, 0], resolveLocalPosition: staticPos(0.45, 0.2, 0.1) },
+    "vtx-smartaudio": { plugKind: "solder-pad", exitNormal: [1, 0, 0], resolveLocalPosition: staticPos(0.45, 0.2, 0.3) },
+  },
+
+  "buzzer-piezo-5v": {
+    "buz-pwr-in": { plugKind: "dupont", exitNormal: [0, -1, 0], resolveLocalPosition: staticPos(-0.2, -0.45, 0) },
+    "buz-gnd": { plugKind: "dupont", exitNormal: [0, -1, 0], resolveLocalPosition: staticPos(0.2, -0.45, 0) },
+    "buz-sig-in": { plugKind: "dupont", exitNormal: [0, -1, 0], resolveLocalPosition: staticPos(0, -0.45, 0.2) },
+  },
+
+  "cap-low-esr-1000uf": {
+    "cap-pos": { plugKind: "solder-pad", exitNormal: [-1, 0, 0], resolveLocalPosition: staticPos(-0.62, 0, -0.18) },
+    "cap-gnd": { plugKind: "solder-pad", exitNormal: [-1, 0, 0], resolveLocalPosition: staticPos(-0.62, 0, 0.18) },
   },
 
   "fc-f405-stack": {

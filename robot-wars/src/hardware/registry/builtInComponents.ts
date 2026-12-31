@@ -23,6 +23,7 @@ import { IrLineArrayComponent } from "../components/sensors/optical/ir-line-arra
 import { IrObstacleComponent } from "../components/sensors/optical/ir-obstacle";
 
 // Motors
+import { Brushless22052300kvComponent } from "../components/motors/brushless/brushless-2205-2300kv";
 import { Brushless2212OutrunnerComponent } from "../components/motors/brushless/brushless-2212-outrunner";
 import { DcMotor12vComponent } from "../components/motors/dc-geared/dc-motor-12v";
 import { HighTorqueDcComponent } from "../components/motors/dc-geared/high-torque-dc";
@@ -45,9 +46,12 @@ import { Prop5045CcwComponent } from "../components/wheels/propellers/prop-5045-
 // Batteries & Power
 import { CompactLipoComponent } from "../components/batteries/lipo/compact-lipo";
 import { HeavyDutyLipoComponent } from "../components/batteries/lipo/heavy-duty-lipo";
+import { Lipo4s1500mahComponent } from "../components/batteries/lipo/lipo-4s-1500mah-100c";
+import { Lipo6s1300mahComponent } from "../components/batteries/lipo/lipo-6s-1300mah-100c";
 import { StandardLipoComponent } from "../components/batteries/lipo/standard-lipo";
 import { AaNimhPackComponent } from "../components/batteries/packs/aa-nimh-pack";
 import { Dual18650HolderComponent } from "../components/batteries/packs/dual-18650-holder";
+import { CapLowEsr1000ufComponent } from "../components/batteries/power-distribution/cap-low-esr-1000uf";
 import { InlineFuse20aComponent } from "../components/batteries/power-distribution/inline-fuse-20a";
 import { PdbXt60Component } from "../components/batteries/power-distribution/pdb-xt60";
 import { PowerSwitch30aComponent } from "../components/batteries/power-distribution/power-switch-30a";
@@ -71,6 +75,9 @@ import { TerminalBlockComponent } from "../components/communication-modules/bus/
 import { JumperWiresComponent } from "../components/communication-modules/harnesses/jumper-wires";
 import { Breadboard170Component } from "../components/communication-modules/prototyping/breadboard-170";
 import { Breadboard400Component } from "../components/communication-modules/prototyping/breadboard-400";
+import { FpvCameraMicroComponent } from "../components/communication-modules/fpv/fpv-camera-micro";
+import { Vtx58ghzSmartComponent } from "../components/communication-modules/fpv/vtx-58ghz-smart";
+import { BuzzerPiezo5vComponent } from "../components/communication-modules/indicators/buzzer-piezo-5v";
 import { RcRxElrs24gComponent } from "../components/communication-modules/radio/rc-rx-elrs-24g";
 
 // Structural Components
@@ -94,9 +101,12 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   CompactLipoComponent,
   StandardLipoComponent,
   HeavyDutyLipoComponent,
+  Lipo4s1500mahComponent,
+  Lipo6s1300mahComponent,
   AaNimhPackComponent,
   Dual18650HolderComponent,
   PdbXt60Component,
+  CapLowEsr1000ufComponent,
   Buck5vComponent,
   Boost12vComponent,
   LinearReg7805Component,
@@ -140,6 +150,7 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   HighTorqueDcComponent,
   Rs550GearmotorComponent,
   Brushless2212OutrunnerComponent,
+  Brushless22052300kvComponent,
   HobbyServoComponent,
   DcMotor12vComponent,
   Solenoid12vComponent,
@@ -162,6 +173,9 @@ export const builtInHardwareComponents: readonly HardwareComponentModule[] = [
   Breadboard170Component,
   Breadboard400Component,
   RcRxElrs24gComponent,
+  FpvCameraMicroComponent,
+  Vtx58ghzSmartComponent,
+  BuzzerPiezo5vComponent,
 
   // Structural Components & Chassis Foundations
   CompactSquareComponent,

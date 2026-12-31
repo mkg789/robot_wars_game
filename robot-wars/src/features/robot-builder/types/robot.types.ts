@@ -466,7 +466,7 @@ export type PowerModuleDefinition = {
   name: string;
   description: string;
   subcategory: string;
-  powerRole: "pdb" | "buck" | "boost" | "linear" | "switch" | "fuse";
+  powerRole: "pdb" | "buck" | "boost" | "linear" | "switch" | "fuse" | "capacitor";
   inputVoltageRangeV?: { minV: number; maxV: number };
   outputVoltageRangeV?: { minV: number; maxV: number };
   continuousCurrentA?: number;

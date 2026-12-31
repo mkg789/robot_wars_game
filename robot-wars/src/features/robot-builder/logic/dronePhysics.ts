@@ -51,6 +51,7 @@ export type DroneDiagnosticCode =
   | "drone-current-headroom-exceeded"
   | "drone-voltage-kv-mismatch"
   | "drone-multi-bec-contention"
+  | "drone-missing-capacitor"
   | "drone-emi-proximity"
   | "drone-fc-isolation";
 
@@ -1070,6 +1071,30 @@ export function evaluateMultirotorPhysics(params: {
       });
     }
   }
+
+    // Low-ESR capacitor advisory on 4S/6S builds without cap-low-esr-1000uf
+    if (batteryPart && batteryCellsS !== null && batteryCellsS >= 4) {
+      const hasCap = parts.some(
+        (p) =>
+          hardwareRegistry.resolveForPart(p)?.id === "cap-low-esr-1000uf" ||
+          p.electricalCatalogueId === "cap-low-esr-1000uf" ||
+          p.electricalCatalogueId === "elec-cap-1000uf"
+      );
+      if (!hasCap) {
+        diagnostics.push({
+          id: `drone-missing-cap-${batteryPart.id}`,
+          code: "drone-missing-capacitor",
+          severity: "warning",
+          subsystem: "compatibility",
+          partId: batteryPart.id,
+          title: `Add a low-ESR capacitor for ${batteryCellsS}S LiPo`,
+          message: `${batteryPart.name} (${batteryCellsS}S) is installed without a 35 V 1000 µF low-ESR smoothing capacitor across the XT60/ESC pads.`,
+          reason: "Active braking and switching spikes on 4S–6S packs can exceed ESC/FC voltage ratings and inject gyro noise without bulk capacitance.",
+          conditionEvaluated: "Checked for cap-low-esr-1000uf when battery cellCountS >= 4.",
+          correctiveAction: "Mount cap-low-esr-1000uf directly across the main battery XT60/ESC pads with short leads.",
+        });
+      }
+    }
 
   // ESC & FC voltage check
   if (batteryPart) {

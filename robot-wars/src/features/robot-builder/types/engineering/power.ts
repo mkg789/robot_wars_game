@@ -66,7 +66,8 @@ export type PowerModuleRole =
   | "boost"
   | "linear"
   | "switch"
-  | "fuse";
+  | "fuse"
+  | "capacitor";
 
 export type PowerModuleElectricalSpecs = {
   readonly inputVoltageRangeV?: {

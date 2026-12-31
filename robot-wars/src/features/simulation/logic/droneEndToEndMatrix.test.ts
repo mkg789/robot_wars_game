@@ -188,8 +188,13 @@ describe("Phase 6: Starter Drone Presets, UI Exposure & End-to-End Fault-Injecti
     expect(f450Profile.vibrationEmi.gpsClearanceMm).toBeGreaterThanOrEqual(60);
     expect(f450Profile.diagnostics.some((d) => d.code === "drone-emi-proximity")).toBe(false);
 
-    // Preset 2 (250 mm 5-Inch Agile) explicitly documents its placeholder ~2300 KV note
-    expect(STARTER_DRONE_PRESETS[1].note).toContain("placeholder");
+    // Preset 2 (250 mm 5-Inch Agile) now uses dedicated brushless-2205-2300kv (no placeholder note)
+    expect(STARTER_DRONE_PRESETS[1].note).toBeUndefined();
+    expect(
+      presets[1].parts
+        .filter((p) => p.type === "Motor")
+        .every((m) => m.motorCatalogueId === "brushless-2205-2300kv")
+    ).toBe(true);
   });
 
   it("exposes starter drone presets in FoundationStagePanel with Multirotor/Rover badges and cleans stale Phase 3 strings", () => {

@@ -201,7 +201,7 @@ export interface MotorDriverSpecsProfile {
 }
 
 export interface PowerModuleSpecsProfile {
-  readonly powerRole: "pdb" | "buck" | "boost" | "linear" | "switch" | "fuse";
+  readonly powerRole: "pdb" | "buck" | "boost" | "linear" | "switch" | "fuse" | "capacitor";
   readonly inputVoltageRangeV?: { readonly minV: number; readonly maxV: number };
   readonly outputVoltageRangeV?: { readonly minV: number; readonly maxV: number };
   readonly continuousCurrentA?: number;

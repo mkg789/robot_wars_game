@@ -1,0 +1,91 @@
+import type { HardwareComponentSpecs } from "../../../../contracts";
+import { datasheetProv, makeBatteryItem } from "../../../../shared/electricalBuilders";
+
+const electricalCatalogueItem = makeBatteryItem({
+  id: "elec-lipo-6s-1300",
+  name: "6S 1300mAh 100C LiPo (6S ONLY)",
+  description:
+    "6-cell 22.2 V nominal (18.0–25.2 V) 1300 mAh 100C burst high-voltage FPV LiPo. 6S-ONLY — do not connect to 3S/4S motors or ESCs.",
+  nomV: 22.2,
+  minV: 18.0,
+  maxV: 25.2,
+  capacityMah: 1300,
+  contDischargeA: 65.0,
+  peakDischargeA: 130.0,
+  chemistry: "lipo",
+  cellCountS: 6,
+  connectorType: "xt60",
+  dims: { length: 0.076, height: 0.036, width: 0.037 },
+  massKg: 0.21,
+  color: "#dc2626",
+  prov: datasheetProv("6S 1300mAh 100C High-Voltage FPV LiPo Reference Spec"),
+  unknownFields: [],
+  assumptions: [
+    "6S-ONLY (25.2 V max): verify motors, ESC, FC, and VTX are explicitly 6S-rated.",
+    "Always install a 35 V low-ESR electrolytic capacitor (cap-low-esr-1000uf) across main XT60 pads.",
+  ],
+});
+
+export const lipo6s1300mahSpecs: HardwareComponentSpecs = {
+  id: "lipo-6s-1300mah-100c",
+  legacyIds: ["elec-lipo-6s-1300"],
+  name: "6S 1300mAh 100C LiPo (6S ONLY)",
+  description:
+    "6-cell 22.2 V nominal (18.0–25.2 V) 1300 mAh 100C high-voltage FPV pack (6S ONLY).",
+  category: "batteries",
+  subcategory: "lipo",
+  dimensions: { length: 0.076, width: 0.037, height: 0.036 },
+  massKg: 0.21,
+  color: "#dc2626",
+  geometry: { shape: "box", length: 0.076, height: 0.036, width: 0.037 },
+  batteryProfile: {
+    chemistry: "LiPo",
+    voltage: 22.2,
+    capacityMah: 1300,
+    cRating: 100,
+    workshopElectrical: { nominalVoltageV: 22.2, capacityMah: 1300 },
+    visualDesign: "drone-6s",
+    visualTypeLabel: "LiPo 6S ONLY",
+  },
+  engineeringSpec: {
+    category: "battery",
+    chemistry: "lipo",
+    cellCountS: 6,
+    parallelCountP: 1,
+    electrical: {
+      nominalVoltageV: 22.2,
+      fullyChargedVoltageV: 25.2,
+      cutoffVoltageV: 18.0,
+      capacityMah: 1300,
+      continuousDischargeC: 50,
+      burstDischargeC: 100,
+      internalResistanceOhm: 0.016,
+      provenance: {
+        method: "datasheet",
+        verified: true,
+        source: "6S 1300mAh 100C High-Voltage FPV LiPo Reference Spec",
+      },
+    },
+    connector: { type: "xt60", ratedCurrentA: 60 },
+    generalProvenance: {
+      method: "datasheet",
+      verified: true,
+      source: "6S 1300mAh 100C High-Voltage FPV LiPo Reference Spec",
+    },
+  },
+  electricalCatalogueProfile: {
+    id: electricalCatalogueItem.id,
+    name: electricalCatalogueItem.name,
+    category: electricalCatalogueItem.category,
+    description: electricalCatalogueItem.description,
+    partType: electricalCatalogueItem.partType,
+    dimensions: electricalCatalogueItem.dimensions,
+    massKg: electricalCatalogueItem.massKg,
+    color: electricalCatalogueItem.color,
+    mechanicalMountCategory: electricalCatalogueItem.mechanicalMountCategory,
+    datasheetUrl: electricalCatalogueItem.datasheetUrl,
+    provenance: electricalCatalogueItem.provenance,
+    assumptions: electricalCatalogueItem.assumptions,
+    electricalSpecTemplate: electricalCatalogueItem.electricalSpecTemplate,
+  },
+};

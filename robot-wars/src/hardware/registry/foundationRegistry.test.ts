@@ -77,8 +77,8 @@ describe("foundationRegistry", () => {
     expect(PROCEDURAL_ARCHITECTURES).toEqual(getProceduralArchitectureSpecs());
   });
 
-  it("keeps builtInHardwareComponents strictly at 72 add-on modules with no foundation module objects registered", () => {
-    expect(builtInHardwareComponents).toHaveLength(72);
+  it("keeps builtInHardwareComponents strictly at 79 add-on modules with no foundation module objects registered", () => {
+    expect(builtInHardwareComponents).toHaveLength(79);
     const builtInSet = new Set<unknown>(builtInHardwareComponents);
     for (const mod of listFoundationModules()) {
       expect(builtInSet.has(mod)).toBe(false);

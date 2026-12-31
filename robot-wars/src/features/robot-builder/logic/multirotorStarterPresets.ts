@@ -84,9 +84,7 @@ export const STARTER_DRONE_PRESETS: readonly StarterDronePresetDescriptor[] = [
     batterySummary: "3S 2200mAh 70C",
     specLine: "250 mm · 5×4.5\" · 3S 2200mAh",
     description:
-      "Compact freestyle/sport Quad-X with 5045 tri-blade clearances, 4-in-1 35A ESC, soft-mounted F405 FC, and ELRS RX.",
-    note:
-      "Uses brushless-2212-outrunner as the physical mounting shell with an explicitly labeled estimated ~2300 KV / 32 g placeholder spec until a dedicated 2205/2306 high-KV motor is added to the catalogue.",
+      "Compact freestyle/sport Quad-X with 2205 2300KV FPV motors, 5045 tri-blade clearances, 4-in-1 35A ESC, soft-mounted F405 FC, and ELRS RX.",
   },
   {
     id: "diy-esp32-mpu6050",
@@ -198,57 +196,35 @@ function buildMatchedRotors(params: {
           ? "prop-5045-cw"
           : "prop-5045-ccw";
 
-    const motorPart: RobotPart = {
-      id: motorId,
-      name: agilePlaceholder
-        ? `2212 Shell / ~2300KV Placeholder (${slot.id.toUpperCase()})`
-        : `2212 Outrunner (${slot.id.toUpperCase()})`,
-      type: "Motor",
-      motorCatalogueId: "brushless-2212-outrunner",
-      position: [slot.tipX, motorCenterY, slot.tipZ],
-      // Local +X points up (+Y world); local +Y points straight inward along the diagonal arm toward the ESC.
-      rotation: [0, slot.armRotationY, Math.PI / 2],
-      size: [0.03, 0.028, 0.028],
-      color: agilePlaceholder ? "#ea580c" : "#d97706",
-      mass: agilePlaceholder ? 0.032 : 0.055,
-      massKg: agilePlaceholder ? 0.032 : 0.055,
-      parentAttachmentId: "foundation-chassis",
-      ...(agilePlaceholder
-        ? {
-            engineeringSpec: {
-              category: "motor" as const,
-              technology: "brushless-dc-sensorless" as const,
-              isDrivetrainMotor: false,
-              electrical: {
-                nominalVoltageV: 11.1,
-                minVoltageV: 7.4,
-                maxVoltageV: 16.8,
-                noLoadCurrentA: 1.0,
-                ratedCurrentA: 14,
-                stallCurrentA: 22,
-                provenance: {
-                  method: "estimated" as const,
-                  basis:
-                    "Approximate 2300 KV / 2205–2306 FPV placeholder on brushless-2212-outrunner shell until a dedicated high-KV motor is added.",
-                },
-              },
-              mechanical: {
-                // 11.1 V * 2300 KV = 25,530 RPM estimated no-load
-                noLoadSpeedRpm: 25530,
-                provenance: {
-                  method: "estimated" as const,
-                  basis: "Estimated ~2300 KV placeholder at 3S (11.1 V) nominal.",
-                },
-              },
-              generalProvenance: {
-                method: "estimated" as const,
-                basis:
-                  "Approximate 2300 KV FPV placeholder on brushless-2212-outrunner shell (unverified until dedicated 2205/2306 catalogue entry exists).",
-              },
-            },
-          }
-        : {}),
-    };
+    const motorPart: RobotPart = agilePlaceholder
+      ? {
+          id: motorId,
+          name: `2205 2300KV FPV (${slot.id.toUpperCase()})`,
+          type: "Motor",
+          motorCatalogueId: "brushless-2205-2300kv",
+          position: [slot.tipX, motorCenterY, slot.tipZ],
+          // Local +X points up (+Y world); local +Y points straight inward along the diagonal arm toward the ESC.
+          rotation: [0, slot.armRotationY, Math.PI / 2],
+          size: [0.025, 0.0275, 0.0275],
+          color: "#2563eb",
+          mass: 0.03,
+          massKg: 0.03,
+          parentAttachmentId: "foundation-chassis",
+        }
+      : {
+          id: motorId,
+          name: `2212 Outrunner (${slot.id.toUpperCase()})`,
+          type: "Motor",
+          motorCatalogueId: "brushless-2212-outrunner",
+          position: [slot.tipX, motorCenterY, slot.tipZ],
+          // Local +X points up (+Y world); local +Y points straight inward along the diagonal arm toward the ESC.
+          rotation: [0, slot.armRotationY, Math.PI / 2],
+          size: [0.03, 0.028, 0.028],
+          color: "#d97706",
+          mass: 0.055,
+          massKg: 0.055,
+          parentAttachmentId: "foundation-chassis",
+        };
 
     parts.push(motorPart);
     parts.push({
@@ -464,8 +440,9 @@ export function build250mmAgileQuadPreset(): StarterDronePresetAssembly {
 
   const rotors = buildMatchedRotors({
     slots,
-    motorCenterY,
-    propCenterY,
+    // 2205 body length is 0.025 m (0.005 m shorter than 2212), so center shifts -0.0025 m and prop shifts -0.005 m.
+    motorCenterY: motorCenterY - 0.0025,
+    propCenterY: propCenterY - 0.005,
     propVariant: "5045",
     agilePlaceholder: true,
   });

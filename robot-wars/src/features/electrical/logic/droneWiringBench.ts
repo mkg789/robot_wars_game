@@ -54,6 +54,7 @@ function isBrushlessMotorPart(part: RobotPart): boolean {
   const mod = hardwareRegistry.resolveForPart(part);
   return (
     mod?.id === "brushless-2212-outrunner" ||
+    mod?.id === "brushless-2205-2300kv" ||
     mod?.subcategory === "brushless" ||
     mod?.specs.motorProfile?.kvRpmPerV !== undefined
   );

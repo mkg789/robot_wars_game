@@ -149,6 +149,17 @@ export const DRONE_ADVICE_BY_CODE: Readonly<Record<string, DroneAdviceMetadata>>
     ],
     relatedHardwareIds: ["elec-esc-brushless-30a", "fc-f405-stack", "esc-4in1-35a"],
   },
+  "drone-missing-capacitor": {
+    category: "Multirotor Power Chain",
+    consequence:
+      "High-voltage 4S–6S LiPo voltage spikes from active ESC braking can blow MOSFETs, VTX regulators, or FC electronics.",
+    realFlightSymptom:
+      "Horizontal video snow/bars under throttle punches, random FC resets, or fried VTX/ESC on hard stops.",
+    mitigationSteps: [
+      "Solder a 35 V 1000 µF low-ESR electrolytic capacitor (cap-low-esr-1000uf) directly across the main battery XT60/ESC pads.",
+    ],
+    relatedHardwareIds: ["cap-low-esr-1000uf", "lipo-4s-1500mah-100c", "lipo-6s-1300mah-100c"],
+  },
   "drone-emi-proximity": {
     category: "Multirotor Vibration & EMI",
     consequence:

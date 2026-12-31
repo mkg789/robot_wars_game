@@ -17,7 +17,13 @@ import { TSlotFrameFoundationModule } from "../components/foundations/rover/t-sl
 /**
  * Dedicated registry for procedural foundation architectures (6 rover + 1 multirotor).
  * Intentionally kept separate from `builtInComponents.ts` / `hardwareRegistry.ts`
- * so the add-on hardware catalogue stays strictly at 72 modules.
+ * so the add-on hardware catalogue stays strictly at 79 modules.
+ *
+ * Note on `"flat-plate"`: the rover foundation ID `"flat-plate"` intentionally
+ * lives in this separate namespace from `structural-components/plates/flat-plate`
+ * to preserve backwards compatibility with saved projects and existing tests
+ * (see `foundationRegistry.test.ts`). Always look up foundations via
+ * `getFoundationModule` and add-on plates via `hardwareRegistry`.
  *
  * Order matches historical `PROCEDURAL_ARCHITECTURES` order:
  * perimeter-frame, t-slot-frame, patterned-frame, flat-plate, sheet-metal-tray, hybrid, quad-x.

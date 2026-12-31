@@ -1,0 +1,88 @@
+import type { HardwareComponentSpecs } from "../../../../contracts";
+import { datasheetProv, makeBatteryItem } from "../../../../shared/electricalBuilders";
+
+const electricalCatalogueItem = makeBatteryItem({
+  id: "elec-lipo-4s-1500",
+  name: "4S 1500mAh 100C Freestyle LiPo",
+  description:
+    "4-cell 14.8 V nominal (12.0–16.8 V) 1500 mAh 100C burst / 50C continuous freestyle LiPo with XT60 plug and JST-XH balance lead.",
+  nomV: 14.8,
+  minV: 12.0,
+  maxV: 16.8,
+  capacityMah: 1500,
+  contDischargeA: 75.0,
+  peakDischargeA: 150.0,
+  chemistry: "lipo",
+  cellCountS: 4,
+  connectorType: "xt60",
+  dims: { length: 0.075, height: 0.035, width: 0.034 },
+  massKg: 0.18,
+  color: "#0ea5e9",
+  prov: datasheetProv("4S 1500mAh 100C FPV Freestyle LiPo Reference Spec"),
+  unknownFields: [],
+  assumptions: ["Pair with a 35 V low-ESR electrolytic capacitor across main XT60 pads."],
+});
+
+export const lipo4s1500mahSpecs: HardwareComponentSpecs = {
+  id: "lipo-4s-1500mah-100c",
+  legacyIds: ["elec-lipo-4s-1500"],
+  name: "4S 1500mAh 100C LiPo",
+  description:
+    "4-cell 14.8 V nominal (12.0–16.8 V) 1500 mAh 100C burst freestyle FPV LiPo battery pack.",
+  category: "batteries",
+  subcategory: "lipo",
+  dimensions: { length: 0.075, width: 0.034, height: 0.035 },
+  massKg: 0.18,
+  color: "#0ea5e9",
+  geometry: { shape: "box", length: 0.075, height: 0.035, width: 0.034 },
+  batteryProfile: {
+    chemistry: "LiPo",
+    voltage: 14.8,
+    capacityMah: 1500,
+    cRating: 100,
+    workshopElectrical: { nominalVoltageV: 14.8, capacityMah: 1500 },
+    visualDesign: "hardcase-3s",
+    visualTypeLabel: "LiPo 4S",
+  },
+  engineeringSpec: {
+    category: "battery",
+    chemistry: "lipo",
+    cellCountS: 4,
+    parallelCountP: 1,
+    electrical: {
+      nominalVoltageV: 14.8,
+      fullyChargedVoltageV: 16.8,
+      cutoffVoltageV: 12.0,
+      capacityMah: 1500,
+      continuousDischargeC: 50,
+      burstDischargeC: 100,
+      internalResistanceOhm: 0.012,
+      provenance: {
+        method: "datasheet",
+        verified: true,
+        source: "4S 1500mAh 100C FPV Freestyle LiPo Reference Spec",
+      },
+    },
+    connector: { type: "xt60", ratedCurrentA: 60 },
+    generalProvenance: {
+      method: "datasheet",
+      verified: true,
+      source: "4S 1500mAh 100C FPV Freestyle LiPo Reference Spec",
+    },
+  },
+  electricalCatalogueProfile: {
+    id: electricalCatalogueItem.id,
+    name: electricalCatalogueItem.name,
+    category: electricalCatalogueItem.category,
+    description: electricalCatalogueItem.description,
+    partType: electricalCatalogueItem.partType,
+    dimensions: electricalCatalogueItem.dimensions,
+    massKg: electricalCatalogueItem.massKg,
+    color: electricalCatalogueItem.color,
+    mechanicalMountCategory: electricalCatalogueItem.mechanicalMountCategory,
+    datasheetUrl: electricalCatalogueItem.datasheetUrl,
+    provenance: electricalCatalogueItem.provenance,
+    assumptions: electricalCatalogueItem.assumptions,
+    electricalSpecTemplate: electricalCatalogueItem.electricalSpecTemplate,
+  },
+};
