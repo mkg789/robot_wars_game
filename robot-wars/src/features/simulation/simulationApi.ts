@@ -49,6 +49,7 @@ export {
   createMultirotorControllerState,
   DEFAULT_MULTIROTOR_DT_S,
   estimateHoverThrottleCommand,
+  evaluateManeuverSetpoints,
   mixQuadXCommands,
   MULTIROTOR_GRAVITY_MPS2,
   MULTIROTOR_PID_PRESETS,
@@ -57,6 +58,14 @@ export {
   rotateBodyToWorld,
   stepMultirotorSimulation,
 } from "./logic/multirotorSim";
+export {
+  buildReplayTrailPositions,
+  computeEffectiveMotorSpinSign,
+  interpolateMultirotorSample,
+  isMotorSlotUnwired,
+  wrapAngleDeltaDeg,
+} from "./logic/multirotorReplay";
+export type { MultirotorReplayPose } from "./logic/multirotorReplay";
 export {
   MULTIROTOR_FAULT_PRESETS,
   runMultirotorHoverTest,
@@ -70,11 +79,13 @@ export type {
   MultirotorFlightFailureCode,
   MultirotorFlightOutcome,
   MultirotorHoverTestSummary,
+  MultirotorManeuverId,
   MultirotorMotorId,
   MultirotorMotorPlantSpec,
   MultirotorPidConfig,
   MultirotorPidPresetId,
   MultirotorPlantConfig,
+  MultirotorSensorSuiteFlags,
   MultirotorSimState,
   MultirotorSpinDirection,
   MultirotorStepResult,

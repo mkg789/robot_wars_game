@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ElectricalConnection } from "../../features/electrical/types/electrical.types";
+import { computeAssemblyActionFingerprint } from "../../features/engineering-actions/domain/stateFingerprint";
 import { isMultirotorFoundation } from "../../features/robot-builder/logic/multirotorFrame";
 import type {
   FoundationConfig,
@@ -11,6 +12,7 @@ import {
   runMultirotorHoverTest,
   type MultirotorFaultPresetId,
   type MultirotorHoverTestSummary,
+  type MultirotorManeuverId,
   type MultirotorPidPresetId,
 } from "../../features/simulation/simulationApi";
 
@@ -20,6 +22,7 @@ export interface MultirotorFlightTestPanelProps {
   readonly connections?: readonly RobotConnection[];
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly latestFlightTest: MultirotorHoverTestSummary | null;
+  readonly playbackTimeS?: number | null;
   readonly onFlightTestComplete: (result: MultirotorHoverTestSummary) => void;
   readonly onExplainCrashAndFix?: (result: MultirotorHoverTestSummary) => void;
 }
@@ -58,6 +61,7 @@ export function MultirotorFlightTestPanel({
   connections = [],
   electricalConnections = [],
   latestFlightTest,
+  playbackTimeS = null,
   onFlightTestComplete,
   onExplainCrashAndFix,
 }: MultirotorFlightTestPanelProps) {
@@ -65,6 +69,24 @@ export function MultirotorFlightTestPanel({
   const [durationS, setDurationS] = useState(4);
   const [pidPreset, setPidPreset] = useState<MultirotorPidPresetId>("default");
   const [faultPreset, setFaultPreset] = useState<MultirotorFaultPresetId>("none");
+  const [maneuver, setManeuver] = useState<MultirotorManeuverId>("hover");
+  const [windXMps, setWindXMps] = useState(0);
+  const [windZMps, setWindZMps] = useState(0);
+  const [gustStrengthMps, setGustStrengthMps] = useState(0);
+  const [initialSocPct, setInitialSocPct] = useState(100);
+
+  const currentBuildFingerprint = useMemo(
+    () =>
+      computeAssemblyActionFingerprint({
+        parts,
+        connections,
+        electricalConnections,
+        foundation,
+        drivetrain: null,
+        visualProgram: null,
+      }),
+    [parts, connections, electricalConnections, foundation]
+  );
 
   if (!isMultirotorFoundation(foundation)) {
     return null;
@@ -80,13 +102,31 @@ export function MultirotorFlightTestPanel({
       durationS,
       pidPreset,
       faultPreset,
+      maneuver,
+      windVectorMps:
+        Math.abs(windXMps) > 1e-6 || Math.abs(windZMps) > 1e-6
+          ? [windXMps, windZMps]
+          : undefined,
+      gustStrengthMps: gustStrengthMps > 0 ? gustStrengthMps : undefined,
+      initialSocPct: initialSocPct < 100 ? initialSocPct : undefined,
     });
     if (result) {
-      onFlightTestComplete(result);
+      onFlightTestComplete({
+        ...result,
+        buildFingerprint: currentBuildFingerprint,
+      });
     }
   };
 
   const result = latestFlightTest;
+  const isOutdated = Boolean(
+    result?.buildFingerprint &&
+      result.buildFingerprint !== currentBuildFingerprint
+  );
+  const maxSampleT =
+    result && result.samples.length > 0
+      ? result.samples[result.samples.length - 1].tS
+      : 1;
   const sparkWidth = 220;
   const sparkHeight = 52;
   const altValues = result ? result.samples.map((s) => s.yM) : [];
@@ -216,6 +256,125 @@ export function MultirotorFlightTestPanel({
         </label>
       </div>
 
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ opacity: 0.8, fontSize: 10 }}>Maneuver</span>
+          <select
+            aria-label="Flight test maneuver"
+            value={maneuver}
+            onChange={(e) => setManeuver(e.target.value as MultirotorManeuverId)}
+            style={{
+              background: "rgba(15, 23, 42, 0.85)",
+              color: "#e2e8f0",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              borderRadius: 4,
+              padding: "3px 6px",
+              fontSize: 11,
+            }}
+          >
+            <option value="hover">Hover Hold</option>
+            <option value="step-pitch-fwd">Step Pitch Forward</option>
+            <option value="step-roll-right">Step Roll Right</option>
+            <option value="yaw-90">Yaw +90° Step</option>
+          </select>
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ opacity: 0.8, fontSize: 10 }}>Initial SoC (%)</span>
+          <input
+            type="number"
+            aria-label="Initial battery state of charge"
+            min={10}
+            max={100}
+            step={5}
+            value={initialSocPct}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setInitialSocPct(Math.max(10, Math.min(100, v)));
+            }}
+            style={{
+              background: "rgba(15, 23, 42, 0.85)",
+              color: "#e2e8f0",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              borderRadius: 4,
+              padding: "3px 6px",
+              fontSize: 11,
+            }}
+          />
+        </label>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ opacity: 0.8, fontSize: 10 }}>Wind X (m/s)</span>
+          <input
+            type="number"
+            aria-label="Wind X m/s"
+            min={-12}
+            max={12}
+            step={0.5}
+            value={windXMps}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setWindXMps(v);
+            }}
+            style={{
+              background: "rgba(15, 23, 42, 0.85)",
+              color: "#e2e8f0",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              borderRadius: 4,
+              padding: "3px 5px",
+              fontSize: 11,
+            }}
+          />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ opacity: 0.8, fontSize: 10 }}>Wind Z (m/s)</span>
+          <input
+            type="number"
+            aria-label="Wind Z m/s"
+            min={-12}
+            max={12}
+            step={0.5}
+            value={windZMps}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setWindZMps(v);
+            }}
+            style={{
+              background: "rgba(15, 23, 42, 0.85)",
+              color: "#e2e8f0",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              borderRadius: 4,
+              padding: "3px 5px",
+              fontSize: 11,
+            }}
+          />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ opacity: 0.8, fontSize: 10 }}>Gust (m/s)</span>
+          <input
+            type="number"
+            aria-label="Wind gust strength m/s"
+            min={0}
+            max={8}
+            step={0.5}
+            value={gustStrengthMps}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setGustStrengthMps(Math.max(0, v));
+            }}
+            style={{
+              background: "rgba(15, 23, 42, 0.85)",
+              color: "#e2e8f0",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              borderRadius: 4,
+              padding: "3px 5px",
+              fontSize: 11,
+            }}
+          />
+        </label>
+      </div>
+
       <button
         type="button"
         className="primary-button"
@@ -234,6 +393,24 @@ export function MultirotorFlightTestPanel({
             data-outcome={result.outcome}
             style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 2 }}
           >
+            {isOutdated && (
+              <div
+                role="status"
+                data-testid="flight-test-stale-badge"
+                style={{
+                  fontSize: 10,
+                  fontWeight: 600,
+                  padding: "3px 6px",
+                  borderRadius: 4,
+                  background: "rgba(245, 158, 11, 0.16)",
+                  color: "#fcd34d",
+                  border: "1px solid rgba(245, 158, 11, 0.45)",
+                }}
+              >
+                Outdated — build changed since this test; re-run hover test
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span
                 style={{
@@ -300,11 +477,39 @@ export function MultirotorFlightTestPanel({
                   rollAbsMax
                 )}
               />
+              {playbackTimeS !== null && maxSampleT > 0 && (
+                <line
+                  x1={Math.max(0, Math.min(sparkWidth, (playbackTimeS / maxSampleT) * sparkWidth))}
+                  y1={0}
+                  x2={Math.max(0, Math.min(sparkWidth, (playbackTimeS / maxSampleT) * sparkWidth))}
+                  y2={sparkHeight}
+                  stroke="#e2e8f0"
+                  strokeWidth={1.2}
+                />
+              )}
             </svg>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, opacity: 0.7 }}>
               <span style={{ color: "#38bdf8" }}>— Altitude (m)</span>
               <span style={{ color: "#f59e0b" }}>— Roll (°)</span>
             </div>
+
+            {result.sensorNotes && result.sensorNotes.length > 0 && (
+              <div
+                style={{
+                  fontSize: 10,
+                  color: "#cbd5e1",
+                  opacity: 0.85,
+                  lineHeight: 1.35,
+                  padding: "3px 5px",
+                  borderRadius: 4,
+                  background: "rgba(30, 41, 59, 0.45)",
+                }}
+              >
+                {result.sensorNotes.map((n) => (
+                  <div key={n}>• {n}</div>
+                ))}
+              </div>
+            )}
 
             {result.failures.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>

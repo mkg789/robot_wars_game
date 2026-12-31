@@ -20,6 +20,7 @@ import type {
   MultirotorFlightFailureCode,
   MultirotorFlightOutcome,
   MultirotorHoverTestSummary,
+  MultirotorManeuverId,
   MultirotorPidConfig,
   MultirotorPidPresetId,
   MultirotorTelemetrySample,
@@ -29,6 +30,7 @@ import {
   createInitialMultirotorState,
   createMultirotorControllerState,
   DEFAULT_MULTIROTOR_DT_S,
+  evaluateManeuverSetpoints,
   MULTIROTOR_PID_PRESETS,
   stepMultirotorSimulation,
 } from "./multirotorSim";
@@ -91,6 +93,10 @@ export interface RunMultirotorHoverTestInput {
   readonly pidConfig?: MultirotorPidConfig;
   readonly faultPreset?: MultirotorFaultPresetId;
   readonly faults?: MultirotorFaultInjectionConfig;
+  readonly maneuver?: MultirotorManeuverId;
+  readonly windVectorMps?: readonly [number, number];
+  readonly gustStrengthMps?: number;
+  readonly initialSocPct?: number;
   readonly seed?: number;
 }
 
@@ -146,12 +152,16 @@ export function runMultirotorHoverTest(
     input.faults
   );
 
+  const maneuver: MultirotorManeuverId = input.maneuver ?? "hover";
   const plant = buildMultirotorPlantConfig({
     foundation: input.foundation,
     parts: input.parts,
     connections: input.connections,
     electricalConnections: input.electricalConnections,
     faults,
+    windVectorMps: input.windVectorMps,
+    gustStrengthMps: input.gustStrengthMps,
+    initialSocPct: input.initialSocPct,
     seed: input.seed,
   });
   if (!plant) return null;
@@ -205,15 +215,16 @@ export function runMultirotorHoverTest(
 
   for (let step = 0; step <= totalSteps; step += 1) {
     if (step > 0) {
+      const sp = evaluateManeuverSetpoints(maneuver, state.timeS);
       const res = stepMultirotorSimulation({
         plant,
         state,
         ctrlState,
         pidConfig,
         targetAltitudeM,
-        targetRollRad: 0,
-        targetPitchRad: 0,
-        targetYawRad: 0,
+        targetRollRad: sp.targetRollRad,
+        targetPitchRad: sp.targetPitchRad,
+        targetYawRad: sp.targetYawRad,
         dtS,
       });
 
@@ -515,6 +526,26 @@ export function runMultirotorHoverTest(
 
   const failureCodes: MultirotorFlightFailureCode[] = failures.map((f) => f.code);
 
+  const sensorNotes: string[] = [];
+  if (plant.sensors?.hasDownwardUltrasonic) {
+    sensorNotes.push("Ultrasonic rangefinder active below 2 m for crisp low-altitude hold.");
+  } else if (plant.sensors?.hasBarometer) {
+    sensorNotes.push("BMP280 barometer active (lag + mild noise in outer altitude loop).");
+  }
+  if (plant.sensors?.hasExternalMpu6050) {
+    sensorNotes.push("External MPU-6050 gyro bias/drift modeled.");
+  }
+  const hasActiveWind = Boolean(
+    plant.windVectorMps &&
+      (Math.abs(plant.windVectorMps[0]) > 0.2 ||
+        Math.abs(plant.windVectorMps[1]) > 0.2)
+  );
+  if (hasActiveWind && !plant.sensors?.hasGpsMast) {
+    sensorNotes.push(
+      "No GPS mast installed: drone is vulnerable to horizontal position drift under crosswind."
+    );
+  }
+
   return {
     outcome,
     targetAltitudeM,
@@ -554,5 +585,10 @@ export function runMultirotorHoverTest(
     becContentionDetected: plant.becContentionDetected,
     unwiredMotorIds: plant.unwiredMotorIds,
     reversedPhaseMotorIds: plant.reversedPhaseMotorIds,
+    ...(maneuver !== "hover" ? { maneuver } : {}),
+    ...(plant.windVectorMps ? { windVectorMps: plant.windVectorMps } : {}),
+    ...(plant.gustStrengthMps ? { gustStrengthMps: plant.gustStrengthMps } : {}),
+    ...(plant.initialSocPct !== undefined ? { initialSocPct: plant.initialSocPct } : {}),
+    ...(sensorNotes.length > 0 ? { sensorNotes } : {}),
   };
 }

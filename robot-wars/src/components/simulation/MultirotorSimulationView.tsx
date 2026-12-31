@@ -1,9 +1,14 @@
 import { useMemo, useState } from "react";
 import { MultirotorFlightTestPanel } from "../workshop/MultirotorFlightTestPanel";
 import {
+  MultirotorReplayViewport,
+  type ReplaySpeed,
+} from "./MultirotorReplayViewport";
+import {
   buildAutoWireQuadXPlan,
   evaluateDroneWiringSummary,
 } from "../../features/electrical/logic/droneWiringBench";
+import { computeAssemblyActionFingerprint } from "../../features/engineering-actions/domain/stateFingerprint";
 import {
   evaluateMultirotorLaunchReadiness,
   type MultirotorSlotStatus,
@@ -58,12 +63,34 @@ export function MultirotorSimulationView({
   );
   const [internalFlightTest, setInternalFlightTest] =
     useState<MultirotorHoverTestSummary | null>(null);
+  const [playbackTimeS, setPlaybackTimeS] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<ReplaySpeed>(1);
+
+  const currentBuildFingerprint = useMemo(
+    () =>
+      computeAssemblyActionFingerprint({
+        parts,
+        connections,
+        electricalConnections,
+        foundation,
+        drivetrain: null,
+        visualProgram: null,
+      }),
+    [parts, connections, electricalConnections, foundation]
+  );
 
   const activeFlightTest =
     externalFlightTest !== undefined ? externalFlightTest : internalFlightTest;
   const handleFlightTestComplete = (result: MultirotorHoverTestSummary) => {
-    setInternalFlightTest(result);
-    externalOnFlightTestComplete?.(result);
+    const stamped: MultirotorHoverTestSummary = {
+      ...result,
+      buildFingerprint: result.buildFingerprint ?? currentBuildFingerprint,
+    };
+    setInternalFlightTest(stamped);
+    setPlaybackTimeS(0);
+    setIsPlaying(stamped.samples.length > 1);
+    externalOnFlightTestComplete?.(stamped);
   };
 
   const readiness = useMemo(
@@ -279,6 +306,39 @@ export function MultirotorSimulationView({
             >
               {readiness.statusLabel}
             </div>
+
+            {activeFlightTest &&
+              foundation &&
+              activeFlightTest.samples.length > 0 && (
+                <MultirotorReplayViewport
+                  foundation={foundation}
+                  parts={parts}
+                  electricalConnections={electricalConnections}
+                  flightTest={activeFlightTest}
+                  playbackTimeS={playbackTimeS}
+                  isPlaying={isPlaying}
+                  playbackSpeed={playbackSpeed}
+                  onTimeChange={(t) => {
+                    setPlaybackTimeS(t);
+                    const lastT =
+                      activeFlightTest.samples[activeFlightTest.samples.length - 1].tS;
+                    if (t >= lastT) setIsPlaying(false);
+                  }}
+                  onTogglePlay={() => {
+                    const lastT =
+                      activeFlightTest.samples[activeFlightTest.samples.length - 1].tS;
+                    if (!isPlaying && playbackTimeS >= lastT - 1e-4) {
+                      setPlaybackTimeS(0);
+                    }
+                    setIsPlaying((prev) => !prev);
+                  }}
+                  onRestart={() => {
+                    setPlaybackTimeS(0);
+                    setIsPlaying(true);
+                  }}
+                  onSpeedChange={setPlaybackSpeed}
+                />
+              )}
 
             {hasWiringAlert && (
               <div
@@ -525,6 +585,7 @@ export function MultirotorSimulationView({
               connections={connections}
               electricalConnections={electricalConnections}
               latestFlightTest={activeFlightTest}
+              playbackTimeS={playbackTimeS}
               onFlightTestComplete={handleFlightTestComplete}
             />
           </section>

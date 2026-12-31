@@ -17,6 +17,18 @@
 
 export type MultirotorMotorId = "m1" | "m2" | "m3" | "m4";
 export type MultirotorSpinDirection = "cw" | "ccw";
+export type MultirotorManeuverId =
+  | "hover"
+  | "step-pitch-fwd"
+  | "step-roll-right"
+  | "yaw-90";
+
+export interface MultirotorSensorSuiteFlags {
+  readonly hasBarometer: boolean;
+  readonly hasDownwardUltrasonic: boolean;
+  readonly hasExternalMpu6050: boolean;
+  readonly hasGpsMast: boolean;
+}
 
 export type Vec3 = readonly [number, number, number];
 export type QuatWxyz = readonly [number, number, number, number];
@@ -135,6 +147,11 @@ export interface MultirotorPlantConfig {
   readonly becContentionDetected?: boolean;
   readonly unwiredMotorIds?: readonly MultirotorMotorId[];
   readonly reversedPhaseMotorIds?: readonly MultirotorMotorId[];
+  /** Optional disturbance / initial SoC / sensor-fidelity parameters (default off). */
+  readonly windVectorMps?: readonly [number, number];
+  readonly gustStrengthMps?: number;
+  readonly initialSocPct?: number;
+  readonly sensors?: MultirotorSensorSuiteFlags;
 }
 
 export interface MultirotorSimState {
@@ -157,6 +174,10 @@ export interface MultirotorSimState {
   yawRad: number;
   /** Seeded PRNG state (avoid Math.random) */
   rngState: number;
+  /** Optional deterministic gust state [gx, gz] (m/s) when gustStrengthMps > 0. */
+  gustVelMps?: [number, number];
+  /** Optional filtered barometer altitude state when baro-bmp280 is active. */
+  baroAltM?: number;
 }
 
 export interface MultirotorStepResult {
@@ -250,4 +271,10 @@ export interface MultirotorHoverTestSummary {
   readonly becContentionDetected?: boolean;
   readonly unwiredMotorIds?: readonly MultirotorMotorId[];
   readonly reversedPhaseMotorIds?: readonly MultirotorMotorId[];
+  readonly maneuver?: MultirotorManeuverId;
+  readonly windVectorMps?: readonly [number, number];
+  readonly gustStrengthMps?: number;
+  readonly initialSocPct?: number;
+  readonly sensorNotes?: readonly string[];
+  readonly buildFingerprint?: string;
 }

@@ -25,10 +25,12 @@ import { hardwareRegistry } from "../../../hardware/registry/hardwareRegistry";
 import type {
   MultirotorBatteryPlantSpec,
   MultirotorFaultInjectionConfig,
+  MultirotorManeuverId,
   MultirotorMotorPlantSpec,
   MultirotorPidConfig,
   MultirotorPidPresetId,
   MultirotorPlantConfig,
+  MultirotorSensorSuiteFlags,
   MultirotorSimState,
   MultirotorSpinDirection,
   MultirotorStepResult,
@@ -236,6 +238,9 @@ export function buildMultirotorPlantConfig(params: {
   readonly connections?: readonly RobotConnection[];
   readonly electricalConnections?: readonly ElectricalConnection[];
   readonly faults?: MultirotorFaultInjectionConfig;
+  readonly windVectorMps?: readonly [number, number];
+  readonly gustStrengthMps?: number;
+  readonly initialSocPct?: number;
   readonly seed?: number;
 }): MultirotorPlantConfig | null {
   const {
@@ -244,6 +249,9 @@ export function buildMultirotorPlantConfig(params: {
     connections = [],
     electricalConnections,
     faults = {},
+    windVectorMps,
+    gustStrengthMps,
+    initialSocPct,
     seed = 20260501,
   } = params;
   // Explicit contract: when electricalConnections is provided (even []), enforce strict
@@ -431,6 +439,40 @@ export function buildMultirotorPlantConfig(params: {
   const baseGyroNoise = fcSoftMounted ? 0.004 : 0.28;
   const gyroNoiseStdRadS = Math.max(0, baseGyroNoise + (faults.extraGyroNoiseRadS ?? 0));
 
+  const hasFcF405 = parts.some((p) => hardwareRegistry.resolveForPart(p)?.id === "fc-f405-stack");
+  const sensors: MultirotorSensorSuiteFlags = {
+    hasBarometer: parts.some((p) => {
+      const m = hardwareRegistry.resolveForPart(p);
+      return m?.id === "baro-bmp280" || m?.logic.sensorBehavior?.sensorKind === "barometer";
+    }),
+    hasDownwardUltrasonic: parts.some((p) => {
+      const m = hardwareRegistry.resolveForPart(p);
+      return m?.id === "ultrasonic-hc-sr04" || m?.logic.sensorBehavior?.sensorKind === "ultrasonic";
+    }),
+    hasExternalMpu6050:
+      !hasFcF405 &&
+      parts.some((p) => {
+        const m = hardwareRegistry.resolveForPart(p);
+        return m?.id === "imu-mpu6050";
+      }),
+    hasGpsMast: parts.some((p) => {
+      const m = hardwareRegistry.resolveForPart(p);
+      return m?.id === "gps-m8n-mast" || m?.logic.sensorBehavior?.sensorKind === "gps";
+    }),
+  };
+
+  const hasWind =
+    windVectorMps !== undefined &&
+    (Math.abs(windVectorMps[0]) > 1e-6 || Math.abs(windVectorMps[1]) > 1e-6);
+  const cleanGust =
+    gustStrengthMps !== undefined && Number.isFinite(gustStrengthMps) && gustStrengthMps > 0
+      ? gustStrengthMps
+      : 0;
+  const cleanInitialSocPct =
+    initialSocPct !== undefined && Number.isFinite(initialSocPct)
+      ? clamp(initialSocPct, 5, 100)
+      : undefined;
+
   return {
     massKg,
     inertiaKgM2,
@@ -453,12 +495,59 @@ export function buildMultirotorPlantConfig(params: {
     becContentionDetected: profile.electrical.becContentionDetected,
     unwiredMotorIds,
     reversedPhaseMotorIds,
+    ...(hasWind ? { windVectorMps: [windVectorMps![0], windVectorMps![1]] as const } : {}),
+    ...(cleanGust > 0 ? { gustStrengthMps: cleanGust } : {}),
+    ...(cleanInitialSocPct !== undefined && cleanInitialSocPct < 100
+      ? { initialSocPct: cleanInitialSocPct }
+      : {}),
+    sensors,
+  };
+}
+
+export function evaluateManeuverSetpoints(
+  maneuver: MultirotorManeuverId | undefined,
+  timeS: number
+): {
+  readonly targetRollRad: number;
+  readonly targetPitchRad: number;
+  readonly targetYawRad: number;
+} {
+  if (!maneuver || maneuver === "hover") {
+    return { targetRollRad: 0, targetPitchRad: 0, targetYawRad: 0 };
+  }
+  if (maneuver === "step-pitch-fwd") {
+    // Negative pitch around +Z tilts thrust vector forward toward +X.
+    const active = timeS >= 0.8 && timeS <= 2.2;
+    return { targetRollRad: 0, targetPitchRad: active ? -0.18 : 0, targetYawRad: 0 };
+  }
+  if (maneuver === "step-roll-right") {
+    // Positive roll around +X tilts thrust vector right toward +Z.
+    const active = timeS >= 0.8 && timeS <= 2.2;
+    return { targetRollRad: active ? 0.18 : 0, targetPitchRad: 0, targetYawRad: 0 };
+  }
+  // yaw-90: positive yaw around +Y (CCW from above) starting at t = 0.8 s.
+  return {
+    targetRollRad: 0,
+    targetPitchRad: 0,
+    targetYawRad: timeS >= 0.8 ? Math.PI / 2 : 0,
   };
 }
 
 export function createInitialMultirotorState(
   plant: MultirotorPlantConfig
 ): MultirotorSimState {
+  const usesCustomSoc =
+    plant.initialSocPct !== undefined && plant.initialSocPct < 100;
+  const batterySoc = usesCustomSoc
+    ? clamp(plant.initialSocPct! / 100, 0.05, 1)
+    : 0.92;
+  const startVoltageV =
+    usesCustomSoc && plant.hasBatteryPower !== false
+      ? plant.battery.cutoffVoltageV +
+        (plant.battery.openCircuitVoltageV - plant.battery.cutoffVoltageV) *
+          (0.3 + 0.7 * batterySoc)
+      : plant.battery.openCircuitVoltageV;
+
   return {
     timeS: 0,
     positionM: [0, 0, 0],
@@ -467,8 +556,8 @@ export function createInitialMultirotorState(
     angularVelocityRadS: [0, 0, 0],
     motorSpeeds: [0, 0, 0, 0],
     motorCommands: [0, 0, 0, 0],
-    batterySoc: 0.92,
-    packVoltageV: plant.battery.openCircuitVoltageV,
+    batterySoc,
+    packVoltageV: startVoltageV,
     totalCurrentA: plant.idleCurrentA,
     grounded: true,
     saturatedCount: 0,
@@ -477,6 +566,8 @@ export function createInitialMultirotorState(
     pitchRad: 0,
     yawRad: 0,
     rngState: plant.seed === 0 ? 1 : plant.seed >>> 0,
+    gustVelMps: [0, 0],
+    baroAltM: 0,
   };
 }
 
@@ -576,9 +667,13 @@ export function stepMultirotorSimulation(params: {
   const nX = nextSeededUnitNoise(state) * plant.gyroNoiseStdRadS;
   const nY = nextSeededUnitNoise(state) * plant.gyroNoiseStdRadS;
   const nZ = nextSeededUnitNoise(state) * plant.gyroNoiseStdRadS;
-  const wxMeasBody = state.angularVelocityRadS[0] + nX;
-  const wyMeasBody = state.angularVelocityRadS[1] + nY;
-  const wzMeasBody = state.angularVelocityRadS[2] + nZ;
+  // Optional mild deterministic drift/bias when external MPU-6050 is used without fc-f405-stack
+  const mpuBiasX = plant.sensors?.hasExternalMpu6050 ? 0.008 : 0;
+  const mpuBiasY = plant.sensors?.hasExternalMpu6050 ? 0.005 : 0;
+  const mpuBiasZ = plant.sensors?.hasExternalMpu6050 ? -0.006 : 0;
+  const wxMeasBody = state.angularVelocityRadS[0] + nX + mpuBiasX;
+  const wyMeasBody = state.angularVelocityRadS[1] + nY + mpuBiasY;
+  const wzMeasBody = state.angularVelocityRadS[2] + nZ + mpuBiasZ;
 
   // Rotate measured attitude/rates into the FC mounting frame if FC yaw offset fault is injected
   const cosFc = Math.cos(plant.fcYawOffsetRad);
@@ -598,7 +693,23 @@ export function stepMultirotorSimulation(params: {
   while (yawErr < -Math.PI) yawErr += Math.PI * 2;
 
   // 2. Outer loop: altitude hold PID -> collective throttle command [0..1]
-  const altError = targetAltitudeM - state.positionM[1];
+  // Only consume RNG / apply lag when baro-bmp280 or downward ultrasonic sensor is installed,
+  // keeping default ideal baselines bit-identical.
+  let measuredAltitudeM = state.positionM[1];
+  if (plant.sensors?.hasDownwardUltrasonic && state.positionM[1] < 2.0) {
+    measuredAltitudeM =
+      state.positionM[1] + nextSeededUnitNoise(state) * 0.006;
+    state.baroAltM = measuredAltitudeM;
+  } else if (plant.sensors?.hasBarometer) {
+    const baroLagAlpha = 1 - Math.exp(-dtS / 0.08);
+    const prevBaro = state.baroAltM ?? state.positionM[1];
+    state.baroAltM =
+      prevBaro +
+      (state.positionM[1] + nextSeededUnitNoise(state) * 0.02 - prevBaro) *
+        baroLagAlpha;
+    measuredAltitudeM = state.baroAltM;
+  }
+  const altError = targetAltitudeM - measuredAltitudeM;
   const baseHover = pidConfig.baseHoverThrottle ?? estimateHoverThrottleCommand(plant);
   // Soft takeoff ramp over first 0.25 s avoids artificial vertical impulse on step 0
   const ramp = clamp(state.timeS / 0.25, 0.25, 1);
@@ -707,11 +818,25 @@ export function stepMultirotorSimulation(params: {
   state.packVoltageV = Math.max(0, terminalV);
 
   // 6. Rigid-body translational dynamics (world frame)
+  // Optional steady crosswind + deterministic seeded gusts (only consumes RNG when gustStrengthMps > 0)
+  const windX = plant.windVectorMps?.[0] ?? 0;
+  const windZ = plant.windVectorMps?.[1] ?? 0;
+  let gustX = 0;
+  let gustZ = 0;
+  if (plant.gustStrengthMps && plant.gustStrengthMps > 0) {
+    const prev = state.gustVelMps ?? [0, 0];
+    const gustAlpha = 1 - Math.exp(-dtS / 0.35);
+    gustX = prev[0] + (nextSeededUnitNoise(state) * plant.gustStrengthMps - prev[0]) * gustAlpha;
+    gustZ = prev[1] + (nextSeededUnitNoise(state) * plant.gustStrengthMps - prev[1]) * gustAlpha;
+    state.gustVelMps = [gustX, gustZ];
+  }
+  const relVx = state.velocityMps[0] - (windX + gustX);
+  const relVz = state.velocityMps[2] - (windZ + gustZ);
   const thrustWorld = rotateBodyToWorld(state.quaternionWxyz, [0, totalThrustBodyY, 0]);
-  const fxWorld = thrustWorld[0] - plant.linearDragCoeff * state.velocityMps[0];
+  const fxWorld = thrustWorld[0] - plant.linearDragCoeff * relVx;
   const fyWorld =
     thrustWorld[1] - plant.massKg * plant.gravityMps2 - plant.linearDragCoeff * state.velocityMps[1];
-  const fzWorld = thrustWorld[2] - plant.linearDragCoeff * state.velocityMps[2];
+  const fzWorld = thrustWorld[2] - plant.linearDragCoeff * relVz;
 
   state.velocityMps[0] += (fxWorld / plant.massKg) * dtS;
   state.velocityMps[1] += (fyWorld / plant.massKg) * dtS;

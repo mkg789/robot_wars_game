@@ -738,6 +738,31 @@ function sanitizeLatestFlightTest(
       : {}),
     ...(unwiredMotorIds ? { unwiredMotorIds } : {}),
     ...(reversedPhaseMotorIds ? { reversedPhaseMotorIds } : {}),
+    ...(typeof raw.buildFingerprint === "string"
+      ? { buildFingerprint: raw.buildFingerprint }
+      : {}),
+    ...(raw.maneuver === "hover" ||
+    raw.maneuver === "step-pitch-fwd" ||
+    raw.maneuver === "step-roll-right" ||
+    raw.maneuver === "yaw-90"
+      ? { maneuver: raw.maneuver }
+      : {}),
+    ...(Array.isArray(raw.windVectorMps) &&
+    raw.windVectorMps.length === 2 &&
+    isFiniteNumber(raw.windVectorMps[0]) &&
+    isFiniteNumber(raw.windVectorMps[1])
+      ? { windVectorMps: [raw.windVectorMps[0], raw.windVectorMps[1]] as const }
+      : {}),
+    ...(isFiniteNumber(raw.gustStrengthMps)
+      ? { gustStrengthMps: raw.gustStrengthMps }
+      : {}),
+    ...(isFiniteNumber(raw.initialSocPct)
+      ? { initialSocPct: raw.initialSocPct }
+      : {}),
+    ...(Array.isArray(raw.sensorNotes) &&
+    raw.sensorNotes.every((n) => typeof n === "string")
+      ? { sensorNotes: [...raw.sensorNotes] }
+      : {}),
   };
 }
 
