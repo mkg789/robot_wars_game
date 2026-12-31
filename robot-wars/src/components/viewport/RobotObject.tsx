@@ -10,6 +10,7 @@ import {
   TopPlateModel,
   useHardwareRegistryVersion,
 } from "../../hardware";
+import { getFoundationModule } from "../../hardware/registry/foundationRegistry";
 import {
   DcGearMotorGraphics,
   GenericElectronicModuleGraphics,
@@ -110,6 +111,53 @@ function FallbackPrimitiveMesh({
         metalness={part.type === "Armor Plate" ? 0.8 : 0.55}
         roughness={part.type === "Armor Plate" ? 0.3 : 0.4}
       />
+    </mesh>
+  );
+}
+
+function InvisiblePickProxy({
+  part,
+  boxExtents,
+  cylinderDimensions,
+}: {
+  readonly part: RobotPart;
+  readonly boxExtents: [number, number, number];
+  readonly cylinderDimensions: {
+    readonly radius: number;
+    readonly diameter: number;
+    readonly width: number;
+  };
+}) {
+  if (part.geometry?.shape === "cylinder") {
+    return (
+      <mesh
+        rotation={
+          part.geometry.axis === "x"
+            ? [0, 0, Math.PI / 2]
+            : part.geometry.axis === "z"
+              ? [Math.PI / 2, 0, 0]
+              : [0, 0, 0]
+        }
+        castShadow={false}
+        receiveShadow={false}
+      >
+        <cylinderGeometry
+          args={[
+            cylinderDimensions.radius,
+            cylinderDimensions.radius,
+            cylinderDimensions.width,
+            16,
+          ]}
+        />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    );
+  }
+
+  return (
+    <mesh castShadow={false} receiveShadow={false}>
+      <boxGeometry args={boxExtents} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
     </mesh>
   );
 }
@@ -216,6 +264,21 @@ export default function RobotObject({
 
   useHardwareRegistryVersion();
   const componentModule = hardwareRegistry.resolveForPart(part);
+  const activeFoundationModule =
+    foundation?.mode === "procedural" && foundation.procedural?.architecture
+      ? getFoundationModule(foundation.procedural.architecture)
+      : undefined;
+  const rendersUnifiedFoundationFrame = Boolean(
+    activeFoundationModule?.Graphics && activeFoundationModule.rendersUnifiedFrame
+  );
+  const UnifiedFoundationGraphics =
+    part.id === "foundation-chassis" && rendersUnifiedFoundationFrame
+      ? activeFoundationModule?.Graphics
+      : undefined;
+  const isUnifiedMemberPickProxy =
+    rendersUnifiedFoundationFrame &&
+    Boolean(part.foundationMemberRole) &&
+    part.id.startsWith("foundation-member-");
   const handleDirectPointerDown = onComponentPointerDown ?? onMotorPointerDown;
 
   const robotMesh = (
@@ -281,6 +344,19 @@ export default function RobotObject({
           color={part.color}
           selected={isSelectedOrHighlighted}
           foundation={foundation}
+        />
+      ) : UnifiedFoundationGraphics && foundation ? (
+        <UnifiedFoundationGraphics
+          foundation={foundation}
+          part={part}
+          selected={selected}
+          highlighted={highlighted}
+        />
+      ) : isUnifiedMemberPickProxy ? (
+        <InvisiblePickProxy
+          part={part}
+          boxExtents={boxExtents}
+          cylinderDimensions={cylinderDimensions}
         />
       ) : componentModule ? (
         <componentModule.Graphics

@@ -34,6 +34,7 @@ export interface FoundationGraphicsProps {
   readonly foundation: FoundationConfig;
   readonly part?: RobotPart;
   readonly selected?: boolean;
+  readonly highlighted?: boolean;
   readonly preview?: boolean;
 }
 
@@ -51,4 +52,6 @@ export interface FoundationModuleContract {
     foundation: FoundationConfig
   ) => AttachmentInterface[];
   readonly Graphics?: ComponentType<FoundationGraphicsProps>;
+  /** Opt-in flag: when true, `Graphics` renders the entire procedural frame mesh and member parts act as invisible pick proxies. */
+  readonly rendersUnifiedFrame?: boolean;
 }

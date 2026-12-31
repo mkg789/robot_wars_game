@@ -864,7 +864,7 @@ export default function RobotScene({
             )}
             transformMode={transformMode}
             hasProceduralMembers={hasProceduralMembers}
-            foundation={foundation}
+            foundation={foundationProp ?? foundation}
             onSelect={() => setSelectedId(part.id)}
             onTransformUpdate={(position, rotation, size) =>
               updatePartTransform(part.id, position, rotation, size)

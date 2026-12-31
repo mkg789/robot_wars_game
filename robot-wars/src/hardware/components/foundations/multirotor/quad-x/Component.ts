@@ -15,4 +15,5 @@ export const QuadXFoundationModule: FoundationModuleContract = {
   buildAssembly: buildQuadXFoundationAssembly,
   getMountInterfaces: getQuadXMountInterfaces,
   Graphics: QuadXFoundationGraphics,
+  rendersUnifiedFrame: true,
 };

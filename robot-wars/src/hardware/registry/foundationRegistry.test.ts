@@ -1,5 +1,14 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { buildQuadXFrameParts } from "../../features/robot-builder/logic/multirotorFrame";
+import {
+  buildQuadXFrameParts,
+  getQuadXMountInterfaces,
+} from "../../features/robot-builder/logic/multirotorFrame";
+import {
+  computeQuadXRenderMetrics,
+  QuadXFoundationGraphics,
+} from "../components/foundations/multirotor/quad-x/Component.graphics";
 import {
   createDefaultProceduralFoundationConfig,
   generateProceduralFoundationAssembly,
@@ -173,5 +182,81 @@ describe("foundationRegistry", () => {
     expect(hybridIds.has("foundation-member-post-fl")).toBe(true);
     expect(hybridIds.has("foundation-member-bracket-fl")).toBe(true);
     expect(hybridIds.has("foundation-member-rib-left")).toBe(true);
+  });
+
+  it("enables rendersUnifiedFrame only on quad-x while keeping all 6 rover foundations false/undefined", () => {
+    for (const mod of listFoundationModules()) {
+      if (mod.id === "quad-x") {
+        expect(mod.rendersUnifiedFrame).toBe(true);
+      } else {
+        expect(Boolean(mod.rendersUnifiedFrame)).toBe(false);
+      }
+    }
+  });
+
+  it("keeps Quad-X rendered metrics locked to mount interfaces and Y=0 skids for 0.45 m and 0.50 m wheelbases", () => {
+    for (const wheelbaseM of [0.45, 0.5]) {
+      const base = makeFoundation("quad-x");
+      const foundation: FoundationConfig = {
+        ...base,
+        multirotor: { ...base.multirotor, wheelbaseM },
+        procedural: base.procedural
+          ? {
+              ...base.procedural,
+              multirotor: { ...base.procedural.multirotor, wheelbaseM },
+            }
+          : undefined,
+      };
+      const assembly = getFoundationModule("quad-x")!.buildAssembly(foundation);
+      const metrics = computeQuadXRenderMetrics(foundation, assembly.rootPart);
+      const interfaces = getQuadXMountInterfaces(foundation);
+      const rootY = assembly.rootPart.position[1];
+
+      const armTipM1 = interfaces.find((i) => i.id === "arm-tip-m1")!;
+      const fcStack = interfaces.find((i) => i.id === "fc-stack-center")!;
+
+      expect(metrics.wheelbaseM).toBeCloseTo(wheelbaseM, 6);
+      expect(metrics.motorPadTopWorldY).toBeCloseTo(rootY + armTipM1.position[1], 6);
+      expect(metrics.topPlateTopWorldY).toBeCloseTo(rootY + fcStack.position[1], 6);
+      expect(metrics.skidBottomWorldY).toBe(0);
+
+      const padM1 = metrics.slots.find((s) => s.id === "m1")!;
+      expect(Math.hypot(padM1.tipX, padM1.tipZ)).toBeCloseTo(wheelbaseM * 0.5, 6);
+      expect(padM1.tipX).toBeCloseTo(armTipM1.position[0], 6);
+      expect(padM1.tipZ).toBeCloseTo(armTipM1.position[2], 6);
+    }
+  });
+
+  it("renders QuadXFoundationGraphics cleanly for 0.45 m and 0.50 m wheelbases", () => {
+    for (const wheelbaseM of [0.45, 0.5]) {
+      const base = makeFoundation("quad-x");
+      const foundation: FoundationConfig = {
+        ...base,
+        multirotor: { ...base.multirotor, wheelbaseM },
+        procedural: base.procedural
+          ? {
+              ...base.procedural,
+              multirotor: { ...base.procedural.multirotor, wheelbaseM },
+            }
+          : undefined,
+      };
+      const assembly = getFoundationModule("quad-x")!.buildAssembly(foundation);
+      const html = renderToStaticMarkup(
+        createElement(QuadXFoundationGraphics, {
+          foundation,
+          part: assembly.rootPart,
+          selected: true,
+        })
+      );
+      expect(html).toContain('name="quad-x-unified-frame"');
+      expect(html).toContain('name="quad-x-bottom-plate"');
+      expect(html).toContain('name="quad-x-top-plate"');
+      expect(html).toContain('name="quad-x-nose-arrow"');
+      for (const id of ["m1", "m2", "m3", "m4"]) {
+        expect(html).toContain(`name="quad-x-arm-${id}"`);
+        expect(html).toContain(`name="quad-x-motor-pad-${id}"`);
+        expect(html).toContain(`name="quad-x-skid-foot-${id}"`);
+      }
+    }
   });
 });
