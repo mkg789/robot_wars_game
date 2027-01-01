@@ -21,6 +21,7 @@ import {
   computeQuadXMotorLayout,
   resolveMultirotorFrameConfig,
 } from "./multirotorFrame";
+import { computeRelativeTransformBetweenParts } from "./mountingInterfaces";
 import {
   createDefaultProceduralFoundationConfig,
   generateProceduralFoundationAssembly,
@@ -227,13 +228,32 @@ function buildMatchedRotors(params: {
         };
 
     parts.push(motorPart);
+    const propWorldPos: [number, number, number] = [
+      slot.tipX,
+      adjustedPropCenterY,
+      slot.tipZ,
+    ];
+    const propWorldRot: [number, number, number] = [
+      0,
+      restYawAngles[slot.index - 1],
+      0,
+    ];
+    // Motor is rotated [0, armRotationY, +PI/2], so motor-local +X points world +Y (up).
+    // Compute exact parent-relative offset/rotation via quaternion inversion so
+    // syncAssemblyTransforms on import keeps props coaxial with the shaft and flat in X-Z.
+    const propRel = computeRelativeTransformBetweenParts(
+      motorPart,
+      propWorldPos,
+      propWorldRot
+    );
+
     parts.push({
       id: propId,
       name: `${propVariant === "1045" ? "10×4.5\"" : "5×4.5\""} Prop (${slot.spinDirection.toUpperCase()})`,
       type: "Wheel",
       wheelCatalogueId: propCat,
-      position: [slot.tipX, adjustedPropCenterY, slot.tipZ],
-      rotation: [0, restYawAngles[slot.index - 1], 0],
+      position: propWorldPos,
+      rotation: propWorldRot,
       size: [propDiamM, propH, propDiamM],
       color: "#1e293b",
       mass: propMass,
@@ -249,8 +269,8 @@ function buildMatchedRotors(params: {
       type: "Mechanical",
       parentMountPointId: "prop-shaft",
       childMountPointId: "prop-hub",
-      relativePosition: [0, adjustedPropCenterY - motorCenterY, 0],
-      relativeRotation: [0, restYawAngles[slot.index - 1], 0],
+      relativePosition: propRel.relativePosition,
+      relativeRotation: propRel.relativeRotation,
     });
   }
 
